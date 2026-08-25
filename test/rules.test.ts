@@ -49,6 +49,15 @@ test("short all-in: raises the bet, keeps the increment, does not reopen action"
   expect(legalActions(t)).toEqual({ fold: true, check: false, call: { to: 450 } });
 });
 
+test("successive short all-ins that together reach a full raise reopen action", () => {
+  // blinds 50/100. seat3 calls 100. seat4 shoves to 160 (short). seat0 shoves to 230 (short alone,
+  // but 130 over the last full raise level of 100, so action reopens for seat3).
+  const s = play(start([230, 1000, 1000, 1000, 160], ["Ah Kh", "Qc Qd", "7s 2c", "9c 9d", "Jd Td"]), "c", "r160", "r230", "f", "f");
+  expect(s.toAct).toBe(3);
+  expect(s.minRaiseIncrement).toBe(130);
+  expect(legalActions(s).raise).toEqual({ min: 360, max: 1000 });
+});
+
 test("a full all-in raise does reopen action", () => {
   const s = play(start([1000, 1000, 1000, 500], [...holes, "9c 9d"]), "c", "r300", "f", "f", "r500");
   expect(legalActions(s).raise).toEqual({ min: 700, max: 1000 });

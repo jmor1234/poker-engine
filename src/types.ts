@@ -59,6 +59,7 @@ export type Event =
   | { type: "holeCardsDealt"; cards: [Card, Card][] }
   | { type: "action"; seat: number; action: Action; amount: Cents; thinkMs?: number }
   | { type: "streetDealt"; street: Street; cards: Card[] }
+  | { type: "uncalledReturned"; seat: number; amount: Cents }
   | { type: "showdown"; hands: ShowdownHand[] }
   | { type: "potAwarded"; pot: number; seat: number; amount: Cents }
   | { type: "handComplete"; stacks: Cents[] };
@@ -74,6 +75,8 @@ export interface HandState {
   toAct: number;
   currentBet: Cents;
   minRaiseIncrement: Cents;
+  /** Bet level at the last full raise this street. Short all-ins that together reach a full raise reopen action. */
+  lastFullRaiseTo: Cents;
   /** Seat has acted since the last full raise this street. */
   acted: boolean[];
   events: Event[];

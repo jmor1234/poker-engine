@@ -14,7 +14,7 @@ Pure TypeScript package. Game state in, legal actions and events out. No renderi
 - Money is integer cents in plain `number`. Asserted at the boundary (chips entering a hand) and at the one division site (pot split). Chip conservation is asserted inside the engine at hand end, on every path.
 - 6-max, always full. Re-buys (bot or hero) are table-level operations between hands, outside the engine. The engine takes a setup and returns a completed hand; conservation holds over that hand unconditionally.
 - Hand start requires at least 3 seats with chips; it throws otherwise. Heads-up blind reversal is not implemented.
-- Min-raise = size of the last full raise (big blind at the start of a street). A short all-in raises `currentBet` but not `minRaiseIncrement`, and does not reopen action for anyone who has already acted this street.
+- Min-raise = size of the last full raise (big blind at the start of a street). A short all-in raises `currentBet` but not `minRaiseIncrement`, and does not reopen action for anyone who has already acted this street. Raise size is measured from the last full raise level, so successive short all-ins that together reach a full raise do reopen action (TDA rule 42).
 - RNG is injected (`Rng` with `next()` in [0,1) and `int(n)`), seeded mulberry32 by default. A test greps `src/` for `Math.random`, `Date`, `performance.now`, `crypto` and fails on any hit.
 - Events carry every seat's hole cards. Hiding bot cards is the presentation layer's job. This makes the event log self-sufficient for replay and review.
 - `HandRecord = { setup, seed, events }`. Events are canonical. The seed lets a test regenerate the hand and compare logs; production never reconstructs from the seed.
@@ -43,19 +43,19 @@ test/           one file per module, plus scenarios and properties
 
 - `Card`: integer 0..51, `rank(c)` 2..14, `suit(c)` 0..3.
 - `Seat`: `{ index, playerId, stack, streetCommitted, handCommitted, status: active | folded | allIn, holeCards }`.
-- `HandState`: seats, button, street, board, deck, toAct, currentBet, minRaiseIncrement, acted (seat-indexed boolean array), plus the event log so far. Nothing derivable is stored twice; `currentBet` is the one exception because the short all-in rule makes it not derivable from committed amounts alone.
+- `HandState`: seats, button, street, board, deck, toAct, currentBet, minRaiseIncrement, lastFullRaiseTo, acted (seat-indexed boolean array), plus the event log so far. Nothing derivable is stored twice; `currentBet` is the one exception because the short all-in rule makes it not derivable from committed amounts alone.
 - `Action`: `fold | check | call | bet(to) | raise(to)`. Amounts are totals-to, never deltas.
-- `Event`: `handStarted(setup)`, `blindPosted`, `holeCardsDealt` (all seats), `action` (seat, action, amount, thinkMs?), `streetDealt` (board cards), `showdown` (revealed hands with ranks), `potAwarded` (pot index, seat, amount), `handComplete` (final stacks).
+- `Event`: `handStarted(setup)`, `blindPosted`, `holeCardsDealt` (all seats), `action` (seat, action, amount, thinkMs?), `streetDealt` (board cards), `uncalledReturned` (seat, amount), `showdown` (revealed hands with ranks), `potAwarded` (pot index, seat, amount), `handComplete` (final stacks).
 
 ## Reducer
 
-`startHand(setup, rng)` posts blinds, deals, and returns the state at the first decision point. `apply(state, action)` validates the action by membership in `legalActions(state)` (throws on anything else, never clamps), applies it, then auto-advances: closes the street when every live non-all-in player has acted and matched, deals the next street, runs out the board when no more action is possible, builds and awards pots at hand end on both the fold-out and showdown paths. It returns the next state; the caller loops until `state.street === "complete"`. The button belongs to the next setup; `nextButton(setup)` is the one-line helper. A hard cap on actions per hand converts an infinite loop into a thrown error with the state attached.
+`startHand(setup, rng)` posts blinds, deals, and returns the state at the first decision point. `apply(state, action)` validates the action by membership in `legalActions(state)` (throws on anything else, never clamps), applies it, then auto-advances: closes the street when every live non-all-in player has acted and matched, deals the next street, runs out the board when no more action is possible, builds and awards pots at hand end on both the fold-out and showdown paths. It returns the next state; the caller loops until `state.street === "complete"`. The button and seat identity across hands belong to the table layer, which builds the next setup. A cap on actions per hand, derived from chips and blinds so no legal hand can reach it, converts an infinite loop into a thrown error with the state attached.
 
 Replay is rendering the event log. Nothing re-runs.
 
 ## Pots
 
-Uncalled bet portions return to the bettor before pot construction. Pots are layered from `handCommitted`; each is awarded to the best eligible hand(s), split evenly, odd cent to the first eligible seat left of the button. Folding is legal even with no bet pending (textbook), so folders can have committed more than the last player standing; that dead money joins the highest contested layer. Invariants asserted in code: sum of pots equals sum of committed after refunds, sum of awards equals sum of pots, no folded seat receives chips, no stack goes negative, total chips conserved.
+Uncalled bet portions return to the bettor before pot construction and are logged, so the event log alone reproduces every stack change. Pots are layered from `handCommitted`; each is awarded to the best eligible hand(s), split evenly, odd cent to the first eligible seat left of the button. Folding is legal even with no bet pending (textbook), so folders can have committed more than the last player standing; that dead money joins the highest contested layer. Invariants asserted in code: sum of pots equals sum of committed after refunds, sum of awards equals sum of pots, no folded seat receives chips, no stack goes negative, total chips conserved.
 
 ## Bots
 

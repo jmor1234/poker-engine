@@ -64,5 +64,7 @@ function handStrength(view: PlayerView): number {
   const r = evaluate([a, b, ...view.board]);
   const cat = r >> 20;
   const top = (r >> 16) & 0xf;
-  return Math.min(1, cat / 8 + (top / 14) * 0.12);
+  // high card .. straight flush; a pair clears the tightest threshold (0.55) only with a strong top card
+  const base = [0.2, 0.45, 0.65, 0.75, 0.85, 0.9, 0.95, 1, 1][cat] as number;
+  return Math.min(1, base + (top / 14) * 0.12);
 }

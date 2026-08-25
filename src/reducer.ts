@@ -5,8 +5,6 @@ import { type Rng, shuffle } from "./rng";
 import { isLegal, legalActions, seatAt } from "./rules";
 import type { Action, Cents, Event, HandState, Seat, Setup, Street } from "./types";
 
-const MAX_ACTIONS_PER_HAND = 200;
-
 export function startHand(setup: Setup, rng: Rng): HandState {
   return dealHand(setup, shuffle(freshDeck(), rng));
 }
@@ -35,6 +33,7 @@ export function dealHand(setup: Setup, deck: Card[]): HandState {
     toAct: 0,
     currentBet: setup.bigBlind,
     minRaiseIncrement: setup.bigBlind,
+    lastFullRaiseTo: setup.bigBlind,
     acted: seats.map(() => false),
     events: [{ type: "handStarted", setup: structuredClone(setup) }],
     actionCount: 0,
@@ -55,7 +54,9 @@ export function apply(prev: HandState, action: Action, thinkMs?: number): HandSt
   const legal = legalActions(prev);
   if (!isLegal(legal, action)) throw new Error(`illegal action ${JSON.stringify(action)} for seat ${prev.toAct}`);
   const state = structuredClone(prev);
-  if (++state.actionCount > MAX_ACTIONS_PER_HAND) throw new Error("action cap exceeded; betting round never closed");
+  if (++state.actionCount > actionCap(state)) {
+    throw Object.assign(new Error("action cap exceeded; betting round never closed"), { state });
+  }
   const actor = seatAt(state, state.toAct);
   let amount = 0;
 
@@ -70,9 +71,11 @@ export function apply(prev: HandState, action: Action, thinkMs?: number): HandSt
       break;
     case "bet":
     case "raise": {
-      const increment = action.to - state.currentBet;
+      // A full raise is measured from the last full raise, so successive short all-ins aggregate.
+      const increment = action.to - state.lastFullRaiseTo;
       if (increment >= state.minRaiseIncrement) {
         state.minRaiseIncrement = increment;
+        state.lastFullRaiseTo = action.to;
         state.acted = state.acted.map(() => false);
       }
       state.currentBet = action.to;
@@ -95,6 +98,12 @@ export function apply(prev: HandState, action: Action, thinkMs?: number): HandSt
   return advanceStreet(state);
 }
 
+/** Every raise lifts the bet by at least one big blind, so a legal hand cannot exceed this many actions. */
+function actionCap(state: HandState): number {
+  const chips = state.seats.reduce((t, s) => t + s.stack + s.handCommitted, 0);
+  return 4 * state.seats.length * (2 + Math.ceil(chips / state.bigBlind));
+}
+
 function advanceStreet(state: HandState): HandState {
   const order: Street[] = ["preflop", "flop", "turn", "river"];
   if (state.street === "river") return finish(state);
@@ -106,6 +115,7 @@ function advanceStreet(state: HandState): HandState {
   for (const s of state.seats) s.streetCommitted = 0;
   state.currentBet = 0;
   state.minRaiseIncrement = state.bigBlind;
+  state.lastFullRaiseTo = 0;
   state.acted = state.acted.map(() => false);
 
   if (state.seats.filter((s) => s.status === "active").length < 2) return advanceStreet(state);
@@ -115,7 +125,8 @@ function advanceStreet(state: HandState): HandState {
 
 function finish(state: HandState): HandState {
   const before = totalChips(state);
-  refundUncalled(state.seats);
+  const refund = refundUncalled(state.seats);
+  if (refund) state.events.push({ type: "uncalledReturned", seat: refund.seat, amount: refund.amount });
   const contenders = state.seats.filter((s) => s.status !== "folded");
   const strength = new Map<number, number>();
   if (contenders.length > 1) {
@@ -141,6 +152,8 @@ function finish(state: HandState): HandState {
   for (const s of state.seats) {
     s.handCommitted = 0;
     s.streetCommitted = 0;
+    if (s.stack < 0 || !Number.isInteger(s.stack)) throw new Error(`bad final stack for seat ${s.index}`);
+    if (s.status === "allIn" && s.stack > 0) s.status = "active";
   }
   if (totalChips(state) !== before) throw new Error("chips not conserved");
   state.street = "complete";
@@ -195,8 +208,4 @@ function validateSetup(setup: Setup) {
   if (setup.smallBlind > setup.bigBlind) throw new Error("small blind exceeds big blind");
   for (const s of setup.seats) if (!Number.isInteger(s.stack) || s.stack <= 0) throw new Error(`bad stack for ${s.playerId}`);
   if (new Set(setup.seats.map((s) => s.playerId)).size !== n) throw new Error("duplicate playerId");
-}
-
-export function nextButton(setup: Setup): number {
-  return (setup.button + 1) % setup.seats.length;
 }

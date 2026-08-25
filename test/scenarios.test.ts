@@ -11,6 +11,31 @@ test("everyone folds to a preflop raise: raiser gets the blinds and the uncalled
   expect(types(s.events)).not.toContain("showdown");
   // pot is the blinds plus the raiser's own matched 100; the extra 200 was refunded first
   expect(awards(s.events)).toEqual([[0, 0, 250]]);
+  expect(s.events).toContainEqual({ type: "uncalledReturned", seat: 0, amount: 200 });
+  expect(s.seats.map((x) => x.status)).toEqual(["active", "folded", "folded"]);
+});
+
+test("the event log alone reproduces every stack change", () => {
+  const s = play(
+    start([1000, 500, 200], ["2c 3d", "Kh Kd", "Ah Ad"], "7s 8s 9c Jd Qh"),
+    "r1000", "c", "c",
+  );
+  const stacksFromLog = [1000, 500, 200];
+  for (const e of s.events) {
+    if (e.type === "blindPosted" || e.type === "action") stacksFromLog[e.seat]! -= e.amount;
+    if (e.type === "uncalledReturned" || e.type === "potAwarded") stacksFromLog[e.seat]! += e.amount;
+  }
+  expect(stacksFromLog).toEqual(stacks(s));
+  expect(s.seats.map((x) => x.status)).toEqual(["active", "active", "active"]);
+});
+
+test("consecutive hands: the next setup is built from the previous result with the button moved", () => {
+  const first = play(start([1000, 1000, 1000], ["Ah Kh", "Qc Qd", "7s 2c"]), "r300", "f", "f");
+  const second = start(stacks(first), ["7s 2c", "Ah Kh", "Qc Qd"], "", 1);
+  // button on seat 1: seat 2 posts the small blind, seat 0 the big blind, seat 1 acts first
+  expect(second.seats.map((x) => x.handCommitted)).toEqual([100, 0, 50]);
+  expect(second.toAct).toBe(1);
+  expect(stacks(second)).toEqual([1050, 950, 850]);
 });
 
 test("six-max folds around to the big blind", () => {

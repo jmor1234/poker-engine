@@ -7,9 +7,9 @@ export interface Pot {
 
 /**
  * Return the uncalled portion of the largest commitment to its owner.
- * Mutates stack and handCommitted of that seat. Returns the refund.
+ * Mutates stack and handCommitted of that seat. Returns the refund, or undefined if nothing was uncalled.
  */
-export function refundUncalled(seats: Seat[]): Cents {
+export function refundUncalled(seats: Seat[]): { seat: number; amount: Cents } | undefined {
   let max = 0, second = 0, owner: Seat | undefined;
   for (const s of seats) {
     if (s.handCommitted > max) {
@@ -18,11 +18,12 @@ export function refundUncalled(seats: Seat[]): Cents {
       owner = s;
     } else if (s.handCommitted > second) second = s.handCommitted;
   }
-  if (!owner || max === second) return 0;
-  const refund = max - second;
-  owner.stack += refund;
-  owner.handCommitted -= refund;
-  return refund;
+  if (!owner || max === second) return undefined;
+  const amount = max - second;
+  owner.stack += amount;
+  owner.handCommitted -= amount;
+  if (owner.status === "allIn") owner.status = "active";
+  return { seat: owner.index, amount };
 }
 
 /** Layer pots from handCommitted. Call after refundUncalled. Adjacent layers with the same eligible set merge. */

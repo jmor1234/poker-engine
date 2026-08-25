@@ -48,6 +48,16 @@ test("the baseline bot always produces a legal action", () => {
   }
 });
 
+test("the tightest bot still plays a set and folds junk facing a bet", () => {
+  const tight = validateProfile({ id: "rock", looseness: 0, aggression: 0 });
+  // seat0 has a set on the flop and faces a bet
+  const set = play(start([1000, 1000, 1000], ["9c 9d", "Ah Kh", "7s 2c"], "9h 5s 2d"), "c", "c", "x", "b100", "c");
+  expect(decide(tight, playerView(set, 0), seededRng(1)).action.type).not.toBe("fold");
+  // seat0 has nothing and faces a bet
+  const junk = play(start([1000, 1000, 1000], ["7s 2c", "Ah Kh", "9c 9d"], "Jh 5s 3d"), "c", "c", "x", "b100", "c");
+  expect(decide(tight, playerView(junk, 0), seededRng(1)).action.type).toBe("fold");
+});
+
 test("the random driver covers every action type over many draws", () => {
   const s = play(start([1000, 1000, 1000], holes), "r300");
   const v = playerView(s, s.toAct);

@@ -1,5 +1,5 @@
 import { randomAction } from "../src/bots/decide";
-import { apply, nextButton, startHand } from "../src/reducer";
+import { apply, startHand } from "../src/reducer";
 import { seededRng } from "../src/rng";
 import { isLegal, legalActions } from "../src/rules";
 import type { Action, Event, HandState, Setup } from "../src/types";
@@ -56,13 +56,11 @@ test(`${HANDS} random hands: terminate, conserve chips, award only live seats, r
     if (final.events.some((e) => e.type === "showdown")) showdowns++;
     else foldOuts++;
 
-    // every non-folded seat at showdown was either all-in or matched the final bet
-    const last = final.events[final.events.length - 1];
-    expect(last?.type).toBe("handComplete");
+    expect(final.events[final.events.length - 1]?.type).toBe("handComplete");
+    expect(final.seats.every((s) => s.status !== "allIn" || s.stack === 0)).toBe(true);
 
     const again = replay(setup, seed, actions);
     expect(again.events).toEqual(final.events);
-    expect(nextButton(setup)).toBe((setup.button + 1) % setup.seats.length);
   }
   // the driver actually exercises the interesting paths
   expect(showdowns).toBeGreaterThan(HANDS / 10);

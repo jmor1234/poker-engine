@@ -3,14 +3,14 @@ import { seat } from "./helpers";
 
 test("refund returns only the uncalled excess of the single largest commitment", () => {
   const seats = [seat(0, 0, 1000), seat(1, 0, 500), seat(2, 800, 200)];
-  expect(refundUncalled(seats)).toBe(500);
+  expect(refundUncalled(seats)).toEqual({ seat: 0, amount: 500 });
   expect(seats[0]!.stack).toBe(500);
   expect(seats[0]!.handCommitted).toBe(500);
 });
 
 test("no refund when the largest commitment is matched", () => {
   const seats = [seat(0, 0, 500), seat(1, 0, 500), seat(2, 800, 200)];
-  expect(refundUncalled(seats)).toBe(0);
+  expect(refundUncalled(seats)).toBeUndefined();
 });
 
 test("three-way all-in layers into main and side pots", () => {
