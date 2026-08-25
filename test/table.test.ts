@@ -1,7 +1,8 @@
 import { decide, randomAction } from "../src/bots/decide";
 import { LADDER } from "../src/ladder";
 import { apply } from "../src/reducer";
-import { seededRng } from "../src/rng";
+import { freshDeck } from "../src/cards";
+import { seededRng, shuffle } from "../src/rng";
 import { legalActions } from "../src/rules";
 import { addChips, finishHand, HERO_SEAT, join, leave, replay, startNextHand, type Session } from "../src/table";
 import type { HandState } from "../src/types";
@@ -195,6 +196,56 @@ test("a sitting: button rotates, hero money is conserved against the engine's ow
   }
   expect(bankroll + session.seats[0]!.stack).toBe(500_000 + heroNet);
   expect(refillsSeen).toBeGreaterThan(0);
+});
+
+test("join stores the table by value", () => {
+  const table = structuredClone(kitchen);
+  const { session } = join(table, "s1", "hero", bots, 10_000, 50_000);
+  table.bigBlind = 999;
+  expect(session.table).not.toBe(table);
+  expect(session.table.bigBlind).toBe(100);
+});
+
+test("money-shaped values come from the setup that played, not from a drifted session", () => {
+  const { session } = sit(10_000, 500_000);
+  const state = playHand(session, 21, heroRandom(21));
+  const drifted: Session = { ...session, table: LADDER[6]!, button: 3 };
+  const result = finishHand(drifted, state);
+  expect(result.session.button).toBe(1);
+  for (const r of result.refills) expect(r.amount).toBe(15_000);
+});
+
+test("the record's seed is the seed that shuffled", () => {
+  const { session } = sit();
+  const state = playHand(session, 33, heroRandom(33));
+  const { record } = finishHand(session, state);
+  const dealt = record.events.find((e) => e.type === "holeCardsDealt");
+  const expected = shuffle(freshDeck(), seededRng(record.seed)).slice(0, 12);
+  expect(dealt?.type === "holeCardsDealt" && dealt.cards.flat()).toEqual(expected);
+});
+
+test("finishHand rejects a setup that claims more chips than the session holds, a missing seed, and non-integer stacks", () => {
+  const { session } = sit(10_000);
+  const state = playHand(session, 9, heroRandom(9));
+  const rich = structuredClone(state);
+  const started = rich.events[0];
+  if (started?.type === "handStarted") {
+    started.setup.seats[0]!.stack += 1_000;
+    rich.seats[0]!.stack += 1_000;
+  }
+  expect(() => finishHand(session, rich)).toThrow(/more than the session holds/);
+  const noSeed = structuredClone(state);
+  const s0 = noSeed.events[0];
+  if (s0?.type === "handStarted") delete s0.setup.seed;
+  expect(() => finishHand(session, noSeed)).toThrow(/no seed/);
+  const fractional = structuredClone(state);
+  const [a, b] = fractional.seats.filter((s) => s.stack > 0);
+  a!.stack += 0.5;
+  b!.stack -= 0.5;
+  expect(() => finishHand(session, fractional)).toThrow(/went to/);
+  const short = structuredClone(state);
+  short.seats.pop();
+  expect(() => finishHand(session, short)).toThrow(/seat count/);
 });
 
 test("replay rebuilds a hand from its record's events alone", () => {

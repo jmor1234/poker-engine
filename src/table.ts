@@ -1,5 +1,5 @@
 import { freshDeck } from "./cards";
-import { buyInRange, type TableConfig } from "./ladder";
+import { buyInRange, MAX_BUY_IN_BB, type TableConfig } from "./ladder";
 import { apply, dealHand, startHand } from "./reducer";
 import { seededRng } from "./rng";
 import type { Cents, HandRecord, HandState, SeatSetup, Setup } from "./types";
@@ -91,12 +91,18 @@ export function finishHand(session: Session, state: HandState): HandResult {
   if (actual.handId !== handId(session)) throw new Error("hand does not belong to this session at this point");
   if (actual.seed === undefined) throw new Error("hand has no seed");
 
+  if (actual.seats.length !== session.seats.length || state.seats.length !== session.seats.length) {
+    throw new Error("seat count changed during the hand");
+  }
+
   const copy = structuredClone(session);
   let net = 0;
   for (const seat of state.seats) {
     const start = actual.seats[seat.index] as SeatSetup;
     const target = copy.seats[seat.index] as SeatSetup;
     if (start.playerId !== target.playerId) throw new Error("seat identity changed during the hand");
+    // between start and finish a session stack can only grow (top-up), so the hand cannot have wagered more than it holds
+    if (start.stack > target.stack) throw new Error(`seat ${seat.index} started the hand with more than the session holds`);
     const delta = seat.stack - start.stack;
     net += delta;
     target.stack += delta;
@@ -105,7 +111,8 @@ export function finishHand(session: Session, state: HandState): HandResult {
   if (net !== 0) throw new Error("hand did not conserve chips");
   const seed = actual.seed;
 
-  const { max } = buyInRange(session.table);
+  // Money-shaped values come from the setup that actually played, never from a session field that could have drifted.
+  const max = actual.bigBlind * MAX_BUY_IN_BB;
   const refills: HandResult["refills"] = [];
   copy.seats.forEach((seat, index) => {
     if (index !== HERO_SEAT && seat.stack === 0) {
@@ -123,7 +130,7 @@ export function finishHand(session: Session, state: HandState): HandResult {
     events: structuredClone(state.events),
   };
   copy.handsPlayed += 1;
-  copy.button = (session.button + 1) % SEATS;
+  copy.button = (actual.button + 1) % SEATS;
   return { session: copy, record, refills };
 }
 
