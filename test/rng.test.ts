@@ -1,0 +1,38 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { seededRng, shuffle } from "../src/rng";
+
+test("same seed gives same sequence", () => {
+  const a = seededRng(42), b = seededRng(42);
+  for (let i = 0; i < 100; i++) expect(a.next()).toBe(b.next());
+});
+
+test("values stay in [0,1) and int(n) in [0,n)", () => {
+  const r = seededRng(7);
+  for (let i = 0; i < 10000; i++) {
+    const x = r.next();
+    expect(x >= 0 && x < 1).toBe(true);
+    const k = r.int(6);
+    expect(k >= 0 && k < 6 && Number.isInteger(k)).toBe(true);
+  }
+});
+
+test("shuffle is a permutation and is deterministic", () => {
+  const a = shuffle(Array.from({ length: 52 }, (_, i) => i), seededRng(1));
+  const b = shuffle(Array.from({ length: 52 }, (_, i) => i), seededRng(1));
+  expect(a).toEqual(b);
+  expect([...a].sort((x, y) => x - y)).toEqual(Array.from({ length: 52 }, (_, i) => i));
+  expect(a).not.toEqual(Array.from({ length: 52 }, (_, i) => i));
+});
+
+test("engine source contains no nondeterminism", () => {
+  const banned = /Math\.random|Date\.now|new Date|performance\.now|crypto\./;
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).flatMap((f) => {
+      const p = join(dir, f);
+      return statSync(p).isDirectory() ? walk(p) : [p];
+    });
+  for (const file of walk("src")) {
+    expect(readFileSync(file, "utf8"), file).not.toMatch(banned);
+  }
+});
