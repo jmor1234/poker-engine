@@ -15,6 +15,10 @@ export interface Setup {
   bigBlind: Cents;
   button: number;
   seats: SeatSetup[];
+  /** Opaque to the engine, preserved in the handStarted event. The table layer uses it to bind a hand to its sitting. */
+  handId?: string;
+  /** Opaque to the engine. The seed the caller shuffled with, kept for debugging. */
+  seed?: number;
 }
 
 export type SeatStatus = "active" | "folded" | "allIn";

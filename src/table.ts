@@ -44,7 +44,7 @@ export function join(
   if (new Set([heroId, ...botIds]).size !== SEATS) throw new Error("player ids must be distinct");
   const session: Session = {
     sessionId,
-    table,
+    table: structuredClone(table),
     seats: [{ playerId: heroId, stack: buyIn }, ...botIds.map((playerId) => ({ playerId, stack: max }))],
     button: 0,
     handsPlayed: 0,
@@ -72,7 +72,7 @@ export function leave(session: Session): Cents {
 
 export function startNextHand(session: Session, seed: number): HandState {
   if (heroSeat(session).stack === 0) throw new Error("hero has no chips: add chips or leave");
-  return startHand(setupFor(session), seededRng(seed));
+  return startHand({ ...setupFor(session), seed }, seededRng(seed));
 }
 
 export interface HandResult {
@@ -82,30 +82,28 @@ export interface HandResult {
   refills: { seat: number; amount: Cents }[];
 }
 
-export function finishHand(session: Session, state: HandState, seed: number): HandResult {
+export function finishHand(session: Session, state: HandState): HandResult {
   if (state.street !== "complete") throw new Error("hand is not complete");
   const started = state.events[0];
   if (started?.type !== "handStarted") throw new Error("missing handStarted event");
-  const expected = setupFor(session);
   const actual = started.setup;
-  if (
-    actual.button !== expected.button ||
-    actual.smallBlind !== expected.smallBlind ||
-    actual.bigBlind !== expected.bigBlind ||
-    actual.seats.length !== expected.seats.length ||
-    actual.seats.some((s, i) => s.playerId !== expected.seats[i]?.playerId)
-  ) {
-    throw new Error("hand does not belong to this session");
-  }
+  // handId names exactly one (session, hand index), so a stale or foreign state can never apply.
+  if (actual.handId !== handId(session)) throw new Error("hand does not belong to this session at this point");
+  if (actual.seed === undefined) throw new Error("hand has no seed");
 
   const copy = structuredClone(session);
   let net = 0;
   for (const seat of state.seats) {
-    const delta = seat.stack - (actual.seats[seat.index] as SeatSetup).stack;
+    const start = actual.seats[seat.index] as SeatSetup;
+    const target = copy.seats[seat.index] as SeatSetup;
+    if (start.playerId !== target.playerId) throw new Error("seat identity changed during the hand");
+    const delta = seat.stack - start.stack;
     net += delta;
-    (copy.seats[seat.index] as SeatSetup).stack += delta;
+    target.stack += delta;
+    if (target.stack < 0 || !Number.isInteger(target.stack)) throw new Error(`seat ${seat.index} stack went to ${target.stack}`);
   }
   if (net !== 0) throw new Error("hand did not conserve chips");
+  const seed = actual.seed;
 
   const { max } = buyInRange(session.table);
   const refills: HandResult["refills"] = [];
@@ -150,7 +148,12 @@ function setupFor(session: Session): Setup {
     bigBlind: session.table.bigBlind,
     button: session.button,
     seats: structuredClone(session.seats),
+    handId: handId(session),
   };
+}
+
+function handId(session: Session): string {
+  return `${session.sessionId}#${session.handsPlayed}`;
 }
 
 function heroSeat(session: Session): SeatSetup {

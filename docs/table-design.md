@@ -10,15 +10,15 @@ Sits on the engine, still pure: no I/O, no timers, no clock. It owns what the en
 
 ## Fixed decisions
 
-- The bankroll is not owned here. The account layer owns it and passes the current value in; every function that moves money checks affordability against it and returns a `bankrollDelta` in cents, negative for money leaving the bankroll.
+- The bankroll is not owned here. The account layer owns it and passes its own authoritative value in (never a client-supplied one); every function that moves money checks affordability against it and returns a `bankrollDelta` in cents, negative for money leaving the bankroll.
 - Amounts are validated as positive integers at entry. Requests past the table maximum throw; nothing is clamped.
 - A session is six seats: hero (seat 0) plus five bots, fixed for the whole sitting. Nobody joins or leaves mid-session, so the button rotates by seat index and that is correct. Ids are validated distinct at join.
 - Session values are immutable. Every operation returns a new session and leaves its input untouched.
 - `finishHand` applies each seat's hand delta (final stack minus the setup's starting stack) to the session rather than overwriting stacks. A top-up applied mid-hand to the session value therefore survives instead of being silently destroyed, and conservation is asserted at the table level.
-- `finishHand` cross-checks the hand's setup (player ids, blinds, button) against the session and throws on mismatch, so a state from another hand cannot be applied.
+- Every hand is stamped with `handId = sessionId#handIndex` in its setup (an opaque field the engine preserves in the `handStarted` event). `finishHand` requires the state's `handId` to equal the session's next one, so a stale, duplicate, or foreign state cannot be applied, by construction rather than by comparing fields that recur. It also asserts every resulting stack is a non-negative integer.
 - Busted bots are refilled to the table maximum at hand end, and the refills are returned so the caller can log them. Bot chips are not an economy; bust-only refill keeps bot stacks varying across a session, which is the session's texture.
 - A busted hero cannot start the next hand; `startNextHand` throws with a message that says to add chips or leave.
-- One seed per hand, supplied by the caller, used only to shuffle. It is stored on the record as debugging metadata. Replay is event-driven: the record's events contain every card dealt and every action, so a hand is replayed by rebuilding the deck prefix from the events and re-applying the actions. Bot rng belongs to the caller.
+- One seed per hand, supplied to `startNextHand`, used only to shuffle, and carried in the setup so the record's seed is the one that actually shuffled. It is debugging metadata. Replay is event-driven: the record's events contain every card dealt and every action, so a hand is replayed by rebuilding the deck prefix from the events and re-applying the actions. Bot rng belongs to the caller.
 - The ladder stores blinds only. Buy-in bounds are derived (60 and 150 big blinds); the test transcribes the spec's dollar figures to cents by hand as the independent oracle.
 
 ## Layout
@@ -37,9 +37,9 @@ test/ladder.test.ts, test/table.test.ts
 - `addChips(session, amount, bankroll) -> { session, bankrollDelta }`: stack + amount must not exceed the max; from zero it must reach the min.
 - `leave(session) -> bankrollDelta`: the whole hero stack. The caller discards the session.
 - `startNextHand(session, seed) -> HandState`.
-- `finishHand(session, state, seed) -> { session, record, refills }`.
+- `finishHand(session, state) -> { session, record, refills }`.
 - `SessionHandRecord`: `{ tableId, sessionId, handIndex, setup, seed, events }`.
-- `replay(record) -> HandState`: rebuilds the deck from the events, deals, re-applies the recorded actions. Used by tests as the oracle and by the product for review.
+- `replay(record) -> HandState`: rebuilds the used deck prefix from the events (the unused tail is arbitrary, which is what proves the record is sufficient), deals, re-applies the recorded actions. Used by tests as the oracle and by the product for review.
 
 The in-hand loop (apply hero actions, decide and apply bot actions, wait on think time) belongs to the client. This layer has no loop because a loop would need to wait on the hero.
 

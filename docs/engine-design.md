@@ -41,6 +41,7 @@ test/           one file per module (reducer and view are covered through scenar
 
 ## Model
 
+- `Setup`: blinds, button, seats, plus two opaque fields the engine preserves in `handStarted` and otherwise ignores: `handId` (the table layer binds a hand to its sitting) and `seed`.
 - `Card`: integer 0..51, `rank(c)` 2..14, `suit(c)` 0..3.
 - `Seat`: `{ index, playerId, stack, streetCommitted, handCommitted, status: active | folded | allIn, holeCards }`.
 - `HandState`: seats, button, blinds, street, board, deck, toAct, currentBet, minRaiseIncrement, lastFullRaiseTo, acted (seat-indexed boolean array), actionCount, plus the event log so far. `currentBet` and `lastFullRaiseTo` are cached because the short all-in rule makes them not derivable from committed amounts alone.

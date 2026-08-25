@@ -71,7 +71,7 @@ test("operations leave their input session untouched", () => {
   addChips(session, 1_000, 50_000);
   leave(session);
   const state = playHand(session, 7, heroRandom(7));
-  finishHand(session, state, 7);
+  finishHand(session, state);
   expect(session).toEqual(before);
 });
 
@@ -83,12 +83,50 @@ test("startNextHand refuses a busted hero with a message that says what to do", 
 
 test("finishHand rejects an incomplete hand and a hand from another session", () => {
   const { session } = sit();
-  expect(() => finishHand(session, startNextHand(session, 1), 1)).toThrow(/not complete/);
+  expect(() => finishHand(session, startNextHand(session, 1))).toThrow(/not complete/);
   const other = join(kitchen, "s2", "hero", ["a", "b", "c", "d", "e"], 10_000, 50_000).session;
   const state = playHand(other, 3, heroRandom(3));
-  expect(() => finishHand(session, state, 3)).toThrow(/does not belong/);
-  const moved: Session = { ...session, button: 1 };
-  expect(() => finishHand(moved, playHand(session, 3, heroRandom(3)), 3)).toThrow(/does not belong/);
+  expect(() => finishHand(session, state)).toThrow(/does not belong/);
+});
+
+test("finishHand rejects a hand from another session with the same table and cast", () => {
+  const a = sit(10_000).session;
+  const b = join(kitchen, "s2", "hero", bots, 15_000, 50_000).session;
+  const state = playHand(a, 5, heroRandom(5));
+  expect(() => finishHand(b, state)).toThrow(/does not belong/);
+});
+
+test("finishHand rejects a stale hand from the same session, even once the button has cycled back", () => {
+  let { session } = sit(10_000, 500_000);
+  const stale = playHand(session, 1, heroRandom(1));
+  session = finishHand(session, stale).session;
+  expect(() => finishHand(session, stale)).toThrow(/does not belong/);
+  for (let i = 0; i < 5; i++) {
+    if (session.seats[0]!.stack === 0) session = addChips(session, 6_000, 500_000).session;
+    session = finishHand(session, playHand(session, 10 + i, heroRandom(10 + i))).session;
+  }
+  expect(session.button).toBe(stale.button);
+  expect(() => finishHand(session, stale)).toThrow(/does not belong/);
+});
+
+test("finishHand rejects corrupted states", () => {
+  const { session } = sit();
+  const state = playHand(session, 9, heroRandom(9));
+  const noStart = { ...state, events: state.events.slice(1) };
+  expect(() => finishHand(session, noStart)).toThrow(/handStarted/);
+  const winner = state.seats.findIndex((s) => s.stack > 0);
+  const inflated = structuredClone(state);
+  inflated.seats[winner]!.stack += 1;
+  expect(() => finishHand(session, inflated)).toThrow(/conserve/);
+  const swapped = structuredClone(state);
+  const started = swapped.events[0];
+  if (started?.type === "handStarted") started.setup.seats[0]!.playerId = "impostor";
+  expect(() => finishHand(session, swapped)).toThrow(/identity/);
+  const drained = structuredClone(state);
+  const donor = drained.seats.findIndex((s, i) => i !== 0 && s.stack > 0);
+  drained.seats[donor]!.stack += 20_000;
+  drained.seats[0]!.stack -= 20_000;
+  expect(() => finishHand(session, drained)).toThrow(/went to/);
 });
 
 test("finishHand applies deltas, so a top-up made against the same session value survives", () => {
@@ -96,7 +134,7 @@ test("finishHand applies deltas, so a top-up made against the same session value
   const state = playHand(session, 11, heroRandom(11));
   const topped = addChips(session, 2_000, 50_000).session;
   const heroDelta = state.seats[0]!.stack - 10_000;
-  expect(finishHand(topped, state, 11).session.seats[0]!.stack).toBe(12_000 + heroDelta);
+  expect(finishHand(topped, state).session.seats[0]!.stack).toBe(12_000 + heroDelta);
 });
 
 test("a sitting: button rotates, hero money is conserved against the engine's own results, busted bots refill", () => {
@@ -118,14 +156,25 @@ test("a sitting: button rotates, hero money is conserved against the engine's ow
     }
     const before = structuredClone(session);
     const state = playHand(session, 100 + hand, hand % 2 ? heroShove : heroRandom(hand));
-    const result = finishHand(session, state, 100 + hand);
+    // every third hand, top up the session value while the hand is "in flight" so the delta path is exercised
+    let topUpInFlight = 0;
+    if (hand % 3 === 0 && before.seats[0]!.stack > 0 && before.seats[0]!.stack + 500 <= 15_000) {
+      const move = addChips(session, 500, bankroll);
+      session = move.session;
+      bankroll += move.bankrollDelta;
+      topUpInFlight = 500;
+    }
+    const result = finishHand(session, state);
     session = result.session;
 
     // independent oracle: the engine's handComplete event says what the hero ended with
     const complete = state.events.at(-1);
     const heroFinal = complete?.type === "handComplete" ? complete.stacks[0]! : NaN;
     heroNet += heroFinal - before.seats[0]!.stack;
-    expect(session.seats[0]!.stack).toBe(heroFinal);
+    expect(session.seats[0]!.stack).toBe(heroFinal + topUpInFlight);
+    expect(session.seats.slice(1).map((s) => s.stack)).toEqual(
+      complete?.type === "handComplete" ? complete.stacks.slice(1).map((s) => (s === 0 ? 15_000 : s)) : [],
+    );
 
     expect(session.button).toBe((before.button + 1) % 6);
     expect(session.handsPlayed).toBe(hand + 1);
@@ -135,7 +184,7 @@ test("a sitting: button rotates, hero money is conserved against the engine's ow
     const tableBefore = before.seats.reduce((t, s) => t + s.stack, 0);
     const tableAfter = session.seats.reduce((t, s) => t + s.stack, 0);
     const refilled = result.refills.reduce((t, r) => t + r.amount, 0);
-    expect(tableAfter).toBe(tableBefore + refilled);
+    expect(tableAfter).toBe(tableBefore + refilled + topUpInFlight);
     for (const r of result.refills) {
       expect(r.seat).not.toBe(HERO_SEAT);
       expect(state.seats[r.seat]!.stack).toBe(0);
@@ -152,7 +201,7 @@ test("replay rebuilds a hand from its record's events alone", () => {
   const { session } = sit();
   for (let seed = 1; seed <= 25; seed++) {
     const state = playHand(session, seed, heroRandom(seed));
-    const { record } = finishHand(session, state, seed);
+    const { record } = finishHand(session, state);
     const again = replay(record);
     expect(again.events).toEqual(record.events);
     expect(again.seats.map((s) => s.stack)).toEqual(state.seats.map((s) => s.stack));
