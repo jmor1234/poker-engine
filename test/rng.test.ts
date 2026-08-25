@@ -26,13 +26,15 @@ test("shuffle is a permutation and is deterministic", () => {
 });
 
 test("engine source contains no nondeterminism", () => {
-  const banned = /Math\.random|Date\.now|new Date|performance\.now|crypto\./;
+  const banned = /Math\.random|\bDate\b|performance\.now|\bcrypto\b/;
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((f) => {
       const p = join(dir, f);
       return statSync(p).isDirectory() ? walk(p) : [p];
     });
-  for (const file of walk("src")) {
+  const files = walk(join(import.meta.dirname, "..", "src"));
+  expect(files.length).toBeGreaterThanOrEqual(10);
+  for (const file of files) {
     expect(readFileSync(file, "utf8"), file).not.toMatch(banned);
   }
 });

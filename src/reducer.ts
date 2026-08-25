@@ -12,7 +12,9 @@ export function startHand(setup: Setup, rng: Rng): HandState {
 /** Start a hand from an explicit deck order. Cards go two per seat in seat order, then the board. */
 export function dealHand(setup: Setup, deck: Card[]): HandState {
   validateSetup(setup);
-  if (deck.length !== 52 || new Set(deck).size !== 52) throw new Error("deck must be 52 distinct cards");
+  if (deck.length !== 52 || new Set(deck).size !== 52 || !deck.every((c) => Number.isInteger(c) && c >= 0 && c < 52)) {
+    throw new Error("deck must be the 52 cards 0..51 in some order");
+  }
   const seats: Seat[] = setup.seats.map((s, index) => ({
     index,
     playerId: s.playerId,
@@ -139,6 +141,8 @@ function finish(state: HandState): HandState {
     strength.set((contenders[0] as Seat).index, 0);
   }
   const pots = buildPots(state.seats);
+  const committed = state.seats.reduce((t, s) => t + s.handCommitted, 0);
+  if (pots.reduce((t, p) => t + p.amount, 0) !== committed) throw new Error("pots do not equal committed chips");
   const awards = awardPots(pots, (i) => strength.get(i) ?? -Infinity, state.button, state.seats.length);
   for (const a of awards) {
     const s = seatAt(state, a.seat);

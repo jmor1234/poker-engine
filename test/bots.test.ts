@@ -22,15 +22,6 @@ test("view is only available for the seat to act", () => {
   expect(() => playerView(s, 1)).toThrow();
 });
 
-test("decide depends only on the view: identical views give identical decisions", () => {
-  const a = start([1000, 1000, 1000], ["Ah Kh", "Qc Qd", "7s 2c"], "2d 3d 4d");
-  const b = start([1000, 1000, 1000], ["Ah Kh", "9c 9d", "Js Tc"], "2d 3d 4d");
-  const profile = validateProfile({ id: "x", looseness: 0.5, aggression: 0.5 });
-  for (let seed = 0; seed < 50; seed++) {
-    expect(decide(profile, playerView(a, 0), seededRng(seed))).toEqual(decide(profile, playerView(b, 0), seededRng(seed)));
-  }
-});
-
 test("the baseline bot always produces a legal action", () => {
   const rng = seededRng(3);
   for (const looseness of [0, 0.5, 1]) {

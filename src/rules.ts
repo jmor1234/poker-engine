@@ -17,6 +17,10 @@ export function legalActions(state: HandState): LegalActions {
 
   if (toCall > 0) legal.call = { to: Math.min(state.currentBet, allInTo) };
 
+  // With nobody left who could call, a bet or raise would only be refunded.
+  const opponentsCanAct = state.seats.some((s) => s.index !== actor.index && s.status === "active");
+  if (!opponentsCanAct) return legal;
+
   if (state.currentBet === 0) {
     legal.bet = { min: Math.min(state.bigBlind, allInTo), max: allInTo };
   } else if (allInTo > state.currentBet && !state.acted[actor.index]) {

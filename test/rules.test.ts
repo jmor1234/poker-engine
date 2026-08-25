@@ -49,17 +49,42 @@ test("short all-in: raises the bet, keeps the increment, does not reopen action"
   expect(legalActions(t)).toEqual({ fold: true, check: false, call: { to: 450 } });
 });
 
+test("a seat that has not yet acted keeps its raise after a short all-in", () => {
+  // flop: seat1 bets 100, seat2 (150 left) shoves to 150 (short), seat0 has not acted this street
+  const s = play(start([1000, 1000, 250], holes, "2d 5h 9s"), "c", "c", "x", "b100", "r150");
+  expect(s.toAct).toBe(0);
+  expect(legalActions(s)).toEqual({ fold: true, check: false, call: { to: 150 }, raise: { min: 250, max: 900 } });
+});
+
+test("an all-in bet under one big blind: a seat that checked can only call or fold", () => {
+  // flop: seat1 checks, seat2 (50 left) shoves 50, seat0 has not acted and may raise to 150
+  const s = play(start([1000, 1000, 150], holes, "2d 5h 9s"), "c", "c", "x", "x", "b50");
+  expect(s.toAct).toBe(0);
+  expect(legalActions(s).raise).toEqual({ min: 150, max: 900 });
+  const t = play(s, "c");
+  expect(t.toAct).toBe(1);
+  expect(legalActions(t)).toEqual({ fold: true, check: false, call: { to: 50 } });
+});
+
+test("no bet or raise is offered when every opponent is all-in", () => {
+  // blinds are both all-in from their posts; the button can only call or fold
+  const s = start([1000, 50, 100], holes);
+  expect(legalActions(s)).toEqual({ fold: true, check: false, call: { to: 100 } });
+});
+
 test("successive short all-ins that together reach a full raise reopen action", () => {
   // blinds 50/100. seat3 calls 100. seat4 shoves to 160 (short). seat0 shoves to 230 (short alone,
-  // but 130 over the last full raise level of 100, so action reopens for seat3).
-  const s = play(start([230, 1000, 1000, 1000, 160], ["Ah Kh", "Qc Qd", "7s 2c", "9c 9d", "Jd Td"]), "c", "r160", "r230", "f", "f");
+  // but 130 over the last full raise level of 100, so action reopens for seat3). seat1 calls, seat2 folds.
+  const s = play(start([230, 1000, 1000, 1000, 160], ["Ah Kh", "Qc Qd", "7s 2c", "9c 9d", "Jd Td"]), "c", "r160", "r230", "c", "f");
   expect(s.toAct).toBe(3);
   expect(s.minRaiseIncrement).toBe(130);
   expect(legalActions(s).raise).toEqual({ min: 360, max: 1000 });
 });
 
 test("a full all-in raise does reopen action", () => {
-  const s = play(start([1000, 1000, 1000, 500], [...holes, "9c 9d"]), "c", "r300", "f", "f", "r500");
+  // seat2 calls the 300 so a live opponent remains when seat3 shoves a full raise to 500
+  const s = play(start([1000, 1000, 1000, 500], [...holes, "9c 9d"]), "c", "r300", "f", "c", "r500");
+  expect(s.toAct).toBe(0);
   expect(legalActions(s).raise).toEqual({ min: 700, max: 1000 });
 });
 

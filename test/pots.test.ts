@@ -8,6 +8,13 @@ test("refund returns only the uncalled excess of the single largest commitment",
   expect(seats[0]!.handCommitted).toBe(500);
 });
 
+test("refund goes to whichever seat holds the largest commitment", () => {
+  const seats = [seat(0, 0, 300), seat(1, 0, 900, "allIn"), seat(2, 0, 300)];
+  expect(refundUncalled(seats)).toEqual({ seat: 1, amount: 600 });
+  expect(seats.map((s) => [s.stack, s.handCommitted])).toEqual([[0, 300], [600, 300], [0, 300]]);
+  expect(seats[1]!.status).toBe("active");
+});
+
 test("no refund when the largest commitment is matched", () => {
   const seats = [seat(0, 0, 500), seat(1, 0, 500), seat(2, 800, 200)];
   expect(refundUncalled(seats)).toBeUndefined();
