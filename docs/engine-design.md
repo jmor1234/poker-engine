@@ -1,0 +1,77 @@
+# Engine Design
+
+Pure TypeScript package. Game state in, legal actions and events out. No rendering, no I/O, no timers. This is both the build plan and the reference a cold reader uses to find their way around.
+
+## What fundamentally matters
+
+1. Poker correctness: hand evaluation, action legality, betting rounds, side pots, blinds, button. Textbook NLHE, no house variations.
+2. Determinism: same setup + seed + actions = same event log, byte for byte.
+3. Complete event log: a finished hand is fully described by its record.
+4. Bots as configs over one decision function, seeing only what a player at the table could see.
+
+## Fixed decisions
+
+- Money is integer cents in plain `number`. Asserted at the boundary (chips entering a hand) and at the one division site (pot split). Chip conservation is asserted inside the engine at hand end, on every path.
+- 6-max, always full. Re-buys (bot or hero) are table-level operations between hands, outside the engine. The engine takes a setup and returns a completed hand; conservation holds over that hand unconditionally.
+- Hand start requires at least 3 seats with chips; it throws otherwise. Heads-up blind reversal is not implemented.
+- Min-raise = size of the last full raise (big blind at the start of a street). A short all-in raises `currentBet` but not `minRaiseIncrement`, and does not reopen action for anyone who has already acted this street.
+- RNG is injected (`Rng` with `next()` in [0,1) and `int(n)`), seeded mulberry32 by default. A test greps `src/` for `Math.random`, `Date`, `performance.now`, `crypto` and fails on any hit.
+- Events carry every seat's hole cards. Hiding bot cards is the presentation layer's job. This makes the event log self-sufficient for replay and review.
+- `HandRecord = { setup, seed, events }`. Events are canonical. The seed lets a test regenerate the hand and compare logs; production never reconstructs from the seed.
+- Bot think time (`thinkMs`) is a field on the action event, drawn from the injected RNG. Bot timing profiles and tilt are a later tuning pass; the field exists now so the event shape does not change.
+
+## Layout
+
+```
+src/
+  rng.ts        Rng interface, mulberry32, shuffle
+  cards.ts      Card = int 0..51, rank/suit helpers, deck
+  evaluate.ts   best 5 of 7 by enumerating the 21 combos; returns comparable rank + description
+  types.ts      Setup, HandState, Seat, Action, Event, HandRecord, PlayerView
+  rules.ts      legalActions(state): the sole authority on what the actor may do
+  pots.ts       build pots from committed amounts, award to winners, odd cent to first seat left of button
+  reducer.ts    startHand(setup, rng) and apply(state, action): the only mutation path
+  bots/
+    profile.ts  { looseness, aggression } in [0,1]
+    decide.ts   decide(profile, view, rng) -> { action, thinkMs }; random bot for tests
+  index.ts      public API
+test/           one file per module, plus scenarios and properties
+```
+
+## Model
+
+- `Card`: integer 0..51, `rank(c)` 2..14, `suit(c)` 0..3.
+- `Seat`: `{ index, playerId, stack, streetCommitted, handCommitted, status: active | folded | allIn, holeCards }`.
+- `HandState`: seats, button, street, board, deck, toAct, currentBet, minRaiseIncrement, acted (seat-indexed boolean array), plus the event log so far. Nothing derivable is stored twice; `currentBet` is the one exception because the short all-in rule makes it not derivable from committed amounts alone.
+- `Action`: `fold | check | call | bet(to) | raise(to)`. Amounts are totals-to, never deltas.
+- `Event`: `handStarted(setup)`, `blindPosted`, `holeCardsDealt` (all seats), `action` (seat, action, amount, thinkMs?), `streetDealt` (board cards), `showdown` (revealed hands with ranks), `potAwarded` (pot index, seat, amount), `handComplete` (final stacks).
+
+## Reducer
+
+`startHand(setup, rng)` posts blinds, deals, and returns the state at the first decision point. `apply(state, action)` validates the action by membership in `legalActions(state)` (throws on anything else, never clamps), applies it, then auto-advances: closes the street when every live non-all-in player has acted and matched, deals the next street, runs out the board when no more action is possible, builds and awards pots at hand end on both the fold-out and showdown paths, and moves the button. It returns the next state; the caller loops until `state.street === "complete"`. A hard cap on actions per hand converts an infinite loop into a thrown error with the state attached.
+
+Replay is rendering the event log. Nothing re-runs.
+
+## Pots
+
+Uncalled bet portions return to the bettor before pot construction. Pots are layered from `handCommitted`; each is awarded to the best eligible hand(s), split evenly, odd cent to the first eligible seat left of the button. Invariants asserted in code: sum of pots equals sum of committed after refunds, sum of awards equals sum of pots, no folded seat receives chips, no stack goes negative, total chips conserved.
+
+## Bots
+
+`PlayerView` holds only: own hole cards, board, public seat data (stack, committed, status), pot, current bet, legal actions. No deck, no other hole cards. A test runs `decide` on two views differing only in hidden information and asserts the same output.
+
+This phase ships a random bot (uniform over legal actions, biased toward all-in and min-raise to exercise side pots) and a baseline bot with `looseness` and `aggression`. Character tuning, tilt, timing profiles, and equity calculation come later.
+
+## Testing
+
+Each module's tests land in the same commit as the module, written first so expected values are not back-derived.
+
+- evaluate: enumerate all 2,598,960 five-card hands and assert exactly 7,462 distinct ranks (published constant), plus constructed fixtures per category (wheel, steel wheel, kicker ties, board-plays ties).
+- rules: a named test for every bound, including the three short all-in consequences.
+- pots: hand-authored side pot scenarios with per-winner expected payouts, including uncalled overbet refund, fold-out, and odd-cent split.
+- scenarios: 6 to 10 scripted hands asserting final stacks and the load-bearing events, not byte-equal logs.
+- properties: thousands of seeded random-bot hands asserting the pot invariants, that no illegal action is ever accepted, termination, and that regenerating from `{ setup, seed, actions }` reproduces the log exactly.
+
+## Out of scope
+
+Persistence, UI, timers, sessions, bankroll. Any storage seam is designed when persistence is built. Note for then: everything crossing that seam is untrusted client output; bankroll deltas must be recomputed server-side from the submitted events.
