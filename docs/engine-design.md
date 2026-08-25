@@ -30,7 +30,8 @@ src/
   types.ts      Setup, HandState, Seat, Action, Event, HandRecord, PlayerView
   rules.ts      legalActions(state): the sole authority on what the actor may do
   pots.ts       build pots from committed amounts, award to winners, odd cent to first seat left of button
-  reducer.ts    startHand(setup, rng) and apply(state, action): the only mutation path
+  reducer.ts    startHand(setup, rng), dealHand(setup, deck), apply(state, action): the only mutation path
+  view.ts       playerView(state, seat): the redacted view handed to bots
   bots/
     profile.ts  { looseness, aggression } in [0,1]
     decide.ts   decide(profile, view, rng) -> { action, thinkMs }; random bot for tests
@@ -48,13 +49,13 @@ test/           one file per module, plus scenarios and properties
 
 ## Reducer
 
-`startHand(setup, rng)` posts blinds, deals, and returns the state at the first decision point. `apply(state, action)` validates the action by membership in `legalActions(state)` (throws on anything else, never clamps), applies it, then auto-advances: closes the street when every live non-all-in player has acted and matched, deals the next street, runs out the board when no more action is possible, builds and awards pots at hand end on both the fold-out and showdown paths, and moves the button. It returns the next state; the caller loops until `state.street === "complete"`. A hard cap on actions per hand converts an infinite loop into a thrown error with the state attached.
+`startHand(setup, rng)` posts blinds, deals, and returns the state at the first decision point. `apply(state, action)` validates the action by membership in `legalActions(state)` (throws on anything else, never clamps), applies it, then auto-advances: closes the street when every live non-all-in player has acted and matched, deals the next street, runs out the board when no more action is possible, builds and awards pots at hand end on both the fold-out and showdown paths. It returns the next state; the caller loops until `state.street === "complete"`. The button belongs to the next setup; `nextButton(setup)` is the one-line helper. A hard cap on actions per hand converts an infinite loop into a thrown error with the state attached.
 
 Replay is rendering the event log. Nothing re-runs.
 
 ## Pots
 
-Uncalled bet portions return to the bettor before pot construction. Pots are layered from `handCommitted`; each is awarded to the best eligible hand(s), split evenly, odd cent to the first eligible seat left of the button. Invariants asserted in code: sum of pots equals sum of committed after refunds, sum of awards equals sum of pots, no folded seat receives chips, no stack goes negative, total chips conserved.
+Uncalled bet portions return to the bettor before pot construction. Pots are layered from `handCommitted`; each is awarded to the best eligible hand(s), split evenly, odd cent to the first eligible seat left of the button. Folding is legal even with no bet pending (textbook), so folders can have committed more than the last player standing; that dead money joins the highest contested layer. Invariants asserted in code: sum of pots equals sum of committed after refunds, sum of awards equals sum of pots, no folded seat receives chips, no stack goes negative, total chips conserved.
 
 ## Bots
 
