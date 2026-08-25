@@ -1,0 +1,166 @@
+import { freshDeck } from "./cards";
+import { buyInRange, type TableConfig } from "./ladder";
+import { apply, dealHand, startHand } from "./reducer";
+import { seededRng } from "./rng";
+import type { Cents, HandRecord, HandState, SeatSetup, Setup } from "./types";
+
+export const HERO_SEAT = 0;
+export const SEATS = 6;
+
+/** A sitting at one table. Immutable: every operation returns a new value. No hand state lives here. */
+export interface Session {
+  sessionId: string;
+  table: TableConfig;
+  /** Seat 0 is the hero. */
+  seats: SeatSetup[];
+  button: number;
+  handsPlayed: number;
+}
+
+export interface SessionHandRecord extends HandRecord {
+  tableId: string;
+  sessionId: string;
+  handIndex: number;
+}
+
+export interface MoneyMove {
+  session: Session;
+  /** Change to the bankroll in cents; negative when chips move to the table. */
+  bankrollDelta: Cents;
+}
+
+export function join(
+  table: TableConfig,
+  sessionId: string,
+  heroId: string,
+  botIds: string[],
+  buyIn: Cents,
+  bankroll: Cents,
+): MoneyMove {
+  const { min, max } = buyInRange(table);
+  assertAmount(buyIn, bankroll);
+  if (buyIn < min || buyIn > max) throw new Error(`buy-in ${buyIn} outside ${min}..${max}`);
+  if (botIds.length !== SEATS - 1) throw new Error(`need ${SEATS - 1} bots, got ${botIds.length}`);
+  if (new Set([heroId, ...botIds]).size !== SEATS) throw new Error("player ids must be distinct");
+  const session: Session = {
+    sessionId,
+    table,
+    seats: [{ playerId: heroId, stack: buyIn }, ...botIds.map((playerId) => ({ playerId, stack: max }))],
+    button: 0,
+    handsPlayed: 0,
+  };
+  return { session, bankrollDelta: -buyIn };
+}
+
+/** Top-up or re-buy between hands. Must not exceed the table maximum; from zero it must reach the minimum. */
+export function addChips(session: Session, amount: Cents, bankroll: Cents): MoneyMove {
+  assertAmount(amount, bankroll);
+  const { min, max } = buyInRange(session.table);
+  const hero = heroSeat(session);
+  const next = hero.stack + amount;
+  if (next > max) throw new Error(`stack would be ${next}, above the maximum ${max}`);
+  if (hero.stack === 0 && next < min) throw new Error(`re-buy must reach the minimum ${min}`);
+  const copy = structuredClone(session);
+  heroSeat(copy).stack = next;
+  return { session: copy, bankrollDelta: -amount };
+}
+
+/** Cash out the whole hero stack. The caller discards the session. */
+export function leave(session: Session): Cents {
+  return heroSeat(session).stack;
+}
+
+export function startNextHand(session: Session, seed: number): HandState {
+  if (heroSeat(session).stack === 0) throw new Error("hero has no chips: add chips or leave");
+  return startHand(setupFor(session), seededRng(seed));
+}
+
+export interface HandResult {
+  session: Session;
+  record: SessionHandRecord;
+  /** Chips created to refill busted bots. Not an economy; logged so it is never invisible. */
+  refills: { seat: number; amount: Cents }[];
+}
+
+export function finishHand(session: Session, state: HandState, seed: number): HandResult {
+  if (state.street !== "complete") throw new Error("hand is not complete");
+  const started = state.events[0];
+  if (started?.type !== "handStarted") throw new Error("missing handStarted event");
+  const expected = setupFor(session);
+  const actual = started.setup;
+  if (
+    actual.button !== expected.button ||
+    actual.smallBlind !== expected.smallBlind ||
+    actual.bigBlind !== expected.bigBlind ||
+    actual.seats.length !== expected.seats.length ||
+    actual.seats.some((s, i) => s.playerId !== expected.seats[i]?.playerId)
+  ) {
+    throw new Error("hand does not belong to this session");
+  }
+
+  const copy = structuredClone(session);
+  let net = 0;
+  for (const seat of state.seats) {
+    const delta = seat.stack - (actual.seats[seat.index] as SeatSetup).stack;
+    net += delta;
+    (copy.seats[seat.index] as SeatSetup).stack += delta;
+  }
+  if (net !== 0) throw new Error("hand did not conserve chips");
+
+  const { max } = buyInRange(session.table);
+  const refills: HandResult["refills"] = [];
+  copy.seats.forEach((seat, index) => {
+    if (index !== HERO_SEAT && seat.stack === 0) {
+      seat.stack = max;
+      refills.push({ seat: index, amount: max });
+    }
+  });
+
+  const record: SessionHandRecord = {
+    tableId: session.table.id,
+    sessionId: session.sessionId,
+    handIndex: session.handsPlayed,
+    setup: structuredClone(actual),
+    seed,
+    events: structuredClone(state.events),
+  };
+  copy.handsPlayed += 1;
+  copy.button = (session.button + 1) % SEATS;
+  return { session: copy, record, refills };
+}
+
+/** Rebuild the hand from its events alone: deck prefix from the cards dealt, then the recorded actions. */
+export function replay(record: HandRecord): HandState {
+  const dealt: number[] = [];
+  for (const e of record.events) {
+    if (e.type === "holeCardsDealt") dealt.push(...e.cards.flat());
+    if (e.type === "streetDealt") dealt.push(...e.cards);
+  }
+  const deck = [...dealt, ...freshDeck().filter((c) => !dealt.includes(c))];
+  let state = dealHand(record.setup, deck);
+  for (const e of record.events) {
+    if (e.type === "action") state = apply(state, e.action, e.thinkMs);
+  }
+  return state;
+}
+
+function setupFor(session: Session): Setup {
+  return {
+    smallBlind: session.table.smallBlind,
+    bigBlind: session.table.bigBlind,
+    button: session.button,
+    seats: structuredClone(session.seats),
+  };
+}
+
+function heroSeat(session: Session): SeatSetup {
+  const hero = session.seats[HERO_SEAT];
+  if (!hero) throw new Error("no hero seat");
+  return hero;
+}
+
+function assertAmount(amount: Cents, bankroll: Cents) {
+  if (!Number.isInteger(amount) || amount <= 0) throw new Error(`amount must be a positive integer, got ${amount}`);
+  if (!Number.isInteger(bankroll) || bankroll < 0) throw new Error(`bad bankroll ${bankroll}`);
+  if (amount > bankroll) throw new Error(`amount ${amount} exceeds bankroll ${bankroll}`);
+}

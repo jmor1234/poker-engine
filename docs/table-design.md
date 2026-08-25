@@ -1,0 +1,53 @@
+# Table Layer Design
+
+Sits on the engine, still pure: no I/O, no timers, no clock. It owns what the engine deliberately does not: the sitting. Buy-in, cash-out, top-up, the button, bot re-buys, and turning each finished hand into a record.
+
+## What fundamentally matters
+
+1. Money conservation across the sitting: bankroll + hero stack changes only by the hero's hand results.
+2. The hero's chips are never touched mid-hand; every bankroll movement happens between hands.
+3. Every finished hand becomes a record that carries everything the product spec calls non-retrofittable: table, session, hand index, setup, seed, events.
+
+## Fixed decisions
+
+- The bankroll is not owned here. The account layer owns it and passes the current value in; every function that moves money checks affordability against it and returns a `bankrollDelta` in cents, negative for money leaving the bankroll.
+- Amounts are validated as positive integers at entry. Requests past the table maximum throw; nothing is clamped.
+- A session is six seats: hero (seat 0) plus five bots, fixed for the whole sitting. Nobody joins or leaves mid-session, so the button rotates by seat index and that is correct. Ids are validated distinct at join.
+- Session values are immutable. Every operation returns a new session and leaves its input untouched.
+- `finishHand` applies each seat's hand delta (final stack minus the setup's starting stack) to the session rather than overwriting stacks. A top-up applied mid-hand to the session value therefore survives instead of being silently destroyed, and conservation is asserted at the table level.
+- `finishHand` cross-checks the hand's setup (player ids, blinds, button) against the session and throws on mismatch, so a state from another hand cannot be applied.
+- Busted bots are refilled to the table maximum at hand end, and the refills are returned so the caller can log them. Bot chips are not an economy; bust-only refill keeps bot stacks varying across a session, which is the session's texture.
+- A busted hero cannot start the next hand; `startNextHand` throws with a message that says to add chips or leave.
+- One seed per hand, supplied by the caller, used only to shuffle. It is stored on the record as debugging metadata. Replay is event-driven: the record's events contain every card dealt and every action, so a hand is replayed by rebuilding the deck prefix from the events and re-applying the actions. Bot rng belongs to the caller.
+- The ladder stores blinds only. Buy-in bounds are derived (60 and 150 big blinds); the test transcribes the spec's dollar figures to cents by hand as the independent oracle.
+
+## Layout
+
+```
+src/ladder.ts   TableConfig, the eight tables, buyInRange
+src/table.ts    Session, join, addChips, leave, startNextHand, finishHand, replay
+test/ladder.test.ts, test/table.test.ts
+```
+
+## Model
+
+- `TableConfig`: `{ id, name, smallBlind, bigBlind }`, cents. `buyInRange(table) -> { min, max }`.
+- `Session`: `{ sessionId, table, seats: SeatSetup[], button, handsPlayed }`. No hand state inside; a hand in progress is a `HandState` the caller holds.
+- `join(table, sessionId, heroId, botIds, buyIn, bankroll) -> { session, bankrollDelta }`.
+- `addChips(session, amount, bankroll) -> { session, bankrollDelta }`: stack + amount must not exceed the max; from zero it must reach the min.
+- `leave(session) -> bankrollDelta`: the whole hero stack. The caller discards the session.
+- `startNextHand(session, seed) -> HandState`.
+- `finishHand(session, state, seed) -> { session, record, refills }`.
+- `SessionHandRecord`: `{ tableId, sessionId, handIndex, setup, seed, events }`.
+- `replay(record) -> HandState`: rebuilds the deck from the events, deals, re-applies the recorded actions. Used by tests as the oracle and by the product for review.
+
+The in-hand loop (apply hero actions, decide and apply bot actions, wait on think time) belongs to the client. This layer has no loop because a loop would need to wait on the hero.
+
+## Testing
+
+- ladder: the eight rows against the spec table in `../overview.md`, dollar figures converted to cents by hand.
+- table: buy-in bounds inclusive at both ends, affordability, positive-integer validation, distinct ids, top-up to exactly the max allowed and past it thrown, add-from-zero must reach the min, leave returns the full stack, input sessions unchanged by every operation, setup mismatch thrown, zero-stack start thrown, refills returned and conserved, button advances by one per hand, hero bankroll + stack across a sitting equals the sum of the hero's deltas read from `handComplete` events, and `replay(record)` reproduces the record's events exactly.
+
+## Out of scope
+
+Bot cast selection per tier, personality tuning, daily bonus, welcome gift, accounts, storage. All are one layer up or later.
