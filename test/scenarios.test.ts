@@ -12,6 +12,11 @@ test("everyone folds to a preflop raise: raiser gets the blinds and the uncalled
   // pot is the blinds plus the raiser's own matched 100; the extra 200 was refunded first
   expect(awards(s.events)).toEqual([[0, 0, 250]]);
   expect(s.events).toContainEqual({ type: "uncalledReturned", seat: 0, amount: 200 });
+});
+
+test("a shove that gets folded to is refunded and the seat is no longer marked all-in", () => {
+  const s = play(start([1000, 1000, 1000], ["Ah Kh", "Qc Qd", "7s 2c"]), "r1000", "f", "f");
+  expect(stacks(s)).toEqual([1150, 950, 900]);
   expect(s.seats.map((x) => x.status)).toEqual(["active", "folded", "folded"]);
 });
 
@@ -29,7 +34,7 @@ test("the event log alone reproduces every stack change", () => {
   expect(s.seats.map((x) => x.status)).toEqual(["active", "active", "active"]);
 });
 
-test("consecutive hands: the next setup is built from the previous result with the button moved", () => {
+test("a hand started from previous stacks with a non-zero button posts blinds and acts from the right seats", () => {
   const first = play(start([1000, 1000, 1000], ["Ah Kh", "Qc Qd", "7s 2c"]), "r300", "f", "f");
   const second = start(stacks(first), ["7s 2c", "Ah Kh", "Qc Qd"], "", 1);
   // button on seat 1: seat 2 posts the small blind, seat 0 the big blind, seat 1 acts first

@@ -54,6 +54,11 @@ test("a seat that has not yet acted keeps its raise after a short all-in", () =>
   const s = play(start([1000, 1000, 250], holes, "2d 5h 9s"), "c", "c", "x", "b100", "r150");
   expect(s.toAct).toBe(0);
   expect(legalActions(s)).toEqual({ fold: true, check: false, call: { to: 150 }, raise: { min: 250, max: 900 } });
+  // seat0 raises the minimum: a raise of 100 over the 150, so seat1's next minimum is 350, not more
+  const t = play(s, "r250");
+  expect(t.toAct).toBe(1);
+  expect(t.minRaiseIncrement).toBe(100);
+  expect(legalActions(t).raise).toEqual({ min: 350, max: 900 });
 });
 
 test("an all-in bet under one big blind: a seat that checked can only call or fold", () => {
@@ -64,6 +69,10 @@ test("an all-in bet under one big blind: a seat that checked can only call or fo
   const t = play(s, "c");
   expect(t.toAct).toBe(1);
   expect(legalActions(t)).toEqual({ fold: true, check: false, call: { to: 50 } });
+  // had seat0 raised to 150 instead (100 over the 50), seat1 reopens with a minimum of 250
+  const u = play(s, "r150");
+  expect(u.minRaiseIncrement).toBe(100);
+  expect(legalActions(u).raise).toEqual({ min: 250, max: 900 });
 });
 
 test("no bet or raise is offered when every opponent is all-in", () => {
@@ -77,8 +86,9 @@ test("successive short all-ins that together reach a full raise reopen action", 
   // but 130 over the last full raise level of 100, so action reopens for seat3). seat1 calls, seat2 folds.
   const s = play(start([230, 1000, 1000, 1000, 160], ["Ah Kh", "Qc Qd", "7s 2c", "9c 9d", "Jd Td"]), "c", "r160", "r230", "c", "f");
   expect(s.toAct).toBe(3);
-  expect(s.minRaiseIncrement).toBe(130);
-  expect(legalActions(s).raise).toEqual({ min: 360, max: 1000 });
+  // the reopening raise was only 70 over the 160, so the minimum increment stays at the big blind
+  expect(s.minRaiseIncrement).toBe(100);
+  expect(legalActions(s).raise).toEqual({ min: 330, max: 1000 });
 });
 
 test("a full all-in raise does reopen action", () => {

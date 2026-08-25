@@ -47,6 +47,11 @@ test("the tightest bot still plays a set and folds junk facing a bet", () => {
   // seat0 has nothing and faces a bet
   const junk = play(start([1000, 1000, 1000], ["7s 2c", "Ah Kh", "9c 9d"], "Jh 5s 3d"), "c", "c", "x", "b100", "c");
   expect(decide(tight, playerView(junk, 0), seededRng(1)).action.type).toBe("fold");
+  // the pair boundary: top pair of aces clears the tightest threshold, a pair of nines does not
+  const aces = play(start([1000, 1000, 1000], ["Ah Ad", "Kh Qh", "7s 2c"], "Jh 5s 3d"), "c", "c", "x", "b100", "c");
+  expect(decide(tight, playerView(aces, 0), seededRng(1)).action.type).toBe("call");
+  const nines = play(start([1000, 1000, 1000], ["9c 9d", "Kh Qh", "7s 2c"], "Jh 5s 3d"), "c", "c", "x", "b100", "c");
+  expect(decide(tight, playerView(nines, 0), seededRng(1)).action.type).toBe("fold");
 });
 
 test("the random driver covers every action type over many draws", () => {

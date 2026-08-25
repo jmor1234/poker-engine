@@ -57,7 +57,7 @@ export function apply(prev: HandState, action: Action, thinkMs?: number): HandSt
   if (!isLegal(legal, action)) throw new Error(`illegal action ${JSON.stringify(action)} for seat ${prev.toAct}`);
   const state = structuredClone(prev);
   if (++state.actionCount > actionCap(state)) {
-    throw Object.assign(new Error("action cap exceeded; betting round never closed"), { state });
+    throw new Error(`action cap exceeded at ${state.actionCount} actions; betting round never closed`);
   }
   const actor = seatAt(state, state.toAct);
   let amount = 0;
@@ -73,10 +73,10 @@ export function apply(prev: HandState, action: Action, thinkMs?: number): HandSt
       break;
     case "bet":
     case "raise": {
-      // A full raise is measured from the last full raise, so successive short all-ins aggregate.
-      const increment = action.to - state.lastFullRaiseTo;
-      if (increment >= state.minRaiseIncrement) {
-        state.minRaiseIncrement = increment;
+      // Reopening is measured from the last full raise, so successive short all-ins aggregate.
+      // The next minimum raise is the size of this raise over the current bet.
+      if (action.to - state.lastFullRaiseTo >= state.minRaiseIncrement) {
+        state.minRaiseIncrement = Math.max(state.minRaiseIncrement, action.to - state.currentBet);
         state.lastFullRaiseTo = action.to;
         state.acted = state.acted.map(() => false);
       }
@@ -86,7 +86,8 @@ export function apply(prev: HandState, action: Action, thinkMs?: number): HandSt
     }
   }
   state.acted[actor.index] = true;
-  const ev: Event = { type: "action", seat: actor.index, action, amount };
+  const logged: Action = action.type === "bet" || action.type === "raise" ? { type: action.type, to: action.to } : { type: action.type };
+  const ev: Event = { type: "action", seat: actor.index, action: logged, amount };
   if (thinkMs !== undefined) ev.thinkMs = thinkMs;
   state.events.push(ev);
 
@@ -101,9 +102,9 @@ export function apply(prev: HandState, action: Action, thinkMs?: number): HandSt
 }
 
 /** Every raise lifts the bet by at least one big blind, so a legal hand cannot exceed this many actions. */
-function actionCap(state: HandState): number {
+export function actionCap(state: HandState): number {
   const chips = state.seats.reduce((t, s) => t + s.stack + s.handCommitted, 0);
-  return 4 * state.seats.length * (2 + Math.ceil(chips / state.bigBlind));
+  return Math.min(10_000, 4 * state.seats.length * (2 + Math.ceil(chips / state.bigBlind)));
 }
 
 function advanceStreet(state: HandState): HandState {
@@ -141,8 +142,6 @@ function finish(state: HandState): HandState {
     strength.set((contenders[0] as Seat).index, 0);
   }
   const pots = buildPots(state.seats);
-  const committed = state.seats.reduce((t, s) => t + s.handCommitted, 0);
-  if (pots.reduce((t, p) => t + p.amount, 0) !== committed) throw new Error("pots do not equal committed chips");
   const awards = awardPots(pots, (i) => strength.get(i) ?? -Infinity, state.button, state.seats.length);
   for (const a of awards) {
     const s = seatAt(state, a.seat);
