@@ -1,16 +1,11 @@
+import { open } from "./actions";
 import { currentUserId, signIn, signOut } from "./auth";
+import { Table } from "./table/Table";
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const userId = await currentUserId();
   if (!userId) return <SignIn error={(await searchParams).error} />;
-  return (
-    <main>
-      <p>Signed in.</p>
-      <form action={signOut}>
-        <button type="submit">Sign out</button>
-      </form>
-    </main>
-  );
+  return <Table account={await open()} signOut={signOut} />;
 }
 
 /** Sign-in only. The one account is made by hand in the Supabase dashboard, so the welcome gift cannot be farmed. */

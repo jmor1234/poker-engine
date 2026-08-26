@@ -12,7 +12,8 @@
     "skipLibCheck": true,
     "types": [
       "vitest/globals",
-      "node"
+      "node",
+      "next"
     ],
     "allowImportingTsExtensions": true,
     "noEmit": true,

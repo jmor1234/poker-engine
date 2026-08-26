@@ -18,7 +18,7 @@ const TABLE = LADDER[0] as (typeof LADDER)[number];
 
 export async function open(): Promise<Account> {
   const userId = await requireUserId();
-  const store = getStore();
+  const store = await getStore();
   const now = Date.now();
   const account = await openAccount(store, userId, now);
   return canClaimDailyBonus(account, now) ? claimBonus(store, account, now) : account;
@@ -27,7 +27,7 @@ export async function open(): Promise<Account> {
 /** Sit at the Kitchen Table with the whole bankroll, capped at the table maximum. */
 export async function sit(sessionId: string): Promise<{ account: Account; session: Session }> {
   const userId = await requireUserId();
-  const store = getStore();
+  const store = await getStore();
   const now = Date.now();
   const account = await openAccount(store, userId, now);
   const { min, max } = buyInRange(TABLE);
@@ -37,13 +37,13 @@ export async function sit(sessionId: string): Promise<{ account: Account; sessio
 
 export async function leave(session: Session): Promise<Account> {
   const userId = await requireUserId();
-  const store = getStore();
+  const store = await getStore();
   const now = Date.now();
   return leaveTable(store, await openAccount(store, userId, now), session, now);
 }
 
 export async function settle(session: Session, state: HandState): Promise<HandResult> {
   const userId = await requireUserId();
-  const store = getStore();
+  const store = await getStore();
   return settleHand(store, await openAccount(store, userId, Date.now()), session, state);
 }
