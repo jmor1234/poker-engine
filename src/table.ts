@@ -42,20 +42,29 @@ export function join(
   bankroll: Cents,
 ): MoneyMove {
   const { min, max } = buyInRange(table);
-  assertSessionId(sessionId);
   assertAmount(buyIn, bankroll);
   if (buyIn < min || buyIn > max) throw new Error(`buy-in ${buyIn} outside ${min}..${max}`);
+  const session = seatSession(table, sessionId, heroId, botIds, buyIn);
+  return { session, bankrollDelta: -buyIn, key: `${sessionId}:join` };
+}
+
+/**
+ * The session a sitting starts from: hero at the buy-in, bots at the table maximum, button 0, nothing played. Shared
+ * by `join` and `resume` so a stored buy-in rebuilds to exactly what the join produced without re-running the buy-in
+ * range check, which the ladder may have moved since.
+ */
+function seatSession(table: TableConfig, sessionId: string, heroId: string, botIds: string[], buyIn: Cents): Session {
+  assertSessionId(sessionId);
   if (botIds.length !== SEATS - 1) throw new Error(`need ${SEATS - 1} bots, got ${botIds.length}`);
   if (new Set([heroId, ...botIds]).size !== SEATS) throw new Error("player ids must be distinct");
-  const session: Session = {
+  return {
     sessionId,
     table: structuredClone(table),
-    seats: [{ playerId: heroId, stack: buyIn }, ...botIds.map((playerId) => ({ playerId, stack: max }))],
+    seats: [{ playerId: heroId, stack: buyIn }, ...botIds.map((playerId) => ({ playerId, stack: buyInRange(table).max }))],
     button: 0,
     handsPlayed: 0,
     moves: 0,
   };
-  return { session, bankrollDelta: -buyIn, key: `${sessionId}:join` };
 }
 
 /** Top-up or re-buy between hands. Must not exceed the table maximum; from zero it must reach the minimum. */
@@ -99,8 +108,15 @@ export function finishHand(session: Session, state: HandState): HandResult {
   // handId names exactly one (session, hand index), so a stale or foreign state can never apply.
   if (actual.handId !== handId(session)) throw new Error("hand does not belong to this session at this point");
   if (actual.seed === undefined) throw new Error("hand has no seed");
+  // `resume` folds the record's handComplete stacks; finishHand folds the live seats. They must be one truth.
+  const complete = state.events.find((e) => e.type === "handComplete");
+  if (!complete) throw new Error("missing handComplete event");
+  const stacks = state.seats.map((s) => s.stack);
+  if (complete.stacks.length !== stacks.length || complete.stacks.some((stack, i) => stack !== stacks[i])) {
+    throw new Error("handComplete stacks disagree with the seat stacks");
+  }
 
-  const { session: next, refills } = advance(session, actual, state.seats.map((s) => s.stack));
+  const { session: next, refills } = advance(session, actual, stacks);
 
   const record: SessionHandRecord = {
     tableId: session.table.id,
@@ -155,8 +171,8 @@ function advance(session: Session, setup: Setup, finalStacks: readonly Cents[]):
 /**
  * The sitting as it stands, rebuilt from the join and the hands already saved: the joined session advanced through the
  * records in order with the same step `finishHand` uses. The records must be exactly this session's contiguous
- * `0..n-1`; anything else is refused rather than folded into a stack. A sitting that was topped up cannot be resumed
- * (a seat would start a record with more than the rebuilt session holds, and `advance` throws); there is no top-up yet.
+ * `0..n-1`; anything else is refused rather than folded into a stack. A sitting that was topped up cannot be resumed;
+ * `currentSession` refuses one before it gets here.
  */
 export function resume(
   table: TableConfig,
@@ -166,7 +182,7 @@ export function resume(
   buyIn: Cents,
   records: SessionHandRecord[],
 ): Session {
-  let session = join(table, sessionId, heroId, botIds, buyIn, buyIn).session;
+  let session = seatSession(table, sessionId, heroId, botIds, buyIn);
   records.forEach((record, index) => {
     if (record.sessionId !== sessionId) throw new Error(`record ${index} belongs to session ${record.sessionId}`);
     if (record.tableId !== table.id) throw new Error(`record ${index} belongs to table ${record.tableId}`);

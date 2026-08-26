@@ -48,3 +48,11 @@ test("the setup snapshot in the log is a copy", () => {
   const started = state.events[0];
   expect(started?.type === "handStarted" && started.setup.seats[0]!.stack).toBe(1000);
 });
+
+test("the think time is recorded on the action event, and omitted when none was given", () => {
+  const state = startHand(setup([1000, 1000, 1000]), seededRng(1));
+  const timed = apply(state, { type: "call" }, 420).events.filter((e) => e.type === "action").at(-1);
+  expect(timed?.thinkMs).toBe(420);
+  const untimed = apply(state, { type: "call" }).events.filter((e) => e.type === "action").at(-1);
+  expect(untimed && "thinkMs" in untimed).toBe(false);
+});

@@ -34,7 +34,8 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const [betInput, setBetInput] = useState("");
 
   const rngRef = useRef<Rng | null>(null);
-  const settledRef = useRef<HandState | null>(null);
+  const settledRef = useRef<string | null>(null);
+  const pauseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const busted = session !== undefined && seatStack(session) === 0;
   const inHand = hand !== null && hand.street !== "complete";
@@ -44,7 +45,6 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     if (!session || hand || busted || error) return;
     const seed = Math.floor(Math.random() * 0x100000000);
     rngRef.current = seededRng(seed);
-    settledRef.current = null;
     try {
       setHand(startNextHand(session, seed));
     } catch (e) {
@@ -62,31 +62,47 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     return () => clearTimeout(timer);
   }, [hand]);
 
-  // One attempt. A failure is shown as it is: Retry sends the same hand again, Reload asks the server what is true.
+  // One settle per completed hand, keyed by its handId so a re-render cannot send it twice. The continuation is not
+  // tied to this effect's lifetime: its own setSession would otherwise cancel the pause before the next hand starts.
   useEffect(() => {
-    if (!hand || hand.street !== "complete" || !session || error || settledRef.current === hand) return;
-    settledRef.current = hand;
-    let live = true;
+    if (!hand || hand.street !== "complete" || settledRef.current === handIdOf(hand)) return;
+    settledRef.current = handIdOf(hand);
+    void settleOnce(hand);
+  }, [hand]);
+
+  useEffect(
+    () => () => {
+      if (pauseRef.current) clearTimeout(pauseRef.current);
+    },
+    [],
+  );
+
+  /**
+   * One attempt, then one re-read. A lost success answer looks exactly like a failure here, and the server has
+   * already advanced the sitting, so `open()` resolves it with no user action: it answers with the sitting as it
+   * truly stands and the next hand deals from there. Only a re-read that also fails is put in front of the player.
+   */
+  async function settleOnce(state: HandState) {
     setSettling(true);
-    void (async () => {
+    try {
+      const result = await settle(state);
+      setSession(result.session);
+      setSettling(false);
+      pauseRef.current = setTimeout(() => setHand(null), NEXT_HAND_PAUSE_MS);
+    } catch {
       try {
-        const result = await settle(hand);
-        if (!live) return;
+        const result = await open();
+        setAccount(result.account);
         setSession(result.session);
-        setSettling(false);
-        await pause(NEXT_HAND_PAUSE_MS);
-        if (live) setHand(null);
-      } catch (e) {
-        if (!live) return;
         settledRef.current = null;
-        setSettling(false);
+        setHand(null);
+      } catch (e) {
         setError(messageOf(e));
+      } finally {
+        setSettling(false);
       }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [hand, session, error]);
+    }
+  }
 
   const view = hand && hand.street !== "complete" && hand.toAct === HERO_SEAT ? playerView(hand, HERO_SEAT) : null;
   const sizing = view ? (view.legal.raise ?? view.legal.bet) : undefined;
@@ -176,11 +192,6 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       {error ? (
         <p className="alert" role="alert">
           {error}
-          {hand && hand.street === "complete" ? (
-            <button type="button" onClick={() => setError(null)} disabled={busy}>
-              Retry
-            </button>
-          ) : null}
           <button type="button" onClick={onReload} disabled={busy}>
             Reload
           </button>
@@ -345,8 +356,10 @@ function clamp(n: number, min: number, max: number): number {
   return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : min;
 }
 
-function pause(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/** The engine's name for this hand: one string per (sitting, hand index), so it keys the settle that belongs to it. */
+function handIdOf(state: HandState): string {
+  const started = state.events[0];
+  return started?.type === "handStarted" ? (started.setup.handId ?? "") : "";
 }
 
 function messageOf(e: unknown): string {

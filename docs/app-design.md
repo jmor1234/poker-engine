@@ -19,11 +19,11 @@ The server authenticates the user and owns the sitting; it does not verify a han
 The `Session` (the hero's stack, the button, the hand count) is never stored by the client. The server rebuilds it on every action from what is already stored: the ledger names the open sitting (a `<sid>:join` entry with no `<sid>:leave`) and its buy-in; the saved hand records give the stacks after each hand, the button, and the count. `src/table.ts` gains `resume(table, sessionId, heroId, botIds, buyIn, records)`: the join session advanced through the records in order, using the same post-hand step `finishHand` uses (final stacks from `handComplete`, busted bots refilled, button advanced), refusing records that are not that session's contiguous `0..n-1`. `src/play.ts` gains `currentSession(store, account, table, botIds)`: undefined when no sitting is open; the resumed session otherwise; an error if the ledger holds more than one open sitting (it cannot, since `sit` refuses while one is open, but the invariant is checked where it is relied on).
 
 Consequences, all of them the point:
-- A lost response is nothing. Sit again returns the sitting that opened; settle again is a keyed no-op; leave again is a keyed no-op. A refresh re-reads the truth.
+- A lost response is nothing. Sit again returns the sitting that opened; leave again is a keyed no-op; a settle sent twice is refused by `finishHand`'s handId check, and the client resolves it by re-reading with `open()`, which answers with the sitting the settle already advanced. A refresh re-reads the truth.
 - The browser sends nothing money-shaped. `settle` takes a `HandState`; `sit` and `leave` take nothing.
 - No `localStorage`, no session id minted in the browser, no recovery UI. The "session recovery deferred" residual in `docs/status.md` closes.
 - A hand in progress is not stored anywhere. Refresh mid-hand abandons it; nothing was settled, so the sitting is exactly as at hand start. Leave is disabled while a hand is in progress so an unfinished hand cannot be walked away from at its start stack.
-- Two tabs of one user deal the same hand index; the second to settle is refused by `assertSameHand`, shows the error, and its Reload re-reads the sitting. One tab per sitting remains the stated residual.
+- Two tabs of one user deal the same hand index; the second to settle is refused by `finishHand`'s handId check, and that tab re-reads with `open()`, which hands back the sitting the first tab advanced. One tab per sitting remains the stated residual.
 
 ## Shape
 
@@ -51,7 +51,7 @@ Supabase Auth, email + password, sign-in only. The one account is created by han
 
 ### Server actions (`app/actions.ts`)
 
-Four actions, each thin: `requireUserId()`, read the account, rebuild the sitting, call one play function with `now = Date.now()`. The client never supplies a clock, a user, or a session.
+Four actions, each thin: `requireUserId()`, read the account, rebuild the sitting, call one play function. Every posting gets a server `Date.now()`. The client never supplies a clock, a user, or a session.
 
 | Action | Does | Returns |
 |---|---|---|
@@ -76,7 +76,7 @@ No top-up in this increment: a busted hero leaves, and sitting again is a new se
 
 `Table.tsx` owns `{account, session, hand, error}` and starts from the server's answer to `open()`:
 - Start: `startNextHand(session, seed)` with a random 32-bit seed from the browser (it throws for a busted hero; the screen shows Leave instead). One `seededRng(seed)` serves the bots for the hand.
-- Loop: on `bot`, wait `thinkMs` then `apply`; on `hero`, render the pills from `playerView(state, HERO_SEAT).legal`; on `done`, show the result, call `settle(state)` once, replace `session` from the result, pause briefly, start the next hand. If `settle` fails, show the message with Retry (same state; the save is keyed) and Reload (re-read via `open()`); no automatic retries, no backoff.
+- Loop: on `bot`, wait `thinkMs` then `apply`; on `hero`, render the pills from `playerView(state, HERO_SEAT).legal`; on `done`, show the result, call `settle(state)` once, replace `session` from the result, pause briefly, start the next hand. If `settle` fails, call `open()` once and take the sitting from its answer: a lost success answer and a real failure look the same here, and the re-read settles which it was without asking the player. Only a re-read that also fails is shown, with Reload. No retry of the settle itself.
 - The hero's hole cards are read from `hand.seats[0].holeCards` (the view is only available on the hero's turn).
 - Leave and Sign out are always visible; Leave is disabled while a hand is in progress or a settle is in flight.
 
@@ -98,7 +98,7 @@ Cards are text glyphs with suit colors; no images. One CSS file, a handful of cl
 - `test/table.test.ts` gains `resume`: hand-authored sequences where the resumed session equals the session `finishHand` produced step by step (including a busted-bot refill and button wrap), and refusals for a foreign, gapped, or reordered record list.
 - `test/play.test.ts` gains `currentSession`: none open, one open before any hand, one open after hands, closed after leave, and the two-open-sittings refusal.
 - `test/app/driver.test.ts`: on seeded hands, `step` drives every bot turn to termination and reports `seat === state.toAct`. One fact the engine does not already prove; `thinkMs` provenance is `decide`'s own test.
-- `test/app/boundary.test.ts`: structural grep assertions on the boundary. No file under `app/` other than `store.ts` references `src/db` in any import form (static, type, or dynamic); every `"use server"` file's exported functions call `requireUserId` first, with `signIn`/`signOut` the named exceptions; no action parameter is typed `Session` or named `userId`; `app/auth.ts` calls `getClaims` and never `getSession`.
+- `test/app/boundary.test.ts`: structural grep assertions on the boundary. No file under `app/` other than `store.ts` references `src/db` in any import form (static, type, or dynamic); every `"use server"` file's exported functions call `requireUserId`, with `signIn`/`signOut` the named exceptions; no action parameter is typed `Session` or named `userId`; `app/auth.ts` calls `getClaims` and never `getSession`.
 - Existing suites unchanged and green.
 - No Playwright. The check is a person walking the rendered table, part of this delivery.
 
@@ -110,12 +110,14 @@ Cards are text glyphs with suit colors; no images. One CSS file, a handful of cl
 - Scripts: `dev`, `build`, `start`. `.gitignore`: `.next/`.
 - `.env.local` gains the two public Supabase values.
 
-### Commits
+### What landed
 
-1. Toolchain: deps, config, empty page renders.
-2. Auth, store, actions, boundary test.
-3. Bots, driver, driver test.
-4. Table screen and the walk; `docs/status.md` and `CLAUDE.md` layer table updated.
+1. The Next.js toolchain: deps, config, an empty page that renders.
+2. Auth, the server-only store, the four actions, the boundary test.
+3. The five bots and the pure hand driver.
+4. The table screen and the walk.
+5. Server owns the sitting: `resume`, `currentSession`, no session in the browser.
+6. Close the settle loop: one settle per completed hand keyed by handId, a settle failure resolved by re-reading, `finishHand` pinned to one source of final stacks.
 
 ## Decisions
 

@@ -90,6 +90,8 @@ export async function currentSession(store: Store, account: Account, table: Tabl
   if (open.length > 1) throw new Error(`${open.length} open sittings for ${account.userId}: ${open.map((e) => e.key).join(", ")}`);
   const entry = open[0] as LedgerEntry;
   const sessionId = entry.key.slice(0, -JOIN_SUFFIX.length);
+  // The rebuild folds the join buy-in through the saved hands; a top-up is chips it cannot see.
+  if (ledger.some((e) => e.key.startsWith(`${sessionId}:add:`))) throw new Error(`sitting ${sessionId} was topped up; resume does not support top-ups yet`);
   return resume(table, sessionId, account.userId, botIds, -entry.amount, await store.handsBySession(account.userId, sessionId));
 }
 

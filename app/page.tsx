@@ -10,13 +10,26 @@ const ERRORS: Record<string, string> = {
 export default async function Page({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const userId = await currentUserId();
   if (!userId) return <SignIn code={(await searchParams).error} />;
-  const { account, session } = await open();
-  return <Table account={account} session={session} signOut={signOut} />;
+  try {
+    const { account, session } = await open();
+    return <Table account={account} session={session} signOut={signOut} />;
+  } catch (e) {
+    // The store or the rebuilt sitting refused. Say so on the page; signing out is the one move that always works.
+    return (
+      <main>
+        <p role="alert">{e instanceof Error ? e.message : String(e)}</p>
+        <form action={signOut}>
+          <button type="submit">Sign out</button>
+        </form>
+      </main>
+    );
+  }
 }
 
 /** Sign-in only. The one account is made by hand in the Supabase dashboard, so the welcome gift cannot be farmed. */
 function SignIn({ code }: { code: string | undefined }) {
-  const message = code === undefined ? undefined : (ERRORS[code] ?? "Sign-in failed. Try again.");
+  // hasOwn, not a plain lookup: `?error=__proto__` must fall through to the default text, not to an inherited value.
+  const message = code === undefined ? undefined : Object.hasOwn(ERRORS, code) ? ERRORS[code] : "Sign-in failed. Try again.";
   return (
     <main>
       <form action={signIn}>

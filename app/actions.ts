@@ -28,9 +28,11 @@ export async function open(): Promise<{ account: Account; session?: Session }> {
     try {
       account = await claimBonus(store, account, now);
     } catch (e) {
-      // Two tabs claiming at once: one of them wins and the other reads what it wrote. Nothing was posted twice.
+      // Two tabs moved the account at once. Re-read; the conflict may have been another write entirely, so if the
+      // bonus is still unclaimed, claim it against the fresh account. A second conflict propagates.
       if (!(e instanceof ConflictError)) throw e;
       account = (await store.getAccount(userId)) ?? account;
+      if (canClaimDailyBonus(account, now)) account = await claimBonus(store, account, now);
     }
   }
   const session = await currentSession(store, account, TABLE, BOT_IDS);

@@ -116,19 +116,25 @@ test("finishHand rejects corrupted states", () => {
   const noStart = { ...state, events: state.events.slice(1) };
   expect(() => finishHand(session, noStart)).toThrow(/handStarted/);
   const winner = state.seats.findIndex((s) => s.stack > 0);
-  const inflated = structuredClone(state);
-  inflated.seats[winner]!.stack += 1;
-  expect(() => finishHand(session, inflated)).toThrow(/conserve/);
+  expect(() => finishHand(session, forge(state, (seats) => void (seats[winner]!.stack += 1)))).toThrow(/conserve/);
   const swapped = structuredClone(state);
   const started = swapped.events[0];
   if (started?.type === "handStarted") started.setup.seats[0]!.playerId = "impostor";
   expect(() => finishHand(session, swapped)).toThrow(/identity/);
-  const drained = structuredClone(state);
-  const donor = drained.seats.findIndex((s, i) => i !== 0 && s.stack > 0);
-  drained.seats[donor]!.stack += 20_000;
-  drained.seats[0]!.stack -= 20_000;
+  const donor = state.seats.findIndex((s, i) => i !== 0 && s.stack > 0);
+  const drained = forge(state, (seats) => {
+    seats[donor]!.stack += 20_000;
+    seats[0]!.stack -= 20_000;
+  });
   expect(() => finishHand(session, drained)).toThrow(/went to/);
 });
+
+/** Forge a completed state's final stacks: the seats and the handComplete event move together, so the state stays self-consistent and the guard under test is the one that fires. */
+function forge(state: HandState, edit: (seats: HandState["seats"]) => void): HandState {
+  const copy = structuredClone(state);
+  edit(copy.seats);
+  return { ...copy, events: copy.events.map((e) => (e.type === "handComplete" ? { ...e, stacks: copy.seats.map((s) => s.stack) } : e)) };
+}
 
 test("finishHand applies deltas, so a top-up made against the same session value survives", () => {
   const { session } = sit(10_000);
@@ -227,24 +233,21 @@ test("the record's seed is the seed that shuffled", () => {
 test("finishHand rejects a setup that claims more chips than the session holds, a missing seed, and non-integer stacks", () => {
   const { session } = sit(10_000);
   const state = playHand(session, 9, heroRandom(9));
-  const rich = structuredClone(state);
+  const rich = forge(state, (seats) => void (seats[0]!.stack += 1_000));
   const started = rich.events[0];
-  if (started?.type === "handStarted") {
-    started.setup.seats[0]!.stack += 1_000;
-    rich.seats[0]!.stack += 1_000;
-  }
+  if (started?.type === "handStarted") started.setup.seats[0]!.stack += 1_000;
   expect(() => finishHand(session, rich)).toThrow(/more than the session holds/);
   const noSeed = structuredClone(state);
   const s0 = noSeed.events[0];
   if (s0?.type === "handStarted") delete s0.setup.seed;
   expect(() => finishHand(session, noSeed)).toThrow(/no seed/);
-  const fractional = structuredClone(state);
-  const [a, b] = fractional.seats.filter((s) => s.stack > 0);
-  a!.stack += 0.5;
-  b!.stack -= 0.5;
+  const fractional = forge(state, (seats) => {
+    const [a, b] = seats.filter((s) => s.stack > 0);
+    a!.stack += 0.5;
+    b!.stack -= 0.5;
+  });
   expect(() => finishHand(session, fractional)).toThrow(/went to/);
-  const short = structuredClone(state);
-  short.seats.pop();
+  const short = forge(state, (seats) => void seats.pop());
   expect(() => finishHand(session, short)).toThrow(/seat count/);
 });
 
@@ -295,4 +298,17 @@ test("resume: refuses a foreign record, a gap, a swap, and a mislabelled hand", 
   expect(fold([b!, a!])).toThrow(/hand index 1/);
   expect(fold([{ ...b!, handIndex: 0 }])).toThrow(/handId s1#1/);
   expect(fold([{ ...a!, events: a!.events.filter((e) => e.type !== "handComplete") }])).toThrow(/no handComplete/);
+});
+
+test("finishHand refuses a handComplete whose stacks disagree with the seats, even conserving chips", () => {
+  const { session } = sit();
+  const state = playHand(session, 1_301, heroRandom(1_301));
+  const complete = state.events.find((e) => e.type === "handComplete")!;
+  const big = complete.stacks.indexOf(Math.max(...complete.stacks));
+  const other = (big + 1) % complete.stacks.length;
+  const moved = complete.stacks.map((stack, i) => (i === big ? stack - 100 : i === other ? stack + 100 : stack));
+  const forged: HandState = { ...state, events: state.events.map((e) => (e.type === "handComplete" ? { ...e, stacks: moved } : e)) };
+  expect(moved.reduce((t, s) => t + s, 0)).toBe(complete.stacks.reduce((t, s) => t + s, 0));
+  expect(() => finishHand(session, forged)).toThrow(/handComplete stacks/);
+  expect(finishHand(session, state).record.handIndex).toBe(0);
 });

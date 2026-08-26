@@ -213,3 +213,26 @@ test("currentSession refuses to guess between two open sittings", async () => {
   ({ account } = await sitDown(store, account, kitchen, "s2", bots, 10_000, T0 + 2));
   await expect(currentSession(store, account, kitchen, bots)).rejects.toThrow(/2 open sittings/);
 });
+
+test("currentSession refuses a sitting that was topped up: the rebuild cannot see those chips", async () => {
+  const store = new MemoryStore();
+  let account = await openAccount(store, "u1", T0);
+  let session: Session;
+  ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
+  expect(await currentSession(store, account, kitchen, bots)).toStrictEqual(session);
+  ({ account, session } = await topUp(store, account, session, 500, T0 + 2));
+  await expect(currentSession(store, account, kitchen, bots)).rejects.toThrow(/topped up/);
+});
+
+test("currentSession returns the sitting that is open now, not the one that closed", async () => {
+  const store = new MemoryStore();
+  let account = await openAccount(store, "u1", T0);
+  let session: Session;
+  ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
+  account = await leaveTable(store, account, session, T0 + 2);
+  ({ account, session } = await sitDown(store, account, kitchen, "s2", bots, 6_000, T0 + 3));
+  const open = await currentSession(store, account, kitchen, bots);
+  expect(open).toStrictEqual(session);
+  expect(open?.sessionId).toBe("s2");
+  expect(open?.seats[HERO_SEAT]?.stack).toBe(6_000);
+});
