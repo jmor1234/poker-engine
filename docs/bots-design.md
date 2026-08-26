@@ -34,13 +34,25 @@ Read from the view: `me = view.seats[view.seat]`, `toCall = legal.call ? legal.c
 ### The bar
 
 ```
-base     = 0.50 - 0.35 * looseness
-bar      = base + 0.30 * price * (1 - stickiness) + 0.22 * commit
-raiseBar = bar + 0.15
+base     = 0.395 - 0.28 * looseness
+bar      = base + 0.05 * price * (1 - stickiness) + 1.15 * commit
+raiseBar = bar + 0.016 preflop, bar + 0.15 postflop
 ```
 
-Tuned against the spots: the looseness spread and the commit weight together have to let Mel call a
-pot-sized shove with a set while still folding Sam's bottom pair to one.
+Tuned to loose low-stakes ranges on the 2,000-hand harness, with the spots as the oracle. Chen is an
+integer scale, so preflop the bar only bites in steps of 0.05, and the five bars are placed one Chen
+point apart: the ranges they open are 15%, 23%, 34%, 52% and 61% of dealt hands before anyone folds
+to a raise. That quantization sets the shape of the rest. The price weight has to stay small, because
+a large one lets stickiness reorder the cast: Sam's 0.9 against Yuki's 0.4 pulls harder than the 0.15
+of looseness between them, and Sam ends up looser than Yuki. So commitment does the folding, and what
+keeps a bot out of a big pot is the share of its stack the call costs rather than the pot odds. The
+commit weight is set by the tightest spot it has to pass, Mel folding bottom pair to a half-pot bet,
+and it is what still lets Sam call that same bet.
+
+Preflop the raise margin is one small step rather than 0.15, because Chen is already a raise-or-fold
+scale: Doyle raises the whole range he plays, and only Rita's bottom Chen point is a call. The window
+that does both is narrow, roughly 0.013 to 0.019, because the gap between Doyle's bar and Rita's is
+slightly under one Chen point. Move `BASE` or `BASE_LOOSENESS` and this margin has to be re-derived.
 
 - `strength < bar`: check if free, else fold (unless a bluff fires, below).
 - `strength >= raiseBar` and `rng.next() < aggression`: raise or bet.

@@ -10,11 +10,13 @@ export interface Decision {
 }
 
 /** Bar constants. Tuned against the spot tests in test/bots.test.ts; see docs/bots-design.md. */
-const BASE = 0.5;
-const BASE_LOOSENESS = 0.35;
-const PRICE_WEIGHT = 0.3;
-const COMMIT_WEIGHT = 0.22;
+const BASE = 0.395;
+const BASE_LOOSENESS = 0.28;
+const PRICE_WEIGHT = 0.05;
+const COMMIT_WEIGHT = 1.15;
 const RAISE_MARGIN = 0.15;
+/** Preflop Chen is already a raise-or-fold scale, so the raise bar sits one small step above the bar. */
+const PREFLOP_RAISE_MARGIN = 0.016;
 /** Preflop, a bot with this much may not put more than STACK_CAP of its stack in. */
 const DEEP_STACK_BB = 20;
 const STACK_CAP = 0.4;
@@ -36,7 +38,7 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng): Decision {
   const price = toCall > 0 ? toCall / (view.pot + toCall) : 0;
   const commit = toCall > 0 ? toCall / me.stack : 0;
   const bar = BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit;
-  const raiseBar = bar + RAISE_MARGIN;
+  const raiseBar = bar + (view.board.length === 0 ? PREFLOP_RAISE_MARGIN : RAISE_MARGIN);
 
   const marginal = Math.abs(s - bar) < MARGINAL || Math.abs(s - raiseBar) < MARGINAL;
   const thinkMs = Math.round(400 + 1200 * profile.pace + rng.int(300) + (marginal ? rng.int(3000 * profile.pace) : 0));

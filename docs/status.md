@@ -6,7 +6,18 @@ Last updated at commit `c9abb19` (2026-08-26), with the cast landing on top of i
 
 Everything exists end to end and has been played: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 178 tests green, 25 of them against the live database. The first browser walk (2026-08-26) signed in, sat, played hands to showdown, raised through the size box, and asked to leave mid-hand and was cashed out after it; the ledger and hand records matched the screen.
 
-The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?". The walk's answer was that the table works and moves at the right pace, and the baseline bots were maniacs: three of them got 150 big blinds in preflop with 8-8, A-6 and T-2. `decide` now answers to the price of a call and to the stack, sizes look chosen by a person, and the five regulars in `src/bots/cast.ts` play like their blurbs. Over 2,000 seeded hands, VPIP runs Mel 1.8%, Doyle 4.2%, Rita 7.0%, Sam 21.5%, Yuki 25.6%; nobody's preflop all-in rate reaches 1%. The bots are tight compared to real players and have no tilt and no positional awareness; that is the next pass, not a defect.
+The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?". The walk's answer was that the table works and moves at the right pace, and the baseline bots were maniacs: three of them got 150 big blinds in preflop with 8-8, A-6 and T-2. `decide` now answers to the price of a call and to the stack, sizes look chosen by a person, and the five regulars in `src/bots/cast.ts` play like their blurbs. The bar constants are tuned to ordinary player-type ranges for a loose low-stakes table. `npm run bots:stats -- 2000 1`:
+
+| Bot | VPIP | PFR | PFR/VPIP | preflop all-in | showdown |
+|---|---|---|---|---|---|
+| Mel | 8.8% | 1.8% | 0.21 | 0.0% | 4.9% |
+| Doyle | 15.2% | 11.3% | 0.74 | 0.0% | 4.2% |
+| Rita | 23.1% | 11.1% | 0.48 | 0.0% | 6.9% |
+| Sam | 40.3% | 8.1% | 0.20 | 0.0% | 16.4% |
+| Yuki | 49.1% | 42.9% | 0.87 | 0.0% | 9.2% |
+| Guest | 22.6% | 11.6% | 0.51 | 0.0% | 7.5% |
+
+The same bands hold on seeds 2 to 4. The bots still have no tilt and no positional awareness; that is the next pass, not a defect.
 
 ## What is proven
 
