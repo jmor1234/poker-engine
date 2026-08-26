@@ -141,6 +141,42 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       await ledgerMatches(store, "u1");
     });
 
+    test("a hand-built bonus cannot backdate entry.at, oversize the amount, or use an unknown kind", async () => {
+      const a = await created("u1");
+      await store.postEntry(a, claimDailyBonus(a, T0));
+      const b = (await store.getAccount("u1")) as Account;
+      // entry.at in an earlier UTC day than the stored claim
+      const backdated = claimDailyBonus({ ...b, lastBonusAt: T0 - 2 * DAY }, T0 - DAY);
+      expect(await conflicts(store.postEntry(b, backdated))).toBe(true);
+      // alternating days from a stale clock never advances past the stored day
+      expect(await conflicts(store.postEntry(b, claimDailyBonus({ ...b, lastBonusAt: 0 }, 86_400_000)))).toBe(true);
+      expect((await store.getAccount("u1"))?.lastBonusAt).toBe(T0);
+      // oversized bonus
+      const big = claimDailyBonus(b, T0 + DAY);
+      big.entry.amount = 9_000_000;
+      big.account.bankroll = b.bankroll + 9_000_000;
+      await expect(store.postEntry(b, big)).rejects.toThrow(/daily bonus amount/);
+      // unknown kind
+      const odd = applyTableMove(b, 1_000, "s1", T0 + 1);
+      (odd.entry as { kind: string }).kind = "jackpot";
+      await expect(store.postEntry(b, odd)).rejects.toThrow(/unknown entry kind/);
+      expect((await store.entries("u1")).length).toBe(2);
+      await ledgerMatches(store, "u1");
+    });
+
+    test("creation stores only derived fields and validates the userId", async () => {
+      const w = createAccount("u7", T0);
+      w.account.version = 99;
+      w.account.lastBonusAt = T0;
+      await store.postEntry(undefined, w);
+      expect(await store.getAccount("u7")).toEqual({ userId: "u7", bankroll: 50_000, version: 0 });
+      const blank = createAccount("u8", T0);
+      blank.account.userId = "";
+      blank.entry.userId = "";
+      await expect(store.postEntry(undefined, blank)).rejects.toThrow(/userId/);
+      expect(await store.getAccount("")).toBeUndefined();
+    });
+
     test("posting against an account that does not exist conflicts", async () => {
       const ghost = createAccount("ghost", T0).account;
       expect(await conflicts(store.postEntry(ghost, applyTableMove(ghost, -1, "s1", T0)))).toBe(true);

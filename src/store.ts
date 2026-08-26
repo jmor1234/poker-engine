@@ -1,4 +1,4 @@
-import { type Account, assertEpochMs, type LedgerEntry, type Posting, utcDay, WELCOME_GIFT } from "./account";
+import { type Account, assertEpochMs, assertUserId, DAILY_BONUS, ENTRY_KINDS, type LedgerEntry, type Posting, utcDay, WELCOME_GIFT } from "./account";
 import type { SessionHandRecord } from "./table";
 
 /** A write lost a race or repeated one that already happened. Re-read and decide again. */
@@ -31,19 +31,26 @@ export function validatePosting(stored: Account | undefined, expected: Account |
     throw new Error("posting userIds disagree");
   }
   assertEpochMs(entry.at, "entry.at");
+  if (!ENTRY_KINDS.includes(entry.kind)) throw new Error(`unknown entry kind ${String(entry.kind)}`);
   if (!Number.isSafeInteger(entry.amount)) throw new Error("entry amount must be a safe integer");
 
   let next: Account;
   if (expected === undefined) {
     if (stored) throw new ConflictError(`account ${account.userId} already exists`);
+    assertUserId(account.userId);
     if (entry.kind !== "welcome" || entry.amount !== WELCOME_GIFT) throw new Error("account creation must be the welcome posting");
     next = { userId: account.userId, bankroll: WELCOME_GIFT, version: 0 };
   } else {
     if (!stored) throw new ConflictError(`account ${account.userId} does not exist`);
     if (stored.version !== expected.version) throw new ConflictError(`account ${account.userId} changed`);
     if (entry.kind === "welcome") throw new Error("welcome is only posted at creation");
-    if (entry.kind === "bonus" && stored.lastBonusAt !== undefined && utcDay(stored.lastBonusAt) === utcDay(entry.at)) {
-      throw new ConflictError("daily bonus already claimed today");
+    if (stored.lastBonusAt !== undefined) assertEpochMs(stored.lastBonusAt, "stored.lastBonusAt");
+    if (entry.kind === "bonus") {
+      if (entry.amount !== DAILY_BONUS) throw new Error("bonus must be the daily bonus amount");
+      // Strictly later day than the last claim: same day, an earlier day, and a rewound clock are all rejected.
+      if (stored.lastBonusAt !== undefined && utcDay(entry.at) <= utcDay(stored.lastBonusAt)) {
+        throw new ConflictError("daily bonus already claimed today");
+      }
     }
     next = { userId: stored.userId, bankroll: stored.bankroll + entry.amount, version: stored.version + 1 };
     const lastBonusAt = entry.kind === "bonus" ? entry.at : stored.lastBonusAt;
@@ -72,7 +79,10 @@ export class MemoryStore implements Store {
     const next = validatePosting(this.accounts.get(posting.account.userId), expected, posting);
     this.accounts.set(next.userId, next);
     const list = this.ledger.get(next.userId) ?? [];
-    list.push({ ...posting.entry });
+    const e = posting.entry;
+    const copy: LedgerEntry = { userId: next.userId, kind: e.kind, amount: e.amount, at: e.at };
+    if (e.sessionId !== undefined) copy.sessionId = e.sessionId;
+    list.push(copy);
     this.ledger.set(next.userId, list);
   }
 

@@ -33,8 +33,14 @@ export interface Posting {
 
 export function createAccount(userId: string, now: number): Posting {
   assertEpochMs(now);
-  if (typeof userId !== "string" || userId.length === 0 || userId.length > 128) throw new Error("userId must be a string of 1..128 characters");
+  assertUserId(userId);
   return post({ userId, bankroll: 0, version: 0 }, "welcome", WELCOME_GIFT, now);
+}
+
+export const ENTRY_KINDS: readonly EntryKind[] = ["welcome", "bonus", "buyIn", "cashOut"];
+
+export function assertUserId(userId: unknown): asserts userId is string {
+  if (typeof userId !== "string" || userId.length === 0 || userId.length > 128) throw new Error("userId must be a string of 1..128 characters");
 }
 
 /** UTC calendar day as an integer index. The one place the day boundary is defined. */
