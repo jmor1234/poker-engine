@@ -35,7 +35,9 @@ export class PostgresStore implements Store {
         await tx`insert into ledger (user_id, version, kind, amount, at, session_id)
           values (${next.userId}, ${next.version}, ${e.kind}, ${e.amount}, ${e.at}, ${e.sessionId ?? null})`;
       } catch (err) {
-        if (isUniqueViolation(err)) throw new ConflictError(`ledger already has version ${next.version} for ${next.userId}`);
+        // Not a ConflictError: the account row was updated by version, so a ledger row at this version means the
+        // ledger was written outside the protocol. Retrying cannot fix it; a caller must not treat it as a lost race.
+        if (isUniqueViolation(err)) throw new Error(`ledger corruption: version ${next.version} already exists for ${next.userId}`);
         throw err;
       }
     });

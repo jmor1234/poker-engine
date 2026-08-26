@@ -114,6 +114,15 @@ test("operations do not mutate their input account", () => {
   expect(account).toEqual(before);
 });
 
+test("userId accepts the id shapes auth providers issue and rejects everything else", () => {
+  for (const ok of ["u1", "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "user@example.com", "first.last_9", "x".repeat(128)]) {
+    expect(createAccount(ok, T0).account.userId).toBe(ok);
+  }
+  for (const bad of ["", " ", "a b", "x".repeat(129), "tab\there", "quote'", "plus+", "ünïcode", "nul\0"]) {
+    expect(() => createAccount(bad, T0), JSON.stringify(bad)).toThrow(/userId/);
+  }
+});
+
 test("version is copied through untouched by the pure layer", () => {
   const account = { userId: "u1", bankroll: 50_000, version: 7 };
   expect(applyTableMove(account, -100, "s1", T0).account.version).toBe(7);
