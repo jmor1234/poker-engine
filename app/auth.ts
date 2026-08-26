@@ -1,0 +1,64 @@
+import { createServerClient } from "@supabase/ssr";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { assertUserId } from "../src/account";
+
+/**
+ * The Supabase client for this request, reading and writing the request's cookies. Env is read here rather than at
+ * module load so a build needs no Supabase project.
+ */
+async function client() {
+  const jar = await cookies();
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY must be set");
+  return createServerClient(url, key, {
+    cookies: {
+      getAll: () => jar.getAll(),
+      setAll: (written) => {
+        // Cookies are writable in a server action and read-only during a render. A refresh that lands in a render is
+        // dropped here and redone by the next action; the cost is a sign-in form after the access token expires.
+        try {
+          for (const { name, value, options } of written) jar.set(name, value, options);
+        } catch {
+          return;
+        }
+      },
+    },
+  });
+}
+
+/** The signed-in user id, or undefined. `getClaims` verifies the token's signature; `getSession` would not. */
+export async function currentUserId(): Promise<string | undefined> {
+  const supabase = await client();
+  const { data } = await supabase.auth.getClaims();
+  const sub = data?.claims.sub;
+  if (sub === undefined) return undefined;
+  assertUserId(sub);
+  return sub;
+}
+
+/** Every action starts here. The user id comes from the verified token and from nowhere else. */
+export async function requireUserId(): Promise<string> {
+  const userId = await currentUserId();
+  if (!userId) throw new Error("not signed in");
+  return userId;
+}
+
+export async function signIn(form: FormData): Promise<void> {
+  "use server";
+  const supabase = await client();
+  const { error } = await supabase.auth.signInWithPassword({
+    email: String(form.get("email") ?? ""),
+    password: String(form.get("password") ?? ""),
+  });
+  if (error) redirect(`/?error=${encodeURIComponent(error.message)}`);
+  redirect("/");
+}
+
+export async function signOut(): Promise<void> {
+  "use server";
+  const supabase = await client();
+  await supabase.auth.signOut();
+  redirect("/");
+}
