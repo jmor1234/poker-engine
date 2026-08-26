@@ -8,7 +8,8 @@ One TypeScript package, pure below the store, tested exhaustively. Layers, botto
 
 | Layer | Files | Doc |
 |---|---|---|
-| Engine: cards, evaluator, rules, pots, reducer, bots, player view | `src/cards.ts` `src/evaluate.ts` `src/rules.ts` `src/pots.ts` `src/reducer.ts` `src/view.ts` `src/bots/` | `docs/engine-design.md` |
+| Engine: cards, evaluator, rules, pots, reducer, player view | `src/cards.ts` `src/evaluate.ts` `src/rules.ts` `src/pots.ts` `src/reducer.ts` `src/view.ts` | `docs/engine-design.md` |
+| Bots: one decision function, profiles, the Kitchen Table cast | `src/bots/` | `docs/bots-design.md` |
 | Table: ladder, session money moves, hand lifecycle, records, replay | `src/ladder.ts` `src/table.ts` | `docs/table-design.md` |
 | Account: bankroll ledger, welcome gift, daily bonus | `src/account.ts` | `docs/account-design.md` |
 | Store: interface, memory store, shared validation | `src/store.ts` | `docs/store-design.md` |
@@ -39,4 +40,4 @@ One TypeScript package, pure below the store, tested exhaustively. Layers, botto
 
 ## Process
 
-Follow the user's global doctrine (`~/.claude/CLAUDE.md`). In this repo that has meant: a short design doc per increment, `assess-plan` before code, tests landing with their module, `verify-impl` after (and `code-review-opus` for engine and money paths), findings triaged against live code. Every verification round on the engine and the money path found something real; keep doing it there. Do not re-verify the play-layer retry semantics again; they have had four rounds and the residuals are documented in `docs/play-design.md`.
+Follow the user's global doctrine (`~/.claude/CLAUDE.md`). In this repo that has meant: a short design doc per increment, `assess-plan` before code, tests landing with their module, `verify-impl` after (and `code-review-opus` for engine and money paths), findings triaged against live code. Every verification round on the engine, the money path and the bot brain found something real; keep doing it there. A screen change is finished only after a person walks it in the browser (`docs/status.md` records each walk). Do not re-verify the play-layer retry semantics again; they have had four rounds and the residuals are documented in `docs/play-design.md`.
