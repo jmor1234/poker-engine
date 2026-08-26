@@ -23,6 +23,8 @@ export interface LedgerEntry {
   /** Signed cents; the sum of a user's entries is their bankroll. */
   amount: Cents;
   at: number;
+  /** Idempotency key, derived from the inputs so a retry regenerates it. Unique per user in the store. */
+  key: string;
   sessionId?: string;
 }
 
@@ -34,7 +36,7 @@ export interface Posting {
 export function createAccount(userId: string, now: number): Posting {
   assertEpochMs(now);
   assertUserId(userId);
-  return post({ userId, bankroll: 0, version: 0 }, "welcome", WELCOME_GIFT, now);
+  return post({ userId, bankroll: 0, version: 0 }, "welcome", WELCOME_GIFT, now, "welcome");
 }
 
 export const ENTRY_KINDS: readonly EntryKind[] = ["welcome", "bonus", "buyIn", "cashOut"];
@@ -57,29 +59,30 @@ export function canClaimDailyBonus(account: Account, now: number): boolean {
 
 export function claimDailyBonus(account: Account, now: number): Posting {
   if (!canClaimDailyBonus(account, now)) throw new Error("daily bonus already claimed today");
-  const posted = post(account, "bonus", DAILY_BONUS, now);
+  const posted = post(account, "bonus", DAILY_BONUS, now, `bonus:${utcDay(now)}`);
   posted.account.lastBonusAt = now;
   return posted;
 }
 
 /** Negative delta: chips to the table (buy-in, top-up). Non-negative: chips back (cash-out; zero when busted). */
-export function applyTableMove(account: Account, bankrollDelta: Cents, sessionId: string, now: number): Posting {
+export function applyTableMove(account: Account, bankrollDelta: Cents, sessionId: string, key: string, now: number): Posting {
   assertEpochMs(now);
   if (!sessionId) throw new Error("sessionId required");
+  if (!key) throw new Error("key required");
   if (!Number.isSafeInteger(bankrollDelta)) throw new Error(`delta must be a safe integer, got ${bankrollDelta}`);
   if (-bankrollDelta > account.bankroll) throw new Error(`delta ${bankrollDelta} exceeds bankroll`);
-  const posted = post(account, bankrollDelta < 0 ? "buyIn" : "cashOut", bankrollDelta, now);
+  const posted = post(account, bankrollDelta < 0 ? "buyIn" : "cashOut", bankrollDelta, now, key);
   posted.entry.sessionId = sessionId;
   return posted;
 }
 
 /** The only way the bankroll changes. Entry and new balance come from the same amount. */
-function post(account: Account, kind: EntryKind, amount: Cents, at: number): Posting {
+function post(account: Account, kind: EntryKind, amount: Cents, at: number, key: string): Posting {
   const bankroll = account.bankroll + amount;
   if (bankroll < 0 || !Number.isSafeInteger(bankroll)) throw new Error(`bankroll would be ${bankroll}`);
   return {
     account: { ...account, bankroll },
-    entry: { userId: account.userId, kind, amount, at },
+    entry: { userId: account.userId, kind, amount, at, key },
   };
 }
 

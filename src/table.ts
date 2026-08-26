@@ -15,6 +15,8 @@ export interface Session {
   seats: SeatSetup[];
   button: number;
   handsPlayed: number;
+  /** Count of chip additions so far; part of each top-up's ledger key. */
+  moves: number;
 }
 
 export interface SessionHandRecord extends HandRecord {
@@ -27,6 +29,8 @@ export interface MoneyMove {
   session: Session;
   /** Change to the bankroll in cents; negative when chips move to the table. */
   bankrollDelta: Cents;
+  /** Ledger idempotency key for this move. */
+  key: string;
 }
 
 export function join(
@@ -48,8 +52,9 @@ export function join(
     seats: [{ playerId: heroId, stack: buyIn }, ...botIds.map((playerId) => ({ playerId, stack: max }))],
     button: 0,
     handsPlayed: 0,
+    moves: 0,
   };
-  return { session, bankrollDelta: -buyIn };
+  return { session, bankrollDelta: -buyIn, key: `${sessionId}:join` };
 }
 
 /** Top-up or re-buy between hands. Must not exceed the table maximum; from zero it must reach the minimum. */
@@ -62,12 +67,13 @@ export function addChips(session: Session, amount: Cents, bankroll: Cents): Mone
   if (hero.stack === 0 && next < min) throw new Error(`re-buy must reach the minimum ${min}`);
   const copy = structuredClone(session);
   heroSeat(copy).stack = next;
-  return { session: copy, bankrollDelta: -amount };
+  copy.moves = session.moves + 1;
+  return { session: copy, bankrollDelta: -amount, key: `${session.sessionId}:add:${session.moves}` };
 }
 
 /** Cash out the whole hero stack. The caller discards the session. */
-export function leave(session: Session): Cents {
-  return heroSeat(session).stack;
+export function leave(session: Session): { bankrollDelta: Cents; key: string } {
+  return { bankrollDelta: heroSeat(session).stack, key: `${session.sessionId}:leave` };
 }
 
 export function startNextHand(session: Session, seed: number): HandState {

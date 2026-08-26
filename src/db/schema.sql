@@ -13,9 +13,12 @@ create table if not exists ledger (
   kind       text   not null check (kind in ('welcome', 'bonus', 'buyIn', 'cashOut')),
   amount     bigint not null,
   at         bigint not null,
+  key        text   not null,
   session_id text,
   primary key (user_id, version)
 );
+-- Idempotency: a repeated key is an already-applied posting, never a second one.
+create unique index if not exists ledger_user_key on ledger (user_id, key);
 
 create table if not exists hands (
   user_id    text      not null,

@@ -63,7 +63,7 @@ test("addChips: up to the maximum exactly, never past it, from zero it must reac
 });
 
 test("leave returns the whole hero stack", () => {
-  expect(leave(sit(12_345).session)).toBe(12_345);
+  expect(leave(sit(12_345).session)).toEqual({ bankrollDelta: 12_345, key: "s1:leave" });
 });
 
 test("operations leave their input session untouched", () => {

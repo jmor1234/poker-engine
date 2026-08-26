@@ -62,7 +62,7 @@ if (!url) {
         released = Date.now();
       });
       await new Promise((r) => setTimeout(r, 50));
-      const racer = store.postEntry(a, applyTableMove(a, -100, "s1", T0 + 1)).then(() => Date.now());
+      const racer = store.postEntry(a, applyTableMove(a, -100, "s1", "k27", T0 + 1)).then(() => Date.now());
       const [finished] = await Promise.all([racer, holder]);
       // the racer's update could not complete until the holder released the row
       expect(finished).toBeGreaterThanOrEqual(released);
@@ -73,10 +73,10 @@ if (!url) {
       await expect(sql`insert into accounts (user_id, bankroll, version) values ('x', -1, 0)`).rejects.toThrow(/check/i);
       await expect(sql`insert into accounts (user_id, bankroll, version) values ('x', 1, -1)`).rejects.toThrow(/check/i);
       await sql`insert into accounts (user_id, bankroll, version) values ('x', 1, 0)`;
-      await expect(sql`insert into ledger (user_id, version, kind, amount, at) values ('x', 0, 'jackpot', 1, 1)`).rejects.toThrow(/check/i);
-      await expect(sql`insert into ledger (user_id, version, kind, amount, at) values ('nobody', 0, 'bonus', 1, 1)`).rejects.toThrow(/foreign key/i);
-      await sql`insert into ledger (user_id, version, kind, amount, at) values ('x', 0, 'welcome', 1, 1)`;
-      await expect(sql`insert into ledger (user_id, version, kind, amount, at) values ('x', 0, 'bonus', 1, 1)`).rejects.toThrow(/duplicate key/i);
+      await expect(sql`insert into ledger (user_id, version, kind, amount, at, key) values ('x', 0, 'jackpot', 1, 1, 'k1')`).rejects.toThrow(/check/i);
+      await expect(sql`insert into ledger (user_id, version, kind, amount, at, key) values ('nobody', 0, 'bonus', 1, 1, 'k2')`).rejects.toThrow(/foreign key/i);
+      await sql`insert into ledger (user_id, version, kind, amount, at, key) values ('x', 0, 'welcome', 1, 1, 'k3')`;
+      await expect(sql`insert into ledger (user_id, version, kind, amount, at, key) values ('x', 0, 'bonus', 1, 1, 'k4')`).rejects.toThrow(/duplicate key/i);
     });
 
     test("a ledger key collision is reported as corruption and the transaction rolls back", async () => {
@@ -84,8 +84,8 @@ if (!url) {
       await store.postEntry(undefined, createAccount("u1", T0));
       const a = (await store.getAccount("u1"))!;
       // a row written outside the version protocol
-      await sql`insert into ledger (user_id, version, kind, amount, at) values ('u1', 1, 'bonus', 1, 1)`;
-      await expect(store.postEntry(a, applyTableMove(a, -100, "s1", T0 + 1))).rejects.toThrow(/ledger corruption/);
+      await sql`insert into ledger (user_id, version, kind, amount, at, key) values ('u1', 1, 'bonus', 1, 1, 'k5')`;
+      await expect(store.postEntry(a, applyTableMove(a, -100, "s1", "k28", T0 + 1))).rejects.toThrow(/ledger corruption/);
       expect(await store.getAccount("u1")).toStrictEqual(a);
       expect((await sql`select count(*)::int as n from ledger where user_id = 'u1'`)[0]?.n).toBe(2);
     });

@@ -1,18 +1,21 @@
 import { type Account, assertEpochMs, assertUserId, DAILY_BONUS, ENTRY_KINDS, type LedgerEntry, type Posting, utcDay, WELCOME_GIFT } from "./account";
 import type { SessionHandRecord } from "./table";
 
-/** A write lost a race or repeated one that already happened. Re-read and decide again. */
+/** A write lost a race. Re-read and decide again. */
 export class ConflictError extends Error {
   override readonly name = "ConflictError";
 }
 
 export interface Store {
   getAccount(userId: string): Promise<Account | undefined>;
-  /** Create (expected undefined) or update an account by compare-and-set on `version`, writing the entry with it. */
-  postEntry(expected: Account | undefined, posting: Posting): Promise<void>;
+  /**
+   * Create (expected undefined) or update an account by compare-and-set on `version`, writing the entry with it.
+   * Returns the account as stored. A repeated entry key is already applied: nothing is written and the stored account is returned.
+   */
+  postEntry(expected: Account | undefined, posting: Posting): Promise<Account>;
   /** In write order. */
   entries(userId: string): Promise<LedgerEntry[]>;
-  /** Insert-if-absent on (userId, sessionId, handIndex). Resubmission is a no-op. */
+  /** Insert-if-absent on (userId, sessionId, handIndex). The same record again is a no-op; a different one throws. */
   saveHand(userId: string, record: SessionHandRecord): Promise<void>;
   /** By hand index. */
   handsBySession(userId: string, sessionId: string): Promise<SessionHandRecord[]>;
@@ -31,6 +34,7 @@ export function validatePosting(stored: Account | undefined, expected: Account |
     throw new Error("posting userIds disagree");
   }
   assertEpochMs(entry.at, "entry.at");
+  if (typeof entry.key !== "string" || entry.key.length === 0 || entry.key.length > 200) throw new Error("entry key required");
   if (!ENTRY_KINDS.includes(entry.kind)) throw new Error(`unknown entry kind ${String(entry.kind)}`);
   if (!Number.isSafeInteger(entry.amount)) throw new Error("entry amount must be a safe integer");
 
@@ -66,6 +70,19 @@ export function assertHandOwner(userId: string, record: SessionHandRecord): void
   if (record.setup.seats[0]?.playerId !== userId) throw new Error("hand does not belong to this user");
 }
 
+/** Same key, same record: nothing to do. Same key, different record: the client re-dealt a settled hand. */
+export function assertSameHand(stored: SessionHandRecord, incoming: SessionHandRecord): void {
+  if (stored.seed !== incoming.seed || stored.setup.handId !== incoming.setup.handId) {
+    throw new Error(`hand ${incoming.sessionId}#${incoming.handIndex} already stored with a different record`);
+  }
+}
+
+export function copyEntry(entry: LedgerEntry): LedgerEntry {
+  const copy: LedgerEntry = { userId: entry.userId, kind: entry.kind, amount: entry.amount, at: entry.at, key: entry.key };
+  if (entry.sessionId !== undefined) copy.sessionId = entry.sessionId;
+  return copy;
+}
+
 export class MemoryStore implements Store {
   private accounts = new Map<string, Account>();
   private ledger = new Map<string, LedgerEntry[]>();
@@ -79,31 +96,35 @@ export class MemoryStore implements Store {
     return a && { ...a };
   }
 
-  async postEntry(expected: Account | undefined, posting: Posting): Promise<void> {
+  async postEntry(expected: Account | undefined, posting: Posting): Promise<Account> {
     // No await between read and write: this method is atomic in a single-threaded runtime.
-    const next = validatePosting(this.accounts.get(posting.account.userId), expected, posting);
+    const userId = posting.account.userId;
+    const stored = this.accounts.get(userId);
+    const list = this.ledger.get(userId) ?? [];
+    if (stored && list.some((e) => e.key === posting.entry.key)) return { ...stored };
+    const next = validatePosting(stored, expected, posting);
     this.accounts.set(next.userId, next);
-    const list = this.ledger.get(next.userId) ?? [];
-    const e = posting.entry;
-    const copy: LedgerEntry = { userId: next.userId, kind: e.kind, amount: e.amount, at: e.at };
-    if (e.sessionId !== undefined) copy.sessionId = e.sessionId;
-    list.push(copy);
+    list.push(copyEntry({ ...posting.entry, userId: next.userId }));
     this.ledger.set(next.userId, list);
+    return { ...next };
   }
 
   async entries(userId: string): Promise<LedgerEntry[]> {
-    return (this.ledger.get(userId) ?? []).map((e) => ({ ...e }));
+    return (this.ledger.get(userId) ?? []).map(copyEntry);
   }
 
   async saveHand(userId: string, record: SessionHandRecord): Promise<void> {
     assertHandOwner(userId, record);
     const user = this.hands.get(userId) ?? new Map<string, Map<number, SessionHandRecord>>();
     const session = user.get(record.sessionId) ?? new Map<number, SessionHandRecord>();
-    if (!session.has(record.handIndex)) {
-      const copy = structuredClone(record);
-      session.set(record.handIndex, copy);
-      this.saved.set(userId, [...(this.saved.get(userId) ?? []), copy]);
+    const existing = session.get(record.handIndex);
+    if (existing) {
+      assertSameHand(existing, record);
+      return;
     }
+    const copy = structuredClone(record);
+    session.set(record.handIndex, copy);
+    this.saved.set(userId, [...(this.saved.get(userId) ?? []), copy]);
     user.set(record.sessionId, session);
     this.hands.set(userId, user);
   }

@@ -44,42 +44,43 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       return (await store.getAccount(userId)) as Account;
     }
 
-    test("create, read back, duplicate create conflicts", async () => {
+    test("create, read back, a repeated create is already applied", async () => {
       expect(await store.getAccount("u1")).toBeUndefined();
       const a = await created("u1");
       expect(a).toEqual({ userId: "u1", bankroll: 50_000, version: 0 });
-      expect(await conflicts(store.postEntry(undefined, createAccount("u1", T0 + 1)))).toBe(true);
+      expect(await store.postEntry(undefined, createAccount("u1", T0 + 1))).toStrictEqual(a);
       expect((await store.entries("u1")).map((e) => e.kind)).toEqual(["welcome"]);
       await ledgerMatches(store, "u1");
     });
 
     test("a stale expected conflicts and writes nothing; a fresh one advances the version", async () => {
       const a = await created("u1");
-      await store.postEntry(a, applyTableMove(a, -6_000, "s1", T0 + 1));
+      await store.postEntry(a, applyTableMove(a, -6_000, "s1", "k1", T0 + 1));
       const b = (await store.getAccount("u1")) as Account;
       expect(b).toEqual({ userId: "u1", bankroll: 44_000, version: 1 });
-      expect(await conflicts(store.postEntry(a, applyTableMove(a, -6_000, "s1", T0 + 2)))).toBe(true);
+      expect(await conflicts(store.postEntry(a, applyTableMove(a, -6_000, "s1", "k2", T0 + 2)))).toBe(true);
       expect(await store.getAccount("u1")).toEqual(b);
       expect((await store.entries("u1")).length).toBe(2);
       await ledgerMatches(store, "u1");
     });
 
-    test("a replayed posting after the balance is restored still conflicts (no ABA)", async () => {
+    test("a replayed posting after the balance is restored is a no-op (no ABA)", async () => {
       const a = await created("u1");
-      const buyIn = applyTableMove(a, -6_000, "s1", T0 + 1);
+      const buyIn = applyTableMove(a, -6_000, "s1", "k3", T0 + 1);
       await store.postEntry(a, buyIn);
       const b = (await store.getAccount("u1")) as Account;
-      await store.postEntry(b, applyTableMove(b, 6_000, "s1", T0 + 2));
+      await store.postEntry(b, applyTableMove(b, 6_000, "s1", "k4", T0 + 2));
       expect((await store.getAccount("u1"))?.bankroll).toBe(50_000);
-      expect(await conflicts(store.postEntry(a, buyIn))).toBe(true);
+      expect((await store.postEntry(a, buyIn)).bankroll).toBe(50_000);
       expect((await store.getAccount("u1"))?.bankroll).toBe(50_000);
+      expect((await store.entries("u1")).length).toBe(3);
       await ledgerMatches(store, "u1");
     });
 
-    test("concurrent bonus claims from one read: exactly one wins", async () => {
+    test("concurrent bonus claims from one read: one entry, every caller gets the stored account", async () => {
       const a = await created("u1");
-      const results = await Promise.all(Array.from({ length: 8 }, (_, i) => conflicts(store.postEntry(a, claimDailyBonus(a, T0 + i)))));
-      expect(results.filter((c) => !c).length).toBe(1);
+      const results = await Promise.all(Array.from({ length: 8 }, (_, i) => store.postEntry(a, claimDailyBonus(a, T0 + i))));
+      for (const r of results) expect(r).toStrictEqual(results[0]);
       expect((await store.getAccount("u1"))?.bankroll).toBe(55_000);
       expect((await store.entries("u1")).filter((e) => e.kind === "bonus").length).toBe(1);
       await ledgerMatches(store, "u1");
@@ -87,7 +88,7 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
 
     test("concurrent overdraft-sized cash-outs from one read: exactly one wins, never negative", async () => {
       const a = await created("u1");
-      const results = await Promise.all(Array.from({ length: 5 }, () => conflicts(store.postEntry(a, applyTableMove(a, -50_000, "s1", T0)))));
+      const results = await Promise.all(Array.from({ length: 5 }, (_, i) => conflicts(store.postEntry(a, applyTableMove(a, -50_000, "s1", `race${i}`, T0)))));
       expect(results.filter((c) => !c).length).toBe(1);
       expect((await store.getAccount("u1"))?.bankroll).toBe(0);
       await ledgerMatches(store, "u1");
@@ -99,7 +100,7 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       const fresh = (await store.getAccount("u1")) as Account;
       // a client that forgot lastBonusAt (or lies) still cannot mint
       const lying = { ...fresh, lastBonusAt: T0 - DAY };
-      expect(await conflicts(store.postEntry(fresh, claimDailyBonus(lying, T0 + 1)))).toBe(true);
+      expect(await store.postEntry(fresh, claimDailyBonus(lying, T0 + 1))).toStrictEqual(fresh);
       expect((await store.entries("u1")).filter((e) => e.kind === "bonus").length).toBe(1);
       // next day is fine, and lastBonusAt advances so day two is also once only
       const next = (await store.getAccount("u1")) as Account;
@@ -107,7 +108,7 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       const day2 = (await store.getAccount("u1")) as Account;
       expect(day2.bankroll).toBe(60_000);
       expect(day2.lastBonusAt).toBe(T0 + DAY);
-      expect(await conflicts(store.postEntry(day2, claimDailyBonus({ ...day2, lastBonusAt: T0 }, T0 + DAY + 1)))).toBe(true);
+      expect(await store.postEntry(day2, claimDailyBonus({ ...day2, lastBonusAt: T0 }, T0 + DAY + 1))).toStrictEqual(day2);
       expect((await store.entries("u1")).filter((e) => e.kind === "bonus").length).toBe(2);
     });
 
@@ -120,13 +121,14 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       expect((await store.getAccount("u1"))?.lastBonusAt).toBe(T0);
       // non-bonus posting from an account with lastBonusAt stripped: stored value survives
       const b = (await store.getAccount("u1")) as Account;
-      const move = applyTableMove(b, -1_000, "s1", T0 + 1);
+      const move = applyTableMove(b, -1_000, "s1", "k6", T0 + 1);
       delete move.account.lastBonusAt;
       await store.postEntry(b, move);
       expect((await store.getAccount("u1"))?.lastBonusAt).toBe(T0);
       const c = (await store.getAccount("u1")) as Account;
       const forgetful = { userId: c.userId, bankroll: c.bankroll, version: c.version };
-      expect(await conflicts(store.postEntry(c, claimDailyBonus(forgetful, T0 + 2)))).toBe(true);
+      expect(await store.postEntry(c, claimDailyBonus(forgetful, T0 + 2))).toStrictEqual(c);
+      expect((await store.entries("u1")).filter((e) => e.kind === "bonus").length).toBe(1);
       // a bonus posting whose account backdates lastBonusAt cannot rewind the stored value
       const d = (await store.getAccount("u1")) as Account;
       const dayTwo = claimDailyBonus(d, T0 + DAY);
@@ -135,7 +137,7 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       expect((await store.getAccount("u1"))?.lastBonusAt).toBe(T0 + DAY);
       // entry.at is validated
       const e = (await store.getAccount("u1")) as Account;
-      const bad = applyTableMove(e, -1, "s1", T0);
+      const bad = applyTableMove(e, -1, "s1", "k7", T0);
       bad.entry.at = NaN;
       await expect(store.postEntry(e, bad)).rejects.toThrow(/epoch milliseconds/);
       await ledgerMatches(store, "u1");
@@ -157,7 +159,7 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       big.account.bankroll = b.bankroll + 9_000_000;
       await expect(store.postEntry(b, big)).rejects.toThrow(/daily bonus amount/);
       // unknown kind
-      const odd = applyTableMove(b, 1_000, "s1", T0 + 1);
+      const odd = applyTableMove(b, 1_000, "s1", "k8", T0 + 1);
       (odd.entry as { kind: string }).kind = "jackpot";
       await expect(store.postEntry(b, odd)).rejects.toThrow(/unknown entry kind/);
       expect((await store.entries("u1")).length).toBe(2);
@@ -177,9 +179,34 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       expect(await store.getAccount("")).toBeUndefined();
     });
 
+    test("postEntry returns the account as stored, and a repeated key is already applied", async () => {
+      const created = await store.postEntry(undefined, createAccount("u1", T0));
+      expect(created).toStrictEqual(await store.getAccount("u1"));
+      const posting = applyTableMove(created, -6_000, "s1", "s1:join", T0 + 1);
+      const first = await store.postEntry(created, posting);
+      expect(first).toStrictEqual(await store.getAccount("u1"));
+      expect(first.version).toBe(1);
+      // same key from a stale or a fresh account: nothing written, stored account returned
+      expect(await store.postEntry(created, posting)).toStrictEqual(first);
+      expect(await store.postEntry(first, applyTableMove(first, -6_000, "s1", "s1:join", T0 + 9))).toStrictEqual(first);
+      expect((await store.entries("u1")).length).toBe(2);
+      // the same key again after the balance moved on still does nothing
+      const second = await store.postEntry(first, applyTableMove(first, 6_000, "s1", "s1:leave", T0 + 2));
+      expect(await store.postEntry(second, applyTableMove(second, -6_000, "s1", "s1:join", T0 + 3))).toStrictEqual(second);
+      expect((await store.entries("u1")).length).toBe(3);
+      await ledgerMatches(store, "u1");
+    });
+
+    test("saveHand: the same record again is a no-op, a different record at the key throws", async () => {
+      await store.saveHand("u1", hand("u1", "s1", 0));
+      await store.saveHand("u1", hand("u1", "s1", 0));
+      await expect(store.saveHand("u1", { ...hand("u1", "s1", 0), seed: 999 })).rejects.toThrow(/different record/);
+      expect((await store.handsBySession("u1", "s1")).length).toBe(1);
+    });
+
     test("posting against an account that does not exist conflicts", async () => {
       const ghost = createAccount("ghost", T0).account;
-      expect(await conflicts(store.postEntry(ghost, applyTableMove(ghost, -1, "s1", T0)))).toBe(true);
+      expect(await conflicts(store.postEntry(ghost, applyTableMove(ghost, -1, "s1", "k9", T0)))).toBe(true);
       expect(await store.getAccount("ghost")).toBeUndefined();
       expect(await store.entries("ghost")).toEqual([]);
     });
@@ -190,32 +217,32 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       await expect(store.postEntry(undefined, { ...w, entry: { ...w.entry, kind: "bonus" } })).rejects.toThrow(/welcome/);
       expect(await store.getAccount("u9")).toBeUndefined();
       const a = await created("u1");
-      await expect(store.postEntry(a, { ...w, account: { ...a, bankroll: a.bankroll + 50_000 }, entry: { ...w.entry, userId: "u1" } })).rejects.toThrow(/creation/);
+      await expect(store.postEntry(a, { ...w, account: { ...a, bankroll: a.bankroll + 50_000 }, entry: { ...w.entry, userId: "u1", key: "again" } })).rejects.toThrow(/creation/);
     });
 
     test("entries come back in write order with every field intact", async () => {
       const a = await created("u1");
-      await store.postEntry(a, applyTableMove(a, -6_000, "s1", T0 + 1));
+      await store.postEntry(a, applyTableMove(a, -6_000, "s1", "k10", T0 + 1));
       const b = (await store.getAccount("u1")) as Account;
-      await store.postEntry(b, applyTableMove(b, 7_000, "s1", T0 + 2));
+      await store.postEntry(b, applyTableMove(b, 7_000, "s1", "k11", T0 + 2));
       expect(await store.entries("u1")).toStrictEqual([
-        { userId: "u1", kind: "welcome", amount: 50_000, at: T0 },
-        { userId: "u1", kind: "buyIn", amount: -6_000, at: T0 + 1, sessionId: "s1" },
-        { userId: "u1", kind: "cashOut", amount: 7_000, at: T0 + 2, sessionId: "s1" },
+        { userId: "u1", kind: "welcome", amount: 50_000, at: T0, key: "welcome" },
+        expect.objectContaining({ userId: "u1", kind: "buyIn", amount: -6_000, at: T0 + 1, sessionId: "s1" }),
+        expect.objectContaining({ userId: "u1", kind: "cashOut", amount: 7_000, at: T0 + 2, sessionId: "s1" }),
       ]);
       expect(await store.getAccount("u1")).toStrictEqual({ userId: "u1", bankroll: 51_000, version: 2 });
     });
 
-    test("concurrent creation of the same account: exactly one wins", async () => {
-      const results = await Promise.all(Array.from({ length: 6 }, (_, i) => conflicts(store.postEntry(undefined, createAccount("u1", T0 + i)))));
-      expect(results.filter((c) => !c).length).toBe(1);
+    test("concurrent creation of the same account: one account, one entry", async () => {
+      const results = await Promise.all(Array.from({ length: 6 }, (_, i) => store.postEntry(undefined, createAccount("u1", T0 + i))));
+      for (const r of results) expect(r).toStrictEqual(results[0]);
       expect(await store.getAccount("u1")).toStrictEqual({ userId: "u1", bankroll: 50_000, version: 0 });
       expect((await store.entries("u1")).length).toBe(1);
     });
 
     test("wrong arithmetic, cross-user, and malformed creation postings are rejected without writing", async () => {
       const a = await created("u1");
-      const good = applyTableMove(a, -1_000, "s1", T0);
+      const good = applyTableMove(a, -1_000, "s1", "k12", T0);
       await expect(store.postEntry(a, { ...good, account: { ...good.account, bankroll: 1 } })).rejects.toThrow(/arithmetic/);
       await expect(store.postEntry(a, { ...good, entry: { ...good.entry, userId: "u2" } })).rejects.toThrow(/userIds/);
       const b = await created("u2");
@@ -229,7 +256,7 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
 
     test("saveHand is insert-if-absent and scoped to the owner", async () => {
       await store.saveHand("u1", hand("u1", "s1", 0));
-      await store.saveHand("u1", { ...hand("u1", "s1", 0), seed: 999 });
+      await expect(store.saveHand("u1", { ...hand("u1", "s1", 0), seed: 999 })).rejects.toThrow(/different record/);
       const [only] = await store.handsBySession("u1", "s1");
       expect(only?.seed).toBe(0);
       expect((await store.handsBySession("u1", "s1")).length).toBe(1);
@@ -263,7 +290,7 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
 
     test("stored data is isolated from caller mutation in both directions", async () => {
       const a = await created("u1");
-      const posting = applyTableMove(a, -1_000, "s1", T0);
+      const posting = applyTableMove(a, -1_000, "s1", "k13", T0);
       await store.postEntry(a, posting);
       posting.entry.amount = -999_999;
       posting.account.bankroll = 0;

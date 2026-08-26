@@ -1,0 +1,122 @@
+import { decide, randomAction } from "../src/bots/decide";
+import { LADDER } from "../src/ladder";
+import { claimBonus, leaveTable, openAccount, settleHand, sitDown, topUp } from "../src/play";
+import { apply } from "../src/reducer";
+import { seededRng } from "../src/rng";
+import { legalActions } from "../src/rules";
+import { ConflictError, MemoryStore } from "../src/store";
+import { HERO_SEAT, startNextHand, type Session } from "../src/table";
+import type { HandState } from "../src/types";
+import { playerView } from "../src/view";
+
+const T0 = 1_756_000_000_000;
+const kitchen = LADDER[0]!;
+const bots = ["wade", "jenny", "gary", "lou", "mae"];
+const profile = { id: "b", looseness: 0.6, aggression: 0.4 };
+
+function playOut(session: Session, seed: number): HandState {
+  let s = startNextHand(session, seed);
+  const rng = seededRng(seed);
+  while (s.street !== "complete") {
+    if (s.toAct === HERO_SEAT) s = apply(s, randomAction(legalActions(s), rng));
+    else {
+      const d = decide(profile, playerView(s, s.toAct), rng);
+      s = apply(s, d.action, d.thinkMs);
+    }
+  }
+  return s;
+}
+
+test("openAccount creates once and then only reads", async () => {
+  const store = new MemoryStore();
+  const a = await openAccount(store, "u1", T0);
+  expect(a).toStrictEqual({ userId: "u1", bankroll: 50_000, version: 0 });
+  const b = await openAccount(store, "u1", T0 + 1);
+  expect(b).toStrictEqual(a);
+  expect((await store.entries("u1")).map((e) => e.kind)).toEqual(["welcome"]);
+  const both = await Promise.all([openAccount(store, "u2", T0), openAccount(store, "u2", T0)]);
+  expect(both[0]).toStrictEqual(both[1]);
+  expect((await store.entries("u2")).length).toBe(1);
+});
+
+test("a scripted sitting: the ledger holds exactly the moves made, hands are saved once, in order", async () => {
+  const store = new MemoryStore();
+  let account = await openAccount(store, "u1", T0);
+  account = await claimBonus(store, account, T0 + 1);
+  let session: Session;
+  ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 2));
+  expect(account.bankroll).toBe(45_000);
+  expect(session.seats[0]!.playerId).toBe("u1");
+
+  let topUps = 0;
+  let hand = 0;
+  for (; hand < 30; hand++) {
+    if (session.seats[0]!.stack === 0) {
+      if (account.bankroll < 6_000) break;
+      ({ account, session } = await topUp(store, account, session, 6_000, T0 + 100 + hand));
+      topUps++;
+    } else if (hand % 7 === 0 && session.seats[0]!.stack + 500 <= 15_000) {
+      ({ account, session } = await topUp(store, account, session, 500, T0 + 100 + hand));
+      topUps++;
+    }
+    const state = playOut(session, 1000 + hand);
+    const result = await settleHand(store, session, state);
+    // saving twice is a no-op and returns the same next session
+    const again = await settleHand(store, session, state);
+    expect(again.session).toStrictEqual(result.session);
+    session = result.session;
+    expect((await store.handsBySession("u1", "s1")).length).toBe(hand + 1);
+  }
+  const stack = session.seats[0]!.stack;
+  account = await leaveTable(store, account, session, T0 + 500);
+  const after = await leaveTable(store, account, session, T0 + 501);
+  expect(after).toStrictEqual(account);
+
+  const entries = await store.entries("u1");
+  const counts = entries.reduce<Record<string, number>>((c, e) => ({ ...c, [e.kind]: (c[e.kind] ?? 0) + 1 }), {});
+  expect(counts).toEqual({ welcome: 1, bonus: 1, buyIn: 1 + topUps, ...(stack > 0 ? { cashOut: 1 } : {}) });
+  expect(entries.reduce((t, e) => t + e.amount, 0)).toBe(account.bankroll);
+  expect(account).toStrictEqual(await store.getAccount("u1"));
+  expect(hand).toBeGreaterThan(5);
+  expect((await store.handsBySession("u1", "s1")).map((r) => r.handIndex)).toEqual(Array.from({ length: hand }, (_, i) => i));
+});
+
+test("a stale account conflicts and moves nothing; after a re-read the same request succeeds", async () => {
+  const store = new MemoryStore();
+  const stale = await openAccount(store, "u1", T0);
+  const fresh = await claimBonus(store, stale, T0 + 1);
+  await expect(sitDown(store, stale, kitchen, "s1", bots, 10_000, T0 + 2)).rejects.toBeInstanceOf(ConflictError);
+  expect((await store.entries("u1")).length).toBe(2);
+  const { account } = await sitDown(store, fresh, kitchen, "s1", bots, 10_000, T0 + 2);
+  expect(account.bankroll).toBe(45_000);
+});
+
+test("a retry after a lost acknowledgement is a no-op, not a second posting", async () => {
+  const store = new MemoryStore();
+  const account = await openAccount(store, "u1", T0);
+  const first = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1);
+  // the client never saw the answer and asks again with the same inputs
+  const second = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1);
+  expect(second.account).toStrictEqual(first.account);
+  expect((await store.entries("u1")).filter((e) => e.kind === "buyIn").length).toBe(1);
+  const t1 = await topUp(store, first.account, first.session, 500, T0 + 2);
+  const t2 = await topUp(store, first.account, first.session, 500, T0 + 2);
+  expect(t2.account).toStrictEqual(t1.account);
+  expect((await store.entries("u1")).filter((e) => e.kind === "buyIn").length).toBe(2);
+});
+
+test("a busted hero leaves with no posting; a re-dealt settled hand is refused", async () => {
+  const store = new MemoryStore();
+  let account = await openAccount(store, "u1", T0);
+  let session: Session;
+  ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 6_000, T0 + 1));
+  const busted: Session = { ...session, seats: session.seats.map((s, i) => (i === 0 ? { ...s, stack: 0 } : s)) };
+  expect(await leaveTable(store, account, busted, T0 + 2)).toStrictEqual(account);
+  expect((await store.entries("u1")).filter((e) => e.kind === "cashOut").length).toBe(0);
+
+  const state = playOut(session, 7);
+  await settleHand(store, session, state);
+  const redealt = playOut(session, 8);
+  await expect(settleHand(store, session, redealt)).rejects.toThrow(/different record/);
+  expect((await store.handsBySession("u1", "s1")).length).toBe(1);
+});
