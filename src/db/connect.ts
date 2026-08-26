@@ -1,14 +1,13 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import postgres, { type Sql } from "postgres";
-
-export const CA_PATH = fileURLToPath(new URL("../../certs/supabase-ca.crt", import.meta.url));
 
 /**
  * The one way this package opens a database connection. TLS with the certificate verified against Supabase's CA,
- * which is pinned in the repo: postgres.js's `ssl: "require"` encrypts but does not verify.
+ * which is pinned in the repo: postgres.js's `ssl: "require"` encrypts but does not verify. The default CA path is
+ * resolved at call time, not module load: a bundler may hand this module a different URL realm.
  */
-export function connect(url: string, max: number, caPath = CA_PATH): Sql {
+export function connect(url: string, max: number, caPath = join(import.meta.dirname, "..", "..", "certs", "supabase-ca.crt")): Sql {
   let ca: string;
   try {
     ca = readFileSync(caPath, "utf8");
