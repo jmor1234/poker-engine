@@ -32,6 +32,12 @@ const SHOVE_FRACTION = 0.8;
 const BLUFF_STACK_FRACTION = 0.4;
 /** A hand whose hole cards add nothing to the board. */
 const NOTHING = 0.15;
+/** A pocket pair over the board sits in its own band above top pair, ordered by its own rank. */
+const OVERPAIR = 0.7;
+const OVERPAIR_TIE = 0.05;
+/** The board made trips, a house or quads by itself: the hand is worth the kicker the hole cards play. */
+const BOARD_MADE = 0.5;
+const BOARD_MADE_KICKER = 0.4;
 
 /**
  * One decision: grade the hand, price the call, and answer to both. The bar rises with the price of
@@ -107,8 +113,9 @@ export function chen(a: Card, b: Card): number {
 /**
  * 0..1, and always about what the hole cards add. Preflop the Chen score over twenty, plus a
  * fraction of a Chen point so two hands on the same integer are still ordered. Postflop the made
- * hand's category, but only the part of it the hole cards made: a pair, trips or a house the board
- * holds by itself is worth what high card is worth, and a hand the board outright beats is nothing.
+ * hand's category, but only the part of it the hole cards made: a pair the board holds by itself is
+ * worth what high card is worth, trips, a house or quads it holds by itself are worth the kicker the
+ * hole cards play, and a hand the board outright beats is nothing.
  */
 export function strength(view: PlayerView): number {
   const [a, b] = view.holeCards;
@@ -122,42 +129,63 @@ export function strength(view: PlayerView): number {
   if (view.board.length === 5 && evaluate(view.board) >= r) return NOTHING;
 
   const hole = [rank(a), rank(b)];
-  const board = [...new Set(view.board.map(rank))].sort((x, y) => y - x);
+  const pocket = hole[0] === hole[1];
+  // duplicates kept: a pair of fives on 8-8-5 is bottom pair, not second pair
+  const board = view.board.map(rank).sort((x, y) => y - x);
   const mine = (rk: number) => hole.includes(rk);
   const first = (r >> 16) & 0xf;
   const second = (r >> 12) & 0xf;
+  const third = (r >> 8) & 0xf;
 
   switch (r >> 20) {
     case 0:
       return NOTHING;
     case 1:
-      return mine(first) ? pairValue(first, second, board) : NOTHING;
+      return mine(first) ? pairValue(first, second, board, pocket) : NOTHING;
     case 2: {
       if (mine(first) && mine(second)) return 0.75;
       const paired = mine(first) ? first : mine(second) ? second : 0;
       if (!paired) return NOTHING;
       const rest = hole.filter((h) => h !== paired);
-      return pairValue(paired, rest.length ? Math.max(...rest) : paired, board);
+      return pairValue(paired, rest.length ? Math.max(...rest) : paired, board, pocket);
     }
     case 3:
-      return mine(first) ? 0.82 : NOTHING;
+      return mine(first) ? 0.82 : boardMade([second, third], hole);
     case 4:
       return 0.88;
     case 5:
       return 0.92;
     case 6:
-      return mine(first) || mine(second) ? 0.97 : NOTHING;
+      return mine(first) || mine(second) ? 0.97 : boardMade([], hole);
     case 7:
-      return mine(first) ? 0.98 : NOTHING;
+      return mine(first) ? 0.98 : boardMade([second], hole);
     default:
       return 0.99;
   }
 }
 
-/** One pair, graded against the board because that is where the bar lives, plus a kicker tie-break. */
-function pairValue(paired: number, kicker: number, board: number[]): number {
+/**
+ * One pair, graded against the board because that is where the bar lives, plus a tie-break. A pocket
+ * pair has no kicker of its own, so it is ordered by its own rank: A-A beats K-K on the same board,
+ * and over the board it sits in the overpair band rather than sharing one with top pair.
+ */
+function pairValue(paired: number, kicker: number, board: number[], pocket: boolean): number {
+  if (pocket) {
+    if (paired > (board[0] as number)) return OVERPAIR + ((paired - 2) / 12) * OVERPAIR_TIE;
+    kicker = paired;
+  }
   const base = paired >= (board[0] as number) ? 0.65 : paired === board[1] ? 0.5 : 0.4;
   return base + ((kicker - 2) / 12) * 0.05;
+}
+
+/**
+ * The board made the trips, house or quads by itself. What the hole cards own is the kicker that
+ * plays, if one does: an ace beside board quads is a real hand, a deuce is the bottom of the band.
+ */
+function boardMade(kickers: number[], hole: number[]): number {
+  const plays = kickers.filter((k) => hole.includes(k));
+  if (plays.length === 0) return NOTHING;
+  return BOARD_MADE + BOARD_MADE_KICKER * ((Math.max(...plays) - 2) / 12);
 }
 
 /** Postflop, checked to, at most two opponents who can still act. A bluff never fires into a bet. */

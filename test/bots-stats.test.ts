@@ -33,6 +33,7 @@ test("each regular plays a range a person would recognise as theirs", () => {
   for (const [name, low, high] of VPIP_BANDS) {
     expect(of(name).vpip).toBeGreaterThanOrEqual(low);
     expect(of(name).vpip).toBeLessThanOrEqual(high);
+    expect(of(name).pfr).toBeLessThanOrEqual(of(name).vpip);
   }
 });
 

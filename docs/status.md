@@ -8,16 +8,16 @@ Everything exists end to end and has been played: engine, table, account, store 
 
 The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?". The walk's answer was that the table works and moves at the right pace, and the baseline bots were maniacs: three of them got 150 big blinds in preflop with 8-8, A-6 and T-2. `decide` now answers to the price of a call and to the stack, sizes look chosen by a person, and the five regulars in `src/bots/cast.ts` play like their blurbs.
 
-An independent review of that brain found four real defects, all fixed: strength counted a board's own pair as the bot's hand (7-2 on 8-8-3 called bets), Chen's integer scale left the preflop bar quantized in steps of 0.05, an unbounded bar folded a flush to a big enough bet, and the stack cap was preflop-only and measured the wrong stack. Strength now comes from the hole cards, the bar is bounded at 0.9 so anything from a flush up continues at any price, the cap runs on every street against the starting stack, and with those in place the price weight is 0.2 and stickiness is a knob that decides real spots. `docs/bots-design.md` is the source of truth. `npm run bots:stats -- 2000 1`:
+An independent review of that brain found four real defects, all fixed: strength counted a board's own pair as the bot's hand (7-2 on 8-8-3 called bets), Chen's integer scale left the preflop bar quantized in steps of 0.05, an unbounded bar folded a flush to a big enough bet, and the stack cap was preflop-only and measured the wrong stack. Strength now comes from the hole cards, the bar is bounded at 0.9 so anything from a flush up continues at any price, the cap runs on every street against the starting stack, and with those in place the price weight is 0.2 and stickiness is a knob that decides real spots. A final round on the same brain graded what the earlier fix had flattened: an overpair now has its own band ordered by its rank (A-A over K-K), a pocket pair never borrows a kicker from the board, a board that makes trips or quads by itself is worth the kicker the hole cards play rather than nothing, and pairs are graded against the board with its duplicates. `docs/bots-design.md` is the source of truth. `npm run bots:stats -- 2000 1`:
 
 | Bot | VPIP | PFR | PFR/VPIP | preflop all-in | showdown |
 |---|---|---|---|---|---|
-| Mel | 6.7% | 2.1% | 0.31 | 0.0% | 4.2% |
-| Doyle | 15.8% | 10.2% | 0.65 | 0.0% | 4.3% |
-| Rita | 24.2% | 11.0% | 0.45 | 0.0% | 8.8% |
-| Sam | 41.4% | 8.3% | 0.20 | 0.0% | 16.7% |
-| Yuki | 48.4% | 39.1% | 0.81 | 0.0% | 11.8% |
-| Guest | 18.1% | 10.5% | 0.58 | 0.0% | 6.8% |
+| Mel | 6.8% | 2.3% | 0.34 | 0.0% | 4.1% |
+| Doyle | 16.1% | 10.3% | 0.64 | 0.0% | 5.4% |
+| Rita | 23.8% | 10.3% | 0.43 | 0.0% | 8.0% |
+| Sam | 41.2% | 6.8% | 0.17 | 0.0% | 19.4% |
+| Yuki | 48.5% | 38.6% | 0.80 | 0.0% | 13.0% |
+| Guest | 17.6% | 9.7% | 0.55 | 0.0% | 6.8% |
 
 `test/bots-stats.test.ts` holds the same shape as a contract over 1500 hands: a VPIP band per regular, the strict VPIP ordering, PFR/VPIP floors for Doyle and Yuki and a ceiling for Sam, preflop all-in under 1%, and Sam at the top of the showdown column. The same bands hold on seeds 2 to 4. The bots still have no tilt and no positional awareness; that is the next pass, not a defect.
 
