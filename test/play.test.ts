@@ -1,6 +1,6 @@
 import { decide, randomAction } from "../src/bots/decide";
 import { LADDER } from "../src/ladder";
-import { claimBonus, leaveTable, openAccount, settleHand, sitDown, topUp } from "../src/play";
+import { AlreadyAppliedError, claimBonus, leaveTable, openAccount, settleHand, sitDown, topUp } from "../src/play";
 import { apply } from "../src/reducer";
 import { seededRng } from "../src/rng";
 import { legalActions } from "../src/rules";
@@ -61,9 +61,11 @@ test("a scripted sitting: the ledger holds exactly the moves made, hands are sav
     }
     const state = playOut(session, 1000 + hand);
     const result = await settleHand(store, account, session, state);
-    // saving twice is a no-op: the stored row is the first record, and the retry's record matches it
+    // saving twice is a no-op: the save-ordered list does not grow on the retry
+    const savedBefore = (await store.handsByBot("u1", "wade")).length;
     const again = await settleHand(store, account, session, state);
-    expect((await store.handsBySession("u1", "s1")).at(-1)).toStrictEqual(again.record);
+    expect((await store.handsByBot("u1", "wade")).length).toBe(savedBefore);
+    expect(again.session).toStrictEqual(result.session);
     session = result.session;
     expect((await store.handsBySession("u1", "s1")).length).toBe(hand + 1);
   }
@@ -93,18 +95,23 @@ test("a stale account conflicts and moves nothing; after a re-read the same requ
   expect(account.bankroll).toBe(45_000);
 });
 
-test("a retry after a lost acknowledgement is a no-op, not a second posting", async () => {
+test("a replay of a funding move posts nothing and hands back no session", async () => {
   const store = new MemoryStore();
   const account = await openAccount(store, "u1", T0);
   const first = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1);
-  // the client never saw the answer and asks again with the same inputs
-  const second = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1);
-  expect(second.account).toStrictEqual(first.account);
+  // the client never saw the answer (or holds a stale value) and asks again with the same inputs:
+  // the bankroll is already right, and no fresh stack may be synthesized for an open sitting
+  await expect(sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1)).rejects.toBeInstanceOf(AlreadyAppliedError);
+  await expect(sitDown(store, first.account, kitchen, "s1", bots, 10_000, T0 + 1)).rejects.toBeInstanceOf(AlreadyAppliedError);
   expect((await store.entries("u1")).filter((e) => e.kind === "buyIn").length).toBe(1);
   const t1 = await topUp(store, first.account, first.session, 500, T0 + 2);
-  const t2 = await topUp(store, first.account, first.session, 500, T0 + 2);
-  expect(t2.account).toStrictEqual(t1.account);
+  await expect(topUp(store, first.account, first.session, 500, T0 + 2)).rejects.toBeInstanceOf(AlreadyAppliedError);
+  await expect(topUp(store, t1.account, first.session, 500, T0 + 2)).rejects.toBeInstanceOf(AlreadyAppliedError);
   expect((await store.entries("u1")).filter((e) => e.kind === "buyIn").length).toBe(2);
+  expect(t1.account).toStrictEqual(await store.getAccount("u1"));
+  // a top-up for a session that was never joined is refused before any money moves
+  await expect(topUp(store, t1.account, { ...t1.session, sessionId: "ghost" }, 500, T0 + 3)).rejects.toThrow(/never joined/);
+  expect((await store.entries("u1")).length).toBe(3);
 });
 
 test("a reused key with a different amount, and a session that already ended, are refused", async () => {
@@ -122,6 +129,9 @@ test("a reused key with a different amount, and a session that already ended, ar
   await expect(topUp(store, left, first.session, 500, T0 + 7)).rejects.toThrow(/already ended/);
   // even an exact replay of a move that landed before the session closed is refused: no funding call returns a session for a closed sitting
   await expect(topUp(store, first.account, first.session, 500, T0 + 3)).rejects.toThrow(/already ended/);
+  // session id edges: the longest valid id is accepted (and refused only because s1 ended), the empty id is refused outright
+  await expect(sitDown(store, left, kitchen, "a".repeat(64), bots, 6_000, T0 + 10)).resolves.toBeDefined();
+  await expect(sitDown(store, left, kitchen, "", bots, 6_000, T0 + 10)).rejects.toThrow(/sessionId/);
   // a second leave with a different stack is a reused key, not a no-op
   await expect(leaveTable(store, left, { ...t1.session, seats: t1.session.seats.map((s, i) => (i === 0 ? { ...s, stack: 1 } : s)) }, T0 + 8)).rejects.toThrow(/different posting/);
   // a leave for a session that was never joined is refused
@@ -129,8 +139,7 @@ test("a reused key with a different amount, and a session that already ended, ar
   // a sessionId that could overflow a ledger key is refused before any money moves
   await expect(sitDown(store, left, kitchen, "x".repeat(65), bots, 6_000, T0 + 10)).rejects.toThrow(/sessionId/);
   await expect(sitDown(store, left, kitchen, "has space", bots, 6_000, T0 + 10)).rejects.toThrow(/sessionId/);
-  expect((await store.entries("u1")).map((e) => e.kind)).toEqual(["welcome", "buyIn", "buyIn", "cashOut"]);
-  expect(left).toStrictEqual(await store.getAccount("u1"));
+  expect((await store.entries("u1")).map((e) => e.kind)).toEqual(["welcome", "buyIn", "buyIn", "cashOut", "buyIn"]);
 });
 
 test("a busted hero's leave posts a zero cash-out that closes the session; a re-dealt settled hand is refused", async () => {

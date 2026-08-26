@@ -10,6 +10,14 @@ import type { Cents, HandState } from "./types";
  * A ConflictError means the account changed under the client; nothing moved; re-read and ask again.
  */
 
+/**
+ * The posting had already been applied, so nothing moved and no session can be handed back: the client's session
+ * value is the only record of the stack, and a replay must never synthesize a fresh one. The bankroll is correct.
+ */
+export class AlreadyAppliedError extends Error {
+  override readonly name = "AlreadyAppliedError";
+}
+
 /** Read the account, or create it with the welcome gift. Creation is idempotent in the store, so two devices resolve to one. */
 export async function openAccount(store: Store, userId: string, now: number): Promise<Account> {
   return (await store.getAccount(userId)) ?? store.postEntry(undefined, createAccount(userId, now));
@@ -29,13 +37,13 @@ export async function sitDown(
   now: number,
 ): Promise<{ account: Account; session: Session }> {
   const move = join(table, sessionId, account.userId, botIds, buyIn, account.bankroll);
-  const posted = await postMove(store, account, sessionId, applyTableMove(account, move.bankrollDelta, sessionId, move.key, now));
+  const posted = await postMove(store, account, sessionId, applyTableMove(account, move.bankrollDelta, sessionId, move.key, now), false);
   return { account: posted, session: move.session };
 }
 
 export async function topUp(store: Store, account: Account, session: Session, amount: Cents, now: number): Promise<{ account: Account; session: Session }> {
   const move = addChips(session, amount, account.bankroll);
-  const posted = await postMove(store, account, session.sessionId, applyTableMove(account, move.bankrollDelta, session.sessionId, move.key, now));
+  const posted = await postMove(store, account, session.sessionId, applyTableMove(account, move.bankrollDelta, session.sessionId, move.key, now), true);
   return { account: posted, session: move.session };
 }
 
@@ -58,12 +66,16 @@ export async function settleHand(store: Store, account: Account, session: Sessio
 }
 
 /**
- * Post a chips-to-table move. The sitting must still be open: once a session has its `leave` entry, no value held by
- * the client for that session (stale or not, replayed or new) can fund it again.
+ * Post a chips-to-table move. The sitting must be open (joined, not left), and the move must actually land: if the
+ * store reports it already applied, no session is returned, because the one the caller holds is stale.
  */
-async function postMove(store: Store, account: Account, sessionId: string, posting: Posting): Promise<Account> {
-  // Once the sitting is closed no funding call may return a session, an exact replay included: the sentinel wins.
+async function postMove(store: Store, account: Account, sessionId: string, posting: Posting, requireJoin: boolean): Promise<Account> {
   const ledger = await store.entries(account.userId);
+  if (requireJoin && !ledger.some((e) => e.key === `${sessionId}:join`)) throw new Error(`session ${sessionId} was never joined`);
   if (ledger.some((e) => e.key === `${sessionId}:leave`)) throw new Error(`session ${sessionId} has already ended`);
-  return store.postEntry(account, posting);
+  if (ledger.some((e) => e.key === posting.entry.key)) throw new AlreadyAppliedError(`${posting.entry.key} was already applied; the session value is stale`);
+  const posted = await store.postEntry(account, posting);
+  // A write that landed just now is exactly one version ahead of what the client held; anything else was a dedup.
+  if (posted.version !== account.version + 1) throw new AlreadyAppliedError(`${posting.entry.key} was already applied; the session value is stale`);
+  return posted;
 }
