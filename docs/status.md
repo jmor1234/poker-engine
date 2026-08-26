@@ -1,48 +1,48 @@
 # Status
 
-Last updated at commit `3ed9861` (2026-08-26). Update this file whenever an increment lands.
+Last updated at commit `efbc29c` (2026-08-26). Update this file whenever an increment lands.
 
 ## Where we are
 
-Everything below the UI exists, composes, and is verified: engine, table, account, store (memory and Supabase Postgres), and the play loop. 147 tests green, 25 of them against the live database. No one has played a hand yet.
+Everything exists end to end: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 160 tests green, 25 of them against the live database. The app has been built, typechecked, and verified by review, and not yet walked in a browser: the Supabase user and the two `NEXT_PUBLIC_` values are still to be added to `.env.local`, then a person sits down and plays. That walk is the next thing that happens.
 
-The risk has moved. It was "is the poker correct?" and the answer is yes. It is now "is this a game anyone wants to play?" and only a hand on a screen can answer that.
+The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?", and only a hand on a screen answers it.
 
 ## What is proven
 
 - Engine: textbook NLHE. Evaluator verified against the published 7,462 five-card classes. Min-raise, short all-in (including aggregation, TDA 42), side pots, dead money, odd cents. 3,000 seeded random hands regenerate byte for byte. `docs/engine-design.md`.
-- Table: buy-in bounds from the spec ladder, delta-applied hand results, hand bound to session and index by `handId`, event-driven replay. `docs/table-design.md`.
+- Table: buy-in bounds from the spec ladder, delta-applied hand results, hand bound to session and index by `handId`, event-driven replay, and `resume`: the sitting rebuilt from a buy-in and its saved records through the same post-hand step `finishHand` uses. `docs/table-design.md`.
 - Account: one applier for every bankroll change, monotonic UTC-day bonus, safe-integer money and time. `docs/account-design.md`.
-- Store: version compare-and-set, idempotency keys per entry, same-key-different-entry refused, hand saves keyed and divergence-checked (canonical JSON, so jsonb reordering compares equal). Contract suite runs unchanged on memory and Postgres. `docs/store-design.md`, `docs/postgres-store-design.md`.
-- Postgres: plain SQL (no ORM), CHECK constraints, RLS enabled with no policies, TLS verified against the pinned Supabase CA, test truncation guarded by a marker table. Direct host is IPv6-only; the session pooler URL is the URL.
-- Play: `openAccount`, `claimBonus`, `sitDown`, `topUp`, `leaveTable`, `settleHand`. Retries cannot post twice; a closed sitting cannot be funded; a replay cannot synthesize a stack except the one safe case (untouched join). `docs/play-design.md`.
+- Store: version compare-and-set, idempotency keys per entry, same-key-different-entry refused, hand saves keyed and divergence-checked. Contract suite runs unchanged on memory and Postgres. `docs/store-design.md`, `docs/postgres-store-design.md`.
+- Play: `openAccount`, `claimBonus`, `sitDown`, `topUp`, `leaveTable`, `settleHand`, `currentSession`. Retries cannot post twice; a closed sitting cannot be funded; the open sitting is derived from the ledger and records, never held by a client. `docs/play-design.md`.
+- App: sign-in only (the one user is created in the Supabase dashboard); every server action authenticates with `getClaims` and rebuilds the sitting server-side; the browser sends a `HandState` to settle and nothing else money-shaped. `docs/app-design.md`.
 
 ## Decisions worth knowing before touching anything
 
-- The client is trusted for a sitting's outcome (stack on leave, hand results). v1 posture: play chips, one user, no adversary. The record shape allows server-side recomputation later.
-- One client per sitting. Two devices on one open session is not a v1 scenario.
-- The client supplies the clock (`now`) and seeds. Bounding the clock server-side is later hardening.
-- Drizzle is not used; the overview names it, but three tables and eight queries do not justify it. Adding it later is mechanical.
+- The client is trusted for a hand's outcome: the `HandState` it settles is not re-derived. v1 posture: play chips, one user, no adversary. The record holds the seed and every event, so replay-and-compare, server-chosen seeds, and server-held hole cards can be added without changing the record shape.
+- The server owns the sitting. The ledger names the open sitting and its buy-in; saved records give stacks, button, and count. A lost response is nothing; a refresh mid-hand abandons that hand at its start stack. `resume` refuses a topped-up sitting, and nothing tops up yet.
+- One tab per sitting. Two tabs deal the same hand index; the second settle is refused and that tab re-reads.
+- The client supplies each hand's seed. The server supplies the clock.
+- Only the Kitchen Table exists in the app; the ledger does not record which table a sitting is at, and `currentSession` takes the table from the caller. The lobby increment stores it.
+- Every action re-reads the whole ledger and refolds the sitting's records. Fine at v1 sizes; a stored session row is the fix when it is not.
+- Drizzle is not used; three tables and eight queries do not justify it.
 - The runtime connects as the DB owner role; RLS protects only against the Data API. A least-privilege role is a deployment task.
-- The client never holds the sitting. `currentSession` rebuilds it from the ledger's `join` entry and the saved hand records on every action, so a lost response, a refresh, or a crash costs nothing.
+- Auth stays despite being the largest piece of app code: the overview forbids auth shortcuts that need undoing. Trimmed to sign-in only, no `proxy.ts`, no browser Supabase client.
 
 ## Spec gaps (overview.md vs code)
 
-- Section 5, bots as characters: unbuilt. The baseline bot has two knobs (`looseness`, `aggression`) and a crude strength table. No timing profiles, no tilt, no cast of 64, no art. The event shape already carries `thinkMs` so the client can wait on it.
-- Section 6, the table experience: no UI at all.
-- Section 7.3, review surface: the store reads (`handsBySession`, `handsByBot`) exist; no screens.
-- Section 8, accounts: no auth. `userId` is a plain argument; it must come from an authenticated server session, never a request body.
+- Section 5, bots as characters: the baseline bot has two knobs (`looseness`, `aggression`) and a crude strength table. Five named constants in `app/table/bots.ts`. No timing profiles, no tilt, no cast of 64, no art.
+- Section 6, the table experience: one screen, text-glyph cards, no avatars, no lobby, no top-up, no session stats, no bot profile popups.
+- Section 7.3, review surface: the store reads exist; no screens.
+- Section 8, accounts: sign-in only, no sign-up, no settings.
 
 ## Next increment
 
-The thinnest playable app: sign in, sit at the Kitchen Table, play hands against five baseline bots, leave. No lobby polish, no review screens, no cast. Its purpose is to put a person at a table so pace and feel can be judged, and so bot tuning has something to be judged against.
-
-Shape, to be designed in `docs/app-design.md` and assessed before code: Next.js; Supabase Auth issues the `userId`; server routes own `PostgresStore` (from `src/db`, never in the browser bundle) and call `src/play.ts`; the browser runs the engine for the hand in progress and calls `apply` for both hero and bot actions, waiting on each bot's `thinkMs`; the table screen per section 6 of the overview, minimal.
-
-After the first hand is played and felt: bot characters (timing, tilt, cast, profiles that agree with their blurbs), then lobby, session review with replay, per-bot pages.
+The walk. Add the Supabase user and the `NEXT_PUBLIC_` values, `npm run dev`, sign in, sit, play hands, leave, and judge pace and feel with fresh eyes. Everything found there is the next spec. After that: bot characters (timing, tilt, cast, profiles that agree with their blurbs), then lobby and top-up, session review with replay, per-bot pages.
 
 ## Practicalities
 
-- `.env.local` (gitignored) has `DATABASE_URL` and `TEST_DATABASE_URL`, both the session-mode pooler URL of the one Supabase project `poker-engine` (us-west-2). That project is development-only and holds no user data; production will be a separate project whose URL never goes in `TEST_DATABASE_URL`.
-- `certs/supabase-ca.crt` is Supabase's public root CA, committed on purpose.
+- `.env.local` (gitignored) has `DATABASE_URL` and `TEST_DATABASE_URL`, both the session-mode pooler URL of the one Supabase project `poker-engine` (us-west-2), plus the two public Supabase values once added. That project is development-only and holds no user data; production will be a separate project whose URL never goes in `TEST_DATABASE_URL`.
+- `certs/supabase-ca.crt` is Supabase's public root CA, committed on purpose. The app reads it from `<cwd>/certs`.
+- `next build` and `next dev` rewrite `tsconfig.json`; revert and delete `.next/` before committing.
 - Chrome on this machine cannot complete file downloads through automation; the user does those by hand.

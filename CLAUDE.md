@@ -13,15 +13,17 @@ One TypeScript package, pure below the store, tested exhaustively. Layers, botto
 | Account: bankroll ledger, welcome gift, daily bonus | `src/account.ts` | `docs/account-design.md` |
 | Store: interface, memory store, shared validation | `src/store.ts` | `docs/store-design.md` |
 | Postgres store on Supabase | `src/db/` `scripts/apply-schema.ts` `certs/supabase-ca.crt` | `docs/postgres-store-design.md` |
-| Play: the loop a client runs | `src/play.ts` | `docs/play-design.md` |
+| Play: the loop a client runs, the sitting rebuilt from stored state | `src/play.ts` | `docs/play-design.md` |
+| App: Next.js, Supabase Auth, server actions, the table screen | `app/` (`app/store.ts` is the only file that touches `src/db`) | `docs/app-design.md` |
 
-`src/index.ts` is the public barrel and never exports `src/db` (a test enforces it). Nothing under `src/` except `src/db` does I/O.
+`src/index.ts` is the public barrel and never exports `src/db` (a test enforces it). Nothing under `src/` except `src/db` does I/O. Client code under `app/` imports engine modules directly, never the barrel; `test/app/boundary.test.ts` greps the boundary.
 
 ## Commands
 
 - `npm test`: everything; the Postgres suite runs when `TEST_DATABASE_URL` is set in `.env.local`, else skips with a printed reason.
 - `npm run test:db`: the Postgres suite only, fails instead of skipping.
 - `npm run typecheck`.
+- `npm run dev` / `npm run build` / `npm run start`: the Next.js app. `next build` and `next dev` rewrite `tsconfig.json`; revert that and delete `.next/` before committing.
 - `npm run db:schema`: apply `src/db/schema.sql` to the test database and stamp the `test_database_marker`. `npm run db:schema:prod` targets `DATABASE_URL` and prints the host first.
 
 ## Rules specific to this repo
@@ -31,7 +33,7 @@ One TypeScript package, pure below the store, tested exhaustively. Layers, botto
 - Every bankroll movement is a ledger entry with an idempotency key. The store decides the account it writes from stored state plus the entry; nothing a client sends sets a stored field.
 - The hero is seat 0 and the hero id is the user id. Storage relies on it.
 - Tests need an independent oracle: the evaluator is checked against the published 7,462 equivalence classes, pot scenarios are hand-authored, money tests count entries the store cannot derive from itself. The store contract suite (`test/store-contract.ts`) is a function of a factory and must pass unchanged against every implementation.
-- `.env.local` holds `DATABASE_URL` and `TEST_DATABASE_URL` (session-mode pooler URLs; the direct host is IPv6-only). It is gitignored. The test suite truncates tables and refuses any database without the marker table. Never point `TEST_DATABASE_URL` at a database holding real data.
+- `.env.local` holds `DATABASE_URL`, `TEST_DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (session-mode pooler URLs; the direct host is IPv6-only). It is gitignored. The test suite truncates tables and refuses any database without the marker table. Never point `TEST_DATABASE_URL` at a database holding real data.
 - Design docs are kept current with the code in the same commit. Stale text gets fixed or deleted.
 
 ## Process
