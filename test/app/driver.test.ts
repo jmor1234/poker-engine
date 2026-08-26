@@ -9,9 +9,9 @@ import type { HandState } from "../../src/types";
 import { playerView } from "../../src/view";
 
 /**
- * Two facts the engine does not already prove: `step` reaches the end of a hand from every seat, and the thinkMs it
- * emits is the bot's own, not something the driver made up. The oracle is a second rng advanced in lockstep, so a
- * driver that dropped a profile, mixed up a seat or invented a delay would disagree.
+ * The fact the engine does not already prove: `step` reaches the end of a hand from every seat, naming the seat the
+ * state says is to act. The oracle is a second rng advanced in lockstep, so a driver that dropped a profile, mixed up
+ * a seat or invented a delay would disagree. `thinkMs` provenance is `decide`'s own test.
  */
 
 const TABLE = LADDER[0] as (typeof LADDER)[number];
@@ -46,6 +46,7 @@ test("step drives every bot turn of a seeded hand to completion", () => {
       }
 
       botTurns++;
+      expect(next.seat).toBe(state.toAct);
       const expected = decide(BOTS[next.seat - 1]!, playerView(state, next.seat), oracle);
       expect({ action: next.action, thinkMs: next.thinkMs }).toEqual(expected);
       state = apply(state, next.action, next.thinkMs);
@@ -58,24 +59,4 @@ test("step drives every bot turn of a seeded hand to completion", () => {
 
   expect(botTurns).toBeGreaterThan(100);
   expect(heroTurns).toBeGreaterThan(20);
-});
-
-test("every emitted thinkMs is carried into the hand's record", () => {
-  const bots = seededRng(99);
-  const hero = seededRng(7);
-  let state = startNextHand(sitting(), 99);
-  const emitted: number[] = [];
-
-  for (let next = step(state, BOTS, bots); next.kind !== "done"; next = step(state, BOTS, bots)) {
-    if (next.kind === "hero") {
-      state = apply(state, randomAction(playerView(state, HERO_SEAT).legal, hero));
-      continue;
-    }
-    emitted.push(next.thinkMs);
-    state = apply(state, next.action, next.thinkMs);
-  }
-
-  const recorded = state.events.flatMap((e) => (e.type === "action" && e.seat !== HERO_SEAT ? [e.thinkMs] : []));
-  expect(recorded).toEqual(emitted);
-  expect(emitted.every((ms) => ms >= 300)).toBe(true);
 });

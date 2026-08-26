@@ -2,14 +2,21 @@ import { open } from "./actions";
 import { currentUserId, signIn, signOut } from "./auth";
 import { Table } from "./table/Table";
 
+/** Error codes the sign-in redirect can carry. The URL never supplies text, only a key into this table. */
+const ERRORS: Record<string, string> = {
+  signin: "That email and password did not match.",
+};
+
 export default async function Page({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const userId = await currentUserId();
-  if (!userId) return <SignIn error={(await searchParams).error} />;
-  return <Table account={await open()} signOut={signOut} />;
+  if (!userId) return <SignIn code={(await searchParams).error} />;
+  const { account, session } = await open();
+  return <Table account={account} session={session} signOut={signOut} />;
 }
 
 /** Sign-in only. The one account is made by hand in the Supabase dashboard, so the welcome gift cannot be farmed. */
-function SignIn({ error }: { error: string | undefined }) {
+function SignIn({ code }: { code: string | undefined }) {
+  const message = code === undefined ? undefined : (ERRORS[code] ?? "Sign-in failed. Try again.");
   return (
     <main>
       <form action={signIn}>
@@ -23,7 +30,7 @@ function SignIn({ error }: { error: string | undefined }) {
         </label>
         <button type="submit">Sign in</button>
       </form>
-      {error ? <p role="alert">{error}</p> : null}
+      {message ? <p role="alert">{message}</p> : null}
     </main>
   );
 }

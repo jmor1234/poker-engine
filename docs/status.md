@@ -24,7 +24,7 @@ The risk has moved. It was "is the poker correct?" and the answer is yes. It is 
 - The client supplies the clock (`now`) and seeds. Bounding the clock server-side is later hardening.
 - Drizzle is not used; the overview names it, but three tables and eight queries do not justify it. Adding it later is mechanical.
 - The runtime connects as the DB owner role; RLS protects only against the Data API. A least-privilege role is a deployment task.
-- Session recovery after a crash is deferred; the ledger `join` entry and the last saved record are the anchors.
+- The client never holds the sitting. `currentSession` rebuilds it from the ledger's `join` entry and the saved hand records on every action, so a lost response, a refresh, or a crash costs nothing.
 
 ## Spec gaps (overview.md vs code)
 

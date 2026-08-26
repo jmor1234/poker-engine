@@ -10,52 +10,36 @@ import { type Rng, seededRng } from "../../src/rng";
 import { HERO_SEAT, type Session, startNextHand } from "../../src/table";
 import type { Action, Cents, Event, HandState } from "../../src/types";
 import { playerView } from "../../src/view";
-import { leave, settle, sit } from "../actions";
+import { leave, open, settle, sit } from "../actions";
 import { BOTS } from "./bots";
 import { step } from "./driver";
 
 const TABLE = LADDER[0] as (typeof LADDER)[number];
 const NEXT_HAND_PAUSE_MS = 2200;
-const SETTLE_ATTEMPTS = 5;
 const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"];
 const SUIT_NAMES = ["clubs", "diamonds", "hearts", "spades"];
 
 /**
  * The whole screen and the hand loop. The browser runs the engine for the hand in progress and calls the server only
- * to move money: `sit`, `settle`, `leave`. The session between hands is the hero's stack, so it is kept in
- * localStorage and cleared in exactly one place, after `leave` returns.
+ * to move money: `sit`, `settle`, `leave`. The sitting is never stored here; every action rebuilds it on the server
+ * from the ledger and the saved hands, and the screen's copy is only what the last answer said.
  */
-export function Table({ account: opened, signOut }: { account: Account; signOut: () => Promise<void> }) {
+export function Table({ account: opened, session: seated, signOut }: { account: Account; session: Session | undefined; signOut: () => Promise<void> }) {
   const [account, setAccount] = useState(opened);
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<Session | undefined>(seated);
   const [hand, setHand] = useState<HandState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [restored, setRestored] = useState(false);
-  const [retryTick, setRetryTick] = useState(0);
+  const [settling, setSettling] = useState(false);
   const [betInput, setBetInput] = useState("");
 
   const rngRef = useRef<Rng | null>(null);
-  const sessionRef = useRef<Session | null>(null);
   const settledRef = useRef<HandState | null>(null);
-  const storageKey = `poker:session:${account.userId}`;
 
-  useEffect(() => {
-    sessionRef.current = session;
-  }, [session]);
+  const busted = session !== undefined && seatStack(session) === 0;
+  const inHand = hand !== null && hand.street !== "complete";
 
-  useEffect(() => {
-    setSession(readSession(storageKey));
-    setRestored(true);
-  }, [storageKey]);
-
-  useEffect(() => {
-    if (session) writeSession(storageKey, session);
-  }, [storageKey, session]);
-
-  const busted = session !== null && seatStack(session) === 0;
-
-  // A refresh mid-hand abandons that hand: nothing was settled, so the session still holds the hand-start stack.
+  // A refresh mid-hand abandons that hand: nothing was settled, so the sitting is exactly as it was at hand start.
   useEffect(() => {
     if (!session || hand || busted || error) return;
     const seed = Math.floor(Math.random() * 0x100000000);
@@ -78,35 +62,31 @@ export function Table({ account: opened, signOut }: { account: Account; signOut:
     return () => clearTimeout(timer);
   }, [hand]);
 
-  // The save is keyed, so a lost response is not a lost hand: the same state retries until the server takes it.
+  // One attempt. A failure is shown as it is: Retry sends the same hand again, Reload asks the server what is true.
   useEffect(() => {
-    const seated = sessionRef.current;
-    if (!hand || hand.street !== "complete" || !seated || settledRef.current === hand) return;
+    if (!hand || hand.street !== "complete" || !session || error || settledRef.current === hand) return;
     settledRef.current = hand;
     let live = true;
-    let saved = false;
+    setSettling(true);
     void (async () => {
-      for (let attempt = 1; ; attempt++) {
-        try {
-          const result = await settle(seated, hand);
-          if (!live) return;
-          setSession(result.session);
-          saved = true;
-          break;
-        } catch (e) {
-          if (!live) return;
-          if (attempt >= SETTLE_ATTEMPTS) return setError(messageOf(e));
-          await pause(300 * attempt);
-        }
+      try {
+        const result = await settle(hand);
+        if (!live) return;
+        setSession(result.session);
+        setSettling(false);
+        await pause(NEXT_HAND_PAUSE_MS);
+        if (live) setHand(null);
+      } catch (e) {
+        if (!live) return;
+        settledRef.current = null;
+        setSettling(false);
+        setError(messageOf(e));
       }
-      await pause(NEXT_HAND_PAUSE_MS);
-      if (live) setHand(null);
     })();
     return () => {
       live = false;
-      if (!saved) settledRef.current = null;
     };
-  }, [hand, retryTick]);
+  }, [hand, session, error]);
 
   const view = hand && hand.street !== "complete" && hand.toAct === HERO_SEAT ? playerView(hand, HERO_SEAT) : null;
   const sizing = view ? (view.legal.raise ?? view.legal.bet) : undefined;
@@ -119,7 +99,7 @@ export function Table({ account: opened, signOut }: { account: Account; signOut:
     setBusy(true);
     setError(null);
     try {
-      const result = await sit(crypto.randomUUID());
+      const result = await sit();
       setAccount(result.account);
       setSession(result.session);
     } catch (e) {
@@ -130,15 +110,29 @@ export function Table({ account: opened, signOut }: { account: Account; signOut:
   }
 
   async function onLeave() {
-    if (!session) return;
     setBusy(true);
     setError(null);
     try {
-      setAccount(await leave(session));
-      clearSession(storageKey);
+      setAccount(await leave());
       settledRef.current = null;
       setHand(null);
-      setSession(null);
+      setSession(undefined);
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onReload() {
+    setBusy(true);
+    try {
+      const result = await open();
+      setAccount(result.account);
+      setSession(result.session);
+      settledRef.current = null;
+      setHand(null);
+      setError(null);
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -170,34 +164,30 @@ export function Table({ account: opened, signOut }: { account: Account; signOut:
         </div>
         <div className="bar-right">
           <span className="bankroll">{dollars(account.bankroll)}</span>
-          {session ? (
-            <button type="button" onClick={onLeave} disabled={busy}>
-              Leave
-            </button>
-          ) : (
-            <form action={signOut}>
-              <button type="submit">Sign out</button>
-            </form>
-          )}
+          <button type="button" onClick={onLeave} disabled={busy || !session || inHand || settling}>
+            Leave
+          </button>
+          <form action={signOut}>
+            <button type="submit">Sign out</button>
+          </form>
         </div>
       </header>
 
       {error ? (
         <p className="alert" role="alert">
           {error}
-          <button
-            type="button"
-            onClick={() => {
-              setError(null);
-              setRetryTick((t) => t + 1);
-            }}
-          >
-            Retry
+          {hand && hand.street === "complete" ? (
+            <button type="button" onClick={() => setError(null)} disabled={busy}>
+              Retry
+            </button>
+          ) : null}
+          <button type="button" onClick={onReload} disabled={busy}>
+            Reload
           </button>
         </p>
       ) : null}
 
-      {!restored ? null : !session ? (
+      {!session ? (
         <section className="lobby">
           <p>
             {shortOfBuyIn
@@ -361,29 +351,4 @@ function pause(ms: number): Promise<void> {
 
 function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
-}
-
-function readSession(key: string): Session | null {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as Session) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeSession(key: string, session: Session) {
-  try {
-    localStorage.setItem(key, JSON.stringify(session));
-  } catch {
-    return;
-  }
-}
-
-function clearSession(key: string) {
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    return;
-  }
 }

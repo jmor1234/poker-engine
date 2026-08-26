@@ -8,22 +8,33 @@ Put a signed-in person at the Kitchen Table against five baseline bots so pace a
 
 1. A hand on a screen, moving at the pace the engine emits, with the hero acting through the real `legalActions`.
 2. Every bankroll movement is a `src/play.ts` call on the server under the authenticated user id. The browser never holds a store and never names a user.
-3. Nothing new below the app layer. If the app needs an engine change, that is a finding, not a workaround.
+3. Nothing new in the engine. The table and play layers gain only what the server needs to own the sitting.
 
 ## Trust posture, stated plainly
 
-The server authenticates the user; it does not verify the sitting's outcome. The browser holds the `Session` (the hero's stack) and the `HandState` it settles, and the server trusts both, exactly as `docs/status.md` records for the play layer: play chips, one user, no shared economy, so the only person a forged stack or a shopped seed can cheat is the player. This increment is the first time that caller is a browser rather than a test, and nothing changes: the hand record carries the seed and every event, so server-side recomputation (`replay` and compare, server-chosen seeds, server-held hole cards) can be added later without changing the record shape. It is deferred, not forgotten.
+The server authenticates the user and owns the sitting; it does not verify a hand's outcome. The browser runs the hand and settles a `HandState` the server trusts, exactly as `docs/status.md` records for the play layer: play chips, one user, no shared economy, so the only person a forged hand or a shopped seed can cheat is the player. The hand record carries the seed and every event, so server-side recomputation (`replay` and compare, server-chosen seeds, server-held hole cards) can be added later without changing the record shape. Deferred, not forgotten.
+
+## One source of truth for the sitting
+
+The `Session` (the hero's stack, the button, the hand count) is never stored by the client. The server rebuilds it on every action from what is already stored: the ledger names the open sitting (a `<sid>:join` entry with no `<sid>:leave`) and its buy-in; the saved hand records give the stacks after each hand, the button, and the count. `src/table.ts` gains `resume(table, sessionId, heroId, botIds, buyIn, records)`: the join session advanced through the records in order, using the same post-hand step `finishHand` uses (final stacks from `handComplete`, busted bots refilled, button advanced), refusing records that are not that session's contiguous `0..n-1`. `src/play.ts` gains `currentSession(store, account, table, botIds)`: undefined when no sitting is open; the resumed session otherwise; an error if the ledger holds more than one open sitting (it cannot, since `sit` refuses while one is open, but the invariant is checked where it is relied on).
+
+Consequences, all of them the point:
+- A lost response is nothing. Sit again returns the sitting that opened; settle again is a keyed no-op; leave again is a keyed no-op. A refresh re-reads the truth.
+- The browser sends nothing money-shaped. `settle` takes a `HandState`; `sit` and `leave` take nothing.
+- No `localStorage`, no session id minted in the browser, no recovery UI. The "session recovery deferred" residual in `docs/status.md` closes.
+- A hand in progress is not stored anywhere. Refresh mid-hand abandons it; nothing was settled, so the sitting is exactly as at hand start. Leave is disabled while a hand is in progress so an unfinished hand cannot be walked away from at its start stack.
+- Two tabs of one user deal the same hand index; the second to settle is refused by `assertSameHand`, shows the error, and its Reload re-reads the sitting. One tab per sitting remains the stated residual.
 
 ## Shape
 
-One package, one deploy. Next.js 16 (App Router) lives in `app/` beside `src/`. Client code imports the specific engine modules it needs (`src/reducer`, `src/rules`, `src/view`, `src/bots/*`, `src/table`, `src/rng`), never the barrel, so `play` and `store` stay out of the browser bundle. `src/db` is imported by exactly one file, `app/store.ts`, which begins with `import "server-only"` (a bundler-time guard; `src/db` itself stays plain so the vitest suites that import it are untouched).
+One package, one deploy. Next.js 16 (App Router) lives in `app/` beside `src/`. Client code imports the specific engine modules it needs (`src/reducer`, `src/rules`, `src/view`, `src/bots/*`, `src/table`, `src/rng`), never the barrel, so `play` and `store` stay out of the browser bundle. `src/db` is imported by exactly one file, `app/store.ts`, which begins with `import "server-only"` (a bundler-time guard; `src/db` itself stays plain so the vitest suites that import it are untouched) and loads the driver lazily because `next build` evaluates the page graph.
 
 ```
 app/
   layout.tsx      html/body, one global stylesheet
   page.tsx        server component: signed out renders the sign-in form, signed in renders <Table>
   auth.ts         server-side Supabase client from cookies; requireUserId(); signIn/signOut server actions
-  store.ts        "server-only": lazy PostgresStore over connect(DATABASE_URL, 2, <cwd>/certs/supabase-ca.crt)
+  store.ts        "server-only": one lazy PostgresStore over connect(DATABASE_URL, 2, <cwd>/certs/supabase-ca.crt)
   actions.ts      "use server": open, sit, leave, settle
   table/
     bots.ts       the five Profile & { name } constants
@@ -32,26 +43,26 @@ app/
     table.css
 ```
 
-No `proxy.ts`. Server actions run with writable cookies, so the Supabase server client refreshes the session inside the action itself. The only cost is that a page load after the access token expired shows the sign-in form; signing in resumes the stored sitting. No browser Supabase client: sign-in and sign-out are server actions.
+No `proxy.ts`. Server actions run with writable cookies, so the Supabase server client refreshes the session inside the action itself; a page load after the access token expired shows the sign-in form. No browser Supabase client: sign-in and sign-out are server actions.
 
 ### Auth
 
-Supabase Auth, email + password, sign-in only. The one account is created by hand in the Supabase dashboard; there is no sign-up form, so the welcome gift cannot be farmed. `userId` is the Supabase user id (UUIDs pass `assertUserId`); `requireUserId()` reads it with `getClaims()` and throws when absent. Every action calls it first. Env: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, plus the existing `DATABASE_URL`.
+Supabase Auth, email + password, sign-in only. The one account is created by hand in the Supabase dashboard; there is no sign-up form, so the welcome gift cannot be farmed. `userId` is the Supabase user id (UUIDs pass `assertUserId`); `requireUserId()` reads it with `getClaims()`, which verifies the token signature (`getSession` would not), and throws when absent. Every action calls it first. A failed sign-in redirects with a short error code that the page maps to fixed text; nothing from the URL is rendered. Env: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, plus the existing `DATABASE_URL`.
 
 ### Server actions (`app/actions.ts`)
 
-Four actions, each thin: `requireUserId()`, read the account from the store, call the play function with `now = Date.now()`, return the result. The client never supplies a clock or a user. Because each action re-reads the account rather than taking the client's copy, the store's version CAS only guards the window inside one action; that is enough for one client.
+Four actions, each thin: `requireUserId()`, read the account, rebuild the sitting, call one play function with `now = Date.now()`. The client never supplies a clock, a user, or a session.
 
 | Action | Does | Returns |
 |---|---|---|
-| `open()` | `openAccount`, then `claimBonus` if `canClaimDailyBonus` | `Account` |
-| `sit(sessionId)` | `sitDown` at `LADDER[0]` with the five bot ids and buy-in `clamp(bankroll, min, max)`; refuses when the bankroll is below the minimum | `{account, session}` |
-| `leave(session)` | `leaveTable` | `Account` |
-| `settle(session, state)` | `settleHand` | `HandResult` |
+| `open()` | `openAccount`, then `claimBonus` if `canClaimDailyBonus` (a `ConflictError` from two tabs claiming at once is swallowed by re-reading); `currentSession` | `{account, session?}` |
+| `sit()` | the open sitting if there is one; else `sitDown` at `LADDER[0]` with a server-minted `randomUUID()` id, the five bot ids, buy-in `min(bankroll, max)`; refuses when the bankroll is below the minimum | `{account, session}` |
+| `leave()` | `leaveTable` on the open sitting | `Account` |
+| `settle(state)` | `settleHand` on the open sitting | `HandResult` |
 
-No top-up in this increment: a busted hero leaves, and sitting again is a new session at the clamped buy-in. Errors propagate as thrown errors and the client shows the message.
+No top-up in this increment: a busted hero leaves, and sitting again is a new session. Errors propagate as thrown errors and the client shows the message with a Reload that calls `open()` again.
 
-`sessionId` is `crypto.randomUUID()` in the browser (it satisfies `assertSessionId`).
+`open()` runs during the page render; its writes are idempotent by key (welcome, `bonus:<day>`), which is what makes a GET safe to do them in.
 
 ### The five bots
 
@@ -63,14 +74,11 @@ No top-up in this increment: a busted hero leaves, and sitting again is a new se
 
 `step(state, profiles, rng)` returns `{kind: "done"}` when `state.street === "complete"`, `{kind: "hero"}` when `state.toAct === HERO_SEAT`, else `{kind: "bot", seat, action, thinkMs}` from `decide(profile, playerView(state, seat), rng)`.
 
-`Table.tsx` owns `{account, session, hand, phase}`:
+`Table.tsx` owns `{account, session, hand, error}` and starts from the server's answer to `open()`:
 - Start: `startNextHand(session, seed)` with a random 32-bit seed from the browser (it throws for a busted hero; the screen shows Leave instead). One `seededRng(seed)` serves the bots for the hand.
-- Loop: on `bot`, wait `thinkMs` then `apply`; on `hero`, render the pills from `playerView(state, HERO_SEAT).legal`; on `done`, show the result, call `settle`, replace `session`, pause briefly, start the next hand. Retry `settle` on failure with the same state: the save is keyed, so a lost response is not a lost hand.
+- Loop: on `bot`, wait `thinkMs` then `apply`; on `hero`, render the pills from `playerView(state, HERO_SEAT).legal`; on `done`, show the result, call `settle(state)` once, replace `session` from the result, pause briefly, start the next hand. If `settle` fails, show the message with Retry (same state; the save is keyed) and Reload (re-read via `open()`); no automatic retries, no backoff.
 - The hero's hole cards are read from `hand.seats[0].holeCards` (the view is only available on the hero's turn).
-
-### Session across refresh
-
-`Table.tsx` keeps `session` in `localStorage` under `poker:session:<userId>` between hands. A refresh mid-hand abandons that hand (nothing was settled, so the stack is exactly as at hand start) and resumes at the next hand. The stored value is cleared in exactly one place: when a `leave` sentinel exists, meaning `leave` succeeded or was refused as "already ended". Any other error leaves it in place and shows the message, because the stored session is the only record of the stack; losing it means chips orphaned at the table until reconstruction from ledger and records exists (deferred, one device per sitting as already decided).
+- Leave and Sign out are always visible; Leave is disabled while a hand is in progress or a settle is in flight.
 
 ### Screen
 
@@ -87,8 +95,10 @@ Cards are text glyphs with suit colors; no images. One CSS file, a handful of cl
 
 ### Tests
 
-- `test/app/driver.test.ts`: on seeded hands, `step` drives every bot turn to termination, and each emitted `thinkMs` equals what `decide` returns for that seat and rng state. Two facts the engine does not already prove.
-- `test/app/boundary.test.ts`: structural. Only `app/store.ts` imports `src/db`; `app/actions.ts` declares no parameter named `userId`; every exported action's body calls `requireUserId`. Cheap grep assertions on the one boundary that matters.
+- `test/table.test.ts` gains `resume`: hand-authored sequences where the resumed session equals the session `finishHand` produced step by step (including a busted-bot refill and button wrap), and refusals for a foreign, gapped, or reordered record list.
+- `test/play.test.ts` gains `currentSession`: none open, one open before any hand, one open after hands, closed after leave, and the two-open-sittings refusal.
+- `test/app/driver.test.ts`: on seeded hands, `step` drives every bot turn to termination and reports `seat === state.toAct`. One fact the engine does not already prove; `thinkMs` provenance is `decide`'s own test.
+- `test/app/boundary.test.ts`: structural grep assertions on the boundary. No file under `app/` other than `store.ts` references `src/db` in any import form (static, type, or dynamic); every `"use server"` file's exported functions call `requireUserId` first, with `signIn`/`signOut` the named exceptions; no action parameter is typed `Session` or named `userId`; `app/auth.ts` calls `getClaims` and never `getSession`.
 - Existing suites unchanged and green.
 - No Playwright. The check is a person walking the rendered table, part of this delivery.
 
@@ -96,7 +106,7 @@ Cards are text glyphs with suit colors; no images. One CSS file, a handful of cl
 
 - Deps: `next@16`, `react`, `react-dom`, `@supabase/supabase-js`, `@supabase/ssr`, `server-only`; dev: `@types/react`, `@types/react-dom`.
 - `next.config.ts`: `serverExternalPackages: ["postgres"]` so the driver is not bundled.
-- `tsconfig.json`: add `"jsx": "preserve"`, `"lib": ["ES2022", "DOM", "DOM.Iterable"]`, the `next` plugin, `app` in `include`. Do not include `.next/types`. Checkpoint: after `next dev` has run (it may rewrite the file), `npm run typecheck` and `npm test` pass from a clean tree, `.next/` deleted.
+- `tsconfig.json`: add `"jsx": "react-jsx"` (Next rewrites `preserve` to this on every build), `"lib": ["ES2022", "DOM", "DOM.Iterable"]`, the `next` plugin, `app` in `include`. Do not include `.next/types`. Checkpoint: after `next dev` has run (it may rewrite the file), `npm run typecheck` and `npm test` pass from a clean tree, `.next/` deleted.
 - Scripts: `dev`, `build`, `start`. `.gitignore`: `.next/`.
 - `.env.local` gains the two public Supabase values.
 
@@ -109,12 +119,13 @@ Cards are text glyphs with suit colors; no images. One CSS file, a handful of cl
 
 ## Decisions
 
+- The server rebuilds the sitting from stored records instead of the client holding it: one source of truth, and every lost-response and tamper path on the session disappears at once. The reconstruction is a fold over data the store already indexes; no new table.
+
 - Auth stays despite adding the most code: overview section 8 forbids auth shortcuts that need undoing, and an env user id is one. It is trimmed to sign-in only.
 - Server actions over route handlers: same trust boundary, less code, typed end to end.
 - Fixed table, clamped buy-in, no top-up: choice is lobby work; leave-then-sit already covers the busted case.
-- `localStorage` for the session: the play layer's one-client-per-sitting residual already assumes one device; this makes the assumption useful.
 - Password sign-in over magic link: fewer steps per sign-in during tuning.
 
 ## Not in this increment
 
-Lobby and ladder, top-up, bot characters and timing profiles, review and replay screens, per-bot pages, settings, session stats, avatar art, Playwright, multi-device recovery, server-verified settlement (server-dealt hands, server-chosen seeds, replay-and-compare).
+Lobby and ladder, top-up, bot characters and timing profiles, review and replay screens, per-bot pages, settings, session stats, avatar art, Playwright, a second tab of the same sitting, server-verified settlement (server-dealt hands, server-chosen seeds, replay-and-compare).

@@ -4,7 +4,7 @@ import { apply } from "../src/reducer";
 import { freshDeck } from "../src/cards";
 import { seededRng, shuffle } from "../src/rng";
 import { legalActions } from "../src/rules";
-import { addChips, finishHand, HERO_SEAT, join, leave, replay, startNextHand, type Session } from "../src/table";
+import { addChips, finishHand, HERO_SEAT, join, leave, replay, resume, type Session, type SessionHandRecord, startNextHand } from "../src/table";
 import type { HandState } from "../src/types";
 import { playerView } from "../src/view";
 
@@ -257,4 +257,42 @@ test("replay rebuilds a hand from its record's events alone", () => {
     expect(again.events).toEqual(record.events);
     expect(again.seats.map((s) => s.stack)).toEqual(state.seats.map((s) => s.stack));
   }
+});
+
+/** Play a sitting for real, keeping every record and every session `finishHand` produced: `resume`'s oracle. */
+function playedSitting(base: number, hands: number) {
+  let session = sit().session;
+  const records: SessionHandRecord[] = [];
+  const sessions: Session[] = [session];
+  let refills = 0;
+  for (let i = 0; i < hands && session.seats[HERO_SEAT]!.stack > 0; i++) {
+    const done = finishHand(session, playHand(session, base + i, heroRandom(base * 7 + i)));
+    records.push(done.record);
+    session = done.session;
+    sessions.push(session);
+    refills += done.refills.length;
+  }
+  return { records, sessions, refills };
+}
+
+test("resume: folding the saved records over the joined session reproduces every session finishHand produced", () => {
+  const { records, sessions, refills } = playedSitting(1_100, 20);
+  expect(records.length).toBeGreaterThanOrEqual(8);
+  expect(refills).toBeGreaterThan(0);
+  expect(sessions[6]!.button).toBe(0);
+  for (let n = 0; n <= records.length; n++) {
+    expect(resume(kitchen, "s1", "hero", bots, 10_000, records.slice(0, n))).toStrictEqual(sessions[n]);
+  }
+});
+
+test("resume: refuses a foreign record, a gap, a swap, and a mislabelled hand", () => {
+  const { records } = playedSitting(1_100, 3);
+  const [a, b, c] = records;
+  const fold = (list: SessionHandRecord[]) => () => resume(kitchen, "s1", "hero", bots, 10_000, list);
+  expect(fold([{ ...a!, sessionId: "other" }])).toThrow(/belongs to session/);
+  expect(fold([{ ...a!, tableId: "elsewhere" }])).toThrow(/belongs to table/);
+  expect(fold([a!, c!])).toThrow(/hand index 2/);
+  expect(fold([b!, a!])).toThrow(/hand index 1/);
+  expect(fold([{ ...b!, handIndex: 0 }])).toThrow(/handId s1#1/);
+  expect(fold([{ ...a!, events: a!.events.filter((e) => e.type !== "handComplete") }])).toThrow(/no handComplete/);
 });

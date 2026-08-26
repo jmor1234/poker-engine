@@ -1,6 +1,6 @@
 import { decide, randomAction } from "../src/bots/decide";
 import { LADDER } from "../src/ladder";
-import { AlreadyAppliedError, claimBonus, leaveTable, openAccount, settleHand, sitDown, topUp } from "../src/play";
+import { AlreadyAppliedError, claimBonus, currentSession, leaveTable, openAccount, settleHand, sitDown, topUp } from "../src/play";
 import { apply } from "../src/reducer";
 import { seededRng } from "../src/rng";
 import { legalActions } from "../src/rules";
@@ -184,4 +184,32 @@ test("settleHand writes under the authenticated account, not the session's own s
   await expect(settleHand(store, other, session, state)).rejects.toThrow(/belong/);
   expect(await store.handsBySession("u1", "s1")).toEqual([]);
   expect(await store.handsBySession("u2", "s1")).toEqual([]);
+});
+
+test("currentSession rebuilds the open sitting from the ledger and the saved hands, and is empty once it is left", async () => {
+  const store = new MemoryStore();
+  let account = await openAccount(store, "u1", T0);
+  expect(await currentSession(store, account, kitchen, bots)).toBeUndefined();
+
+  let session: Session;
+  ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
+  expect(await currentSession(store, account, kitchen, bots)).toStrictEqual(session);
+
+  let hands = 0;
+  for (let seed = 500; seed < 512 && session.seats[HERO_SEAT]!.stack > 0; seed++, hands++) {
+    session = (await settleHand(store, account, session, playOut(session, seed))).session;
+    expect(await currentSession(store, account, kitchen, bots)).toStrictEqual(session);
+  }
+  expect(hands).toBeGreaterThan(2);
+
+  account = await leaveTable(store, account, session, T0 + 100);
+  expect(await currentSession(store, account, kitchen, bots)).toBeUndefined();
+});
+
+test("currentSession refuses to guess between two open sittings", async () => {
+  const store = new MemoryStore();
+  let account = await openAccount(store, "u1", T0);
+  ({ account } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
+  ({ account } = await sitDown(store, account, kitchen, "s2", bots, 10_000, T0 + 2));
+  await expect(currentSession(store, account, kitchen, bots)).rejects.toThrow(/2 open sittings/);
 });

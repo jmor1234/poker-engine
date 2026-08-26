@@ -28,7 +28,7 @@ async function client() {
   });
 }
 
-/** The signed-in user id, or undefined. `getClaims` verifies the token's signature; `getSession` would not. */
+/** The signed-in user id, or undefined. `getClaims` verifies the token's signature; reading the stored session would not. */
 export async function currentUserId(): Promise<string | undefined> {
   const supabase = await client();
   const { data } = await supabase.auth.getClaims();
@@ -52,7 +52,8 @@ export async function signIn(form: FormData): Promise<void> {
     email: String(form.get("email") ?? ""),
     password: String(form.get("password") ?? ""),
   });
-  if (error) redirect(`/?error=${encodeURIComponent(error.message)}`);
+  // A short code, never the provider's text: the page maps codes to fixed strings, so nothing from the URL is rendered.
+  if (error) redirect("/?error=signin");
   redirect("/");
 }
 

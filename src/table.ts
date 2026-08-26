@@ -100,28 +100,45 @@ export function finishHand(session: Session, state: HandState): HandResult {
   if (actual.handId !== handId(session)) throw new Error("hand does not belong to this session at this point");
   if (actual.seed === undefined) throw new Error("hand has no seed");
 
-  if (actual.seats.length !== session.seats.length || state.seats.length !== session.seats.length) {
+  const { session: next, refills } = advance(session, actual, state.seats.map((s) => s.stack));
+
+  const record: SessionHandRecord = {
+    tableId: session.table.id,
+    sessionId: session.sessionId,
+    handIndex: session.handsPlayed,
+    setup: structuredClone(actual),
+    seed: actual.seed,
+    events: structuredClone(state.events),
+  };
+  return { session: next, record, refills };
+}
+
+/**
+ * The post-hand session step, shared by `finishHand` and `resume`: each seat's delta against the setup that actually
+ * played, busted bots refilled, button and hand count advanced. Money-shaped values come from that setup, never from a
+ * session field that could have drifted.
+ */
+function advance(session: Session, setup: Setup, finalStacks: readonly Cents[]): { session: Session; refills: HandResult["refills"] } {
+  if (setup.seats.length !== session.seats.length || finalStacks.length !== session.seats.length) {
     throw new Error("seat count changed during the hand");
   }
 
   const copy = structuredClone(session);
   let net = 0;
-  for (const seat of state.seats) {
-    const start = actual.seats[seat.index] as SeatSetup;
-    const target = copy.seats[seat.index] as SeatSetup;
+  finalStacks.forEach((stack, index) => {
+    const start = setup.seats[index] as SeatSetup;
+    const target = copy.seats[index] as SeatSetup;
     if (start.playerId !== target.playerId) throw new Error("seat identity changed during the hand");
     // between start and finish a session stack can only grow (top-up), so the hand cannot have wagered more than it holds
-    if (start.stack > target.stack) throw new Error(`seat ${seat.index} started the hand with more than the session holds`);
-    const delta = seat.stack - start.stack;
+    if (start.stack > target.stack) throw new Error(`seat ${index} started the hand with more than the session holds`);
+    const delta = stack - start.stack;
     net += delta;
     target.stack += delta;
-    if (target.stack < 0 || !Number.isInteger(target.stack)) throw new Error(`seat ${seat.index} stack went to ${target.stack}`);
-  }
+    if (target.stack < 0 || !Number.isInteger(target.stack)) throw new Error(`seat ${index} stack went to ${target.stack}`);
+  });
   if (net !== 0) throw new Error("hand did not conserve chips");
-  const seed = actual.seed;
 
-  // Money-shaped values come from the setup that actually played, never from a session field that could have drifted.
-  const max = actual.bigBlind * MAX_BUY_IN_BB;
+  const max = setup.bigBlind * MAX_BUY_IN_BB;
   const refills: HandResult["refills"] = [];
   copy.seats.forEach((seat, index) => {
     if (index !== HERO_SEAT && seat.stack === 0) {
@@ -130,17 +147,36 @@ export function finishHand(session: Session, state: HandState): HandResult {
     }
   });
 
-  const record: SessionHandRecord = {
-    tableId: session.table.id,
-    sessionId: session.sessionId,
-    handIndex: session.handsPlayed,
-    setup: structuredClone(actual),
-    seed,
-    events: structuredClone(state.events),
-  };
   copy.handsPlayed += 1;
-  copy.button = (actual.button + 1) % SEATS;
-  return { session: copy, record, refills };
+  copy.button = (setup.button + 1) % SEATS;
+  return { session: copy, refills };
+}
+
+/**
+ * The sitting as it stands, rebuilt from the join and the hands already saved: the joined session advanced through the
+ * records in order with the same step `finishHand` uses. The records must be exactly this session's contiguous
+ * `0..n-1`; anything else is refused rather than folded into a stack. A sitting that was topped up cannot be resumed
+ * (a seat would start a record with more than the rebuilt session holds, and `advance` throws); there is no top-up yet.
+ */
+export function resume(
+  table: TableConfig,
+  sessionId: string,
+  heroId: string,
+  botIds: string[],
+  buyIn: Cents,
+  records: SessionHandRecord[],
+): Session {
+  let session = join(table, sessionId, heroId, botIds, buyIn, buyIn).session;
+  records.forEach((record, index) => {
+    if (record.sessionId !== sessionId) throw new Error(`record ${index} belongs to session ${record.sessionId}`);
+    if (record.tableId !== table.id) throw new Error(`record ${index} belongs to table ${record.tableId}`);
+    if (record.handIndex !== index) throw new Error(`record at position ${index} has hand index ${record.handIndex}`);
+    if (record.setup.handId !== `${sessionId}#${index}`) throw new Error(`record ${index} has handId ${String(record.setup.handId)}`);
+    const complete = record.events.find((e) => e.type === "handComplete");
+    if (!complete) throw new Error(`record ${index} has no handComplete event`);
+    session = advance(session, record.setup, complete.stacks).session;
+  });
+  return session;
 }
 
 /** Rebuild the hand from its events alone: deck prefix from the cards dealt, then the recorded actions. */

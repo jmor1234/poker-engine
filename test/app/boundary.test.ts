@@ -2,11 +2,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /**
- * The one boundary that matters: the database never reaches the browser bundle, and the user id is never something a
- * caller can send. Grep assertions, because the shape they guard is a shape, not a behaviour.
+ * The one boundary that matters: the database never reaches the browser bundle, and nothing a caller sends names a
+ * user or a stack. Grep assertions, because the shape they guard is a shape, not a behaviour.
  */
 
 const APP = join(import.meta.dirname, "..", "..", "app");
+
+/** Static, type-only, side-effect, dynamic and require forms alike. */
+const IMPORTS_DB = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'][^"']*src\/db[/"']/;
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -16,21 +19,62 @@ function sources(dir: string): string[] {
   });
 }
 
-const actions = readFileSync(join(APP, "actions.ts"), "utf8");
-const exported = [...actions.matchAll(/export async function (\w+)\(([^)]*)\)([\s\S]*?)(?=\nexport |\n?$)/g)];
+function exportedFunctions(source: string): { name: string; params: string; body: string }[] {
+  return [...source.matchAll(/export async function (\w+)\(([^)]*)\)([\s\S]*?)(?=\nexport |\n?$)/g)].map((m) => ({
+    name: m[1] ?? "",
+    params: m[2] ?? "",
+    body: m[3] ?? "",
+  }));
+}
+
+test("the import scan catches every form an import can take", () => {
+  const caught = [
+    'import { PostgresStore } from "../src/db/postgres-store";',
+    'import type { PostgresStore } from "../src/db/postgres-store";',
+    'import "../src/db/connect";',
+    'const { connect } = await import("../src/db/connect");',
+    'export * from "./src/db";',
+    'const db = require("../src/db/connect");',
+  ];
+  for (const line of caught) expect(IMPORTS_DB.test(line)).toBe(true);
+  for (const line of ['import { Store } from "../src/store";', '// src/db is loaded lazily']) {
+    expect(IMPORTS_DB.test(line)).toBe(false);
+  }
+});
 
 test("only app/store.ts imports src/db", () => {
   const importers = sources(APP)
-    .filter((path) => /from "[^"]*src\/db\//.test(readFileSync(path, "utf8")))
+    .filter((path) => IMPORTS_DB.test(readFileSync(path, "utf8")))
     .map((path) => relative(APP, path).replaceAll("\\", "/"));
   expect(importers).toEqual(["store.ts"]);
   expect(readFileSync(join(APP, "store.ts"), "utf8")).toMatch(/^import "server-only";/);
 });
 
-test("every action authenticates and none takes a user id from the caller", () => {
-  expect(exported.map(([, name]) => name)).toEqual(["open", "sit", "leave", "settle"]);
-  for (const [, name, params, body] of exported) {
-    expect(`${name}: ${params}`).not.toMatch(/userId/);
-    expect(`${name}: ${body}`).toMatch(/await requireUserId\(\)/);
+test("every server action authenticates, and none takes a user id or a session from the caller", () => {
+  const files = sources(APP).filter((path) => readFileSync(path, "utf8").includes('"use server"'));
+  expect(files.map((path) => relative(APP, path).replaceAll("\\", "/")).sort()).toEqual(["actions.ts", "auth.ts"]);
+
+  let checked = 0;
+  for (const path of files) {
+    const source = readFileSync(path, "utf8");
+    const moduleLevel = source.startsWith('"use server";');
+    for (const { name, params, body } of exportedFunctions(source)) {
+      // An action is anything a browser can call: an export of a "use server" module, or one with its own directive.
+      if (!moduleLevel && !body.includes('"use server"')) continue;
+      checked++;
+      expect(`${name}: ${params}`).not.toMatch(/userId/);
+      expect(`${name}: ${params}`).not.toMatch(/:\s*Session\b/);
+      // Sign-in and sign-out are the two actions that exist to establish a user, so they cannot demand one.
+      if (name === "signIn" || name === "signOut") continue;
+      expect(`${name}: ${body}`).toMatch(/await requireUserId\(\)/);
+    }
   }
+  expect(checked).toBe(6);
+  expect(exportedFunctions(readFileSync(join(APP, "actions.ts"), "utf8")).map((f) => f.name)).toEqual(["open", "sit", "leave", "settle"]);
+});
+
+test("auth reads a verified token", () => {
+  const auth = readFileSync(join(APP, "auth.ts"), "utf8");
+  expect(auth).toMatch(/getClaims\(\)/);
+  expect(auth).not.toMatch(/getSession/);
 });

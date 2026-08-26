@@ -1,7 +1,7 @@
 import { type Account, applyTableMove, claimDailyBonus, createAccount, type LedgerEntry, type Posting } from "./account";
 import type { TableConfig } from "./ladder";
 import type { Store } from "./store";
-import { addChips, assertSessionId, finishHand, type HandResult, join, leave, type Session } from "./table";
+import { addChips, assertSessionId, finishHand, type HandResult, join, leave, resume, type Session } from "./table";
 import type { Cents, HandState } from "./types";
 
 /**
@@ -73,8 +73,29 @@ export async function leaveTable(store: Store, account: Account, session: Sessio
   return store.postEntry(account, applyTableMove(account, move.bankrollDelta, session.sessionId, move.key, now));
 }
 
+const JOIN_SUFFIX = ":join";
+
+/**
+ * The sitting that is open, rebuilt from stored state alone: the ledger names it (a `<sid>:join` with no `<sid>:leave`)
+ * and gives its buy-in, and the saved records carry it forward. Undefined when none is open. More than one open sitting
+ * cannot happen (`sitDown` refuses to fund a session that has been left, and callers sit only when none is open), but
+ * the invariant is checked here because this is where it is relied on.
+ */
+export async function currentSession(store: Store, account: Account, table: TableConfig, botIds: string[]): Promise<Session | undefined> {
+  const ledger = await store.entries(account.userId);
+  const open = ledger.filter(
+    (e) => e.kind === "buyIn" && e.key.endsWith(JOIN_SUFFIX) && !ledger.some((other) => other.key === `${e.key.slice(0, -JOIN_SUFFIX.length)}:leave`),
+  );
+  if (open.length === 0) return undefined;
+  if (open.length > 1) throw new Error(`${open.length} open sittings for ${account.userId}: ${open.map((e) => e.key).join(", ")}`);
+  const entry = open[0] as LedgerEntry;
+  const sessionId = entry.key.slice(0, -JOIN_SUFFIX.length);
+  return resume(table, sessionId, account.userId, botIds, -entry.amount, await store.handsBySession(account.userId, sessionId));
+}
+
 /** Finish the hand and save its record under the authenticated user. The client must not deal again until this returns. */
 export async function settleHand(store: Store, account: Account, session: Session, state: HandState): Promise<HandResult> {
+  assertSessionId(session.sessionId);
   const result = finishHand(session, state);
   await store.saveHand(account.userId, result.record);
   return result;
