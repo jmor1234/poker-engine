@@ -32,7 +32,7 @@ export interface Posting {
 }
 
 export function createAccount(userId: string, now: number): Posting {
-  assertTime(now);
+  assertEpochMs(now);
   if (typeof userId !== "string" || userId.length === 0 || userId.length > 128) throw new Error("userId must be a string of 1..128 characters");
   return post({ userId, bankroll: 0, version: 0 }, "welcome", WELCOME_GIFT, now);
 }
@@ -43,9 +43,9 @@ export function utcDay(ms: number): number {
 }
 
 export function canClaimDailyBonus(account: Account, now: number): boolean {
-  assertTime(now);
+  assertEpochMs(now);
   if (account.lastBonusAt === undefined) return true;
-  assertTime(account.lastBonusAt, "lastBonusAt");
+  assertEpochMs(account.lastBonusAt, "lastBonusAt");
   return utcDay(now) > utcDay(account.lastBonusAt);
 }
 
@@ -58,7 +58,7 @@ export function claimDailyBonus(account: Account, now: number): Posting {
 
 /** Negative delta: chips to the table (buy-in, top-up). Non-negative: chips back (cash-out; zero when busted). */
 export function applyTableMove(account: Account, bankrollDelta: Cents, sessionId: string, now: number): Posting {
-  assertTime(now);
+  assertEpochMs(now);
   if (!sessionId) throw new Error("sessionId required");
   if (!Number.isSafeInteger(bankrollDelta)) throw new Error(`delta must be a safe integer, got ${bankrollDelta}`);
   if (-bankrollDelta > account.bankroll) throw new Error(`delta ${bankrollDelta} exceeds bankroll`);
@@ -77,6 +77,6 @@ function post(account: Account, kind: EntryKind, amount: Cents, at: number): Pos
   };
 }
 
-function assertTime(ms: number, name = "now") {
+export function assertEpochMs(ms: number, name = "now") {
   if (!Number.isSafeInteger(ms) || ms < 0 || ms > MAX_TIME) throw new Error(`${name} must be epoch milliseconds, got ${ms}`);
 }

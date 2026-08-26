@@ -1,4 +1,4 @@
-import { type Account, type LedgerEntry, type Posting, utcDay } from "./account";
+import { type Account, assertEpochMs, type LedgerEntry, type Posting, utcDay, WELCOME_GIFT } from "./account";
 import type { SessionHandRecord } from "./table";
 
 /** A write lost a race or repeated one that already happened. Re-read and decide again. */
@@ -20,28 +20,38 @@ export interface Store {
   handsByBot(userId: string, botId: string): Promise<SessionHandRecord[]>;
 }
 
-/** Checks every implementation must make before writing. Pure, so the Postgres store reuses them verbatim. */
+/**
+ * Decide the account to write from what is stored and the entry alone. The client's `posting.account` is only
+ * checked for agreement, never copied: nothing a client sends can set a stored field. Pure, so the Postgres
+ * store reuses it verbatim.
+ */
 export function validatePosting(stored: Account | undefined, expected: Account | undefined, posting: Posting): Account {
   const { account, entry } = posting;
   if (account.userId !== entry.userId || (expected && expected.userId !== account.userId)) {
     throw new Error("posting userIds disagree");
   }
+  assertEpochMs(entry.at, "entry.at");
+  if (!Number.isSafeInteger(entry.amount)) throw new Error("entry amount must be a safe integer");
+
+  let next: Account;
   if (expected === undefined) {
     if (stored) throw new ConflictError(`account ${account.userId} already exists`);
-    if (entry.kind !== "welcome" || account.bankroll !== entry.amount || account.version !== 0) {
-      throw new Error("account creation must be the welcome posting at version 0");
+    if (entry.kind !== "welcome" || entry.amount !== WELCOME_GIFT) throw new Error("account creation must be the welcome posting");
+    next = { userId: account.userId, bankroll: WELCOME_GIFT, version: 0 };
+  } else {
+    if (!stored) throw new ConflictError(`account ${account.userId} does not exist`);
+    if (stored.version !== expected.version) throw new ConflictError(`account ${account.userId} changed`);
+    if (entry.kind === "welcome") throw new Error("welcome is only posted at creation");
+    if (entry.kind === "bonus" && stored.lastBonusAt !== undefined && utcDay(stored.lastBonusAt) === utcDay(entry.at)) {
+      throw new ConflictError("daily bonus already claimed today");
     }
-    return { ...account };
+    next = { userId: stored.userId, bankroll: stored.bankroll + entry.amount, version: stored.version + 1 };
+    const lastBonusAt = entry.kind === "bonus" ? entry.at : stored.lastBonusAt;
+    if (lastBonusAt !== undefined) next.lastBonusAt = lastBonusAt;
   }
-  if (!stored) throw new ConflictError(`account ${account.userId} does not exist`);
-  if (stored.version !== expected.version) throw new ConflictError(`account ${account.userId} changed`);
-  const bankroll = stored.bankroll + entry.amount;
-  if (account.bankroll !== bankroll) throw new Error("posting arithmetic does not match the stored balance");
-  if (bankroll < 0 || !Number.isSafeInteger(bankroll)) throw new Error(`bankroll would be ${bankroll}`);
-  if (entry.kind === "bonus" && stored.lastBonusAt !== undefined && utcDay(stored.lastBonusAt) === utcDay(entry.at)) {
-    throw new ConflictError("daily bonus already claimed today");
-  }
-  return { ...account, version: stored.version + 1 };
+  if (next.bankroll < 0 || !Number.isSafeInteger(next.bankroll)) throw new Error(`bankroll would be ${next.bankroll}`);
+  if (account.bankroll !== next.bankroll) throw new Error("posting arithmetic does not match the stored balance");
+  return next;
 }
 
 export class MemoryStore implements Store {

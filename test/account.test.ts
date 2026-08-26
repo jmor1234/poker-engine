@@ -113,3 +113,9 @@ test("operations do not mutate their input account", () => {
   applyTableMove(account, -100, "s1", T0);
   expect(account).toEqual(before);
 });
+
+test("version is copied through untouched by the pure layer", () => {
+  const account = { userId: "u1", bankroll: 50_000, version: 7 };
+  expect(applyTableMove(account, -100, "s1", T0).account.version).toBe(7);
+  expect(claimDailyBonus(account, T0).account.version).toBe(7);
+});
