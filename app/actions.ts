@@ -6,14 +6,13 @@ import { claimBonus, leaveTable, openAccount, settleHand, sitDown } from "../src
 import type { HandResult, Session } from "../src/table";
 import type { HandState } from "../src/types";
 import { requireUserId } from "./auth";
+import { BOTS } from "./table/bots";
 import { getStore } from "./store";
 
 /**
  * The whole server surface. Each action authenticates first, re-reads the account, and calls one play function with a
  * server clock. Nothing a caller sends names a user or a time.
  */
-
-const BOT_IDS = ["bot-mel", "bot-doyle", "bot-rita", "bot-sam", "bot-yuki"];
 
 const TABLE = LADDER[0] as (typeof LADDER)[number];
 
@@ -33,7 +32,7 @@ export async function sit(sessionId: string): Promise<{ account: Account; sessio
   const account = await openAccount(store, userId, now);
   const { min, max } = buyInRange(TABLE);
   if (account.bankroll < min) throw new Error(`a buy-in at ${TABLE.name} is at least ${min} cents; the bankroll is ${account.bankroll}`);
-  return sitDown(store, account, TABLE, sessionId, BOT_IDS, Math.min(account.bankroll, max), now);
+  return sitDown(store, account, TABLE, sessionId, BOTS.map((b) => b.id), Math.min(account.bankroll, max), now);
 }
 
 export async function leave(session: Session): Promise<Account> {
