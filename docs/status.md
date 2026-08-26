@@ -1,10 +1,10 @@
 # Status
 
-Last updated at commit `6833e32` (2026-08-26). Update this file whenever an increment lands.
+Last updated at commit `fff9974` (2026-08-26). Update this file whenever an increment lands.
 
 ## Where we are
 
-Everything exists end to end and has been played: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 186 tests green, 25 of them against the live database. The first browser walk (2026-08-26) signed in, sat, played hands to showdown, raised through the size box, and asked to leave mid-hand and was cashed out after it; the ledger and hand records matched the screen.
+Everything exists end to end and has been played: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 196 tests green, 26 of them against the live database. The first browser walk (2026-08-26) signed in, sat, played hands to showdown, raised through the size box, and asked to leave mid-hand and was cashed out after it; the ledger and hand records matched the screen.
 
 The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?". The walk's answer was that the table works and moves at the right pace, and the baseline bots were maniacs: three of them got 150 big blinds in preflop with 8-8, A-6 and T-2. `decide` now answers to the price of a call and to the stack, sizes look chosen by a person, and the five regulars in `src/bots/cast.ts` play like their blurbs.
 
@@ -51,14 +51,14 @@ An independent review of that brain found four real defects, all fixed: strength
 
 ## Next increment
 
-First, before anything is judged at the table again: give the app its own Supabase project. The app and the test suite share one database today and every verification run truncates it, which wiped two sittings mid-walk. Then walk the regulars for real: sit, play twenty hands, and judge whether Mel folds, Doyle raises, Sam calls down and Yuki fires the way their blurbs say.
+The schema split landed: the app owns the `app` schema, the suite owns `public`, and a test run can no longer touch the app's tables. Next, walk the regulars for real: sit, play twenty hands, and judge whether Mel folds, Doyle raises, Sam calls down and Yuki fires the way their blurbs say.
 
 Then: Finish the characters: tilt (a bot that just lost a big pot plays looser and faster for a few hands) and positional awareness (the bar moves with seats left to act), judged at the table with `npm run bots:stats` beside the walk. Then lobby and top-up, then the session review surface with replay.
 
 ## Practicalities
 
-- The app and the test suite currently share one database: `DATABASE_URL` and `TEST_DATABASE_URL` point at the same Supabase project, and the tests truncate every table. Running `npm test` during a walk wipes the sitting on the screen (it happened once; the account was recreated on the next load). Do not run the suite while walking, and give the app its own project or database before its data is worth keeping.
-- `.env.local` (gitignored) has `DATABASE_URL` and `TEST_DATABASE_URL`, both the session-mode pooler URL of the one Supabase project `poker-engine` (us-west-2), plus the two public Supabase values once added. That project is development-only and holds no user data; production will be a separate project whose URL never goes in `TEST_DATABASE_URL`.
+- The app and the test suite share one database but not one schema. The app connects with `search_path=app` (a constant in `app/store.ts`); the suite connects with the default `public`, where its `test_database_marker` lives. The marker check is unqualified, so it follows `search_path` and never designates the app's schema: `npm test` during a walk leaves the sitting on the screen alone. `npm run db:schema:app -- --schema app` creates and applies the app's schema.
+- `.env.local` (gitignored) has `DATABASE_URL` and `TEST_DATABASE_URL`, both the session-mode pooler URL of the one Supabase project `poker-engine` (us-west-2), plus the two public Supabase values. That project is development-only and holds no user data; production will be a separate project whose URL never goes in `TEST_DATABASE_URL`.
 - `certs/supabase-ca.crt` is Supabase's public root CA, committed on purpose. The app reads it from `<cwd>/certs`.
 - `DATABASE_URL` must be the session-mode pooler URL, exactly like `TEST_DATABASE_URL`. The direct `db.<ref>.supabase.co` host is IPv6-only and fails with `ENOTFOUND` from this machine; the walk hit that first.
 - `next build` and `next dev` rewrite `tsconfig.json` and `next-env.d.ts` on every start; revert both and delete `.next/` before committing. The rewrite also turns on `incremental`, which leaves `tsconfig.tsbuildinfo` behind (gitignored).

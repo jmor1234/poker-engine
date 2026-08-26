@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { applyTableMove, createAccount } from "../src/account";
 import { connect } from "../src/db/connect";
 import { PostgresStore } from "../src/db/postgres-store";
-import { assertDesignatedTestDatabase } from "../src/db/test-guard";
+import { assertDesignatedTestDatabase, isDesignatedTestDatabase } from "../src/db/test-guard";
 import { runStoreContract } from "./store-contract";
 
 // Reads TEST_DATABASE_URL, never DATABASE_URL: a test run truncates tables and must only ever hit a designated database.
@@ -94,6 +94,21 @@ if (!url) {
       await expect(store.postEntry(a, applyTableMove(a, -100, "s1", "k28", T0 + 1))).rejects.toThrow(/ledger corruption/);
       expect(await store.getAccount("u1")).toStrictEqual(a);
       expect((await sql`select count(*)::int as n from ledger where user_id = 'u1'`)[0]?.n).toBe(2);
+    });
+
+    // The invariant behind the schema split: the app connects into its own schema, so the guard never designates it
+    // and the suite can never truncate its tables, even though both connections reach the same database.
+    test("the marker check follows search_path: a connection into another schema is not designated", async () => {
+      await sql`create schema if not exists app_guard_check`;
+      const other = connect(url, 1, undefined, "app_guard_check");
+      try {
+        expect((await other`select current_schema() as s`)[0]?.s).toBe("app_guard_check");
+        expect(await isDesignatedTestDatabase(other)).toBe(false);
+        expect(await isDesignatedTestDatabase(sql)).toBe(true);
+      } finally {
+        await other.end();
+        await sql`drop schema if exists app_guard_check cascade`;
+      }
     });
   });
 }

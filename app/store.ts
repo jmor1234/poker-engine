@@ -21,10 +21,14 @@ export function getStore(): Promise<Store> {
   return store;
 }
 
+const POOL_MAX = 2;
+/** The app's tables live here, never in `public`: that schema is the test suite's and every run truncates it. */
+const SCHEMA = "app";
+
 async function build(): Promise<Store> {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL must be set");
   const { connect } = await import("../src/db/connect");
   const { PostgresStore } = await import("../src/db/postgres-store");
-  return new PostgresStore(connect(url, 2, join(process.cwd(), "certs", "supabase-ca.crt")));
+  return new PostgresStore(connect(url, POOL_MAX, join(process.cwd(), "certs", "supabase-ca.crt"), SCHEMA));
 }

@@ -3,7 +3,12 @@ export interface MarkerQuery {
   (strings: TemplateStringsArray, ...values: unknown[]): unknown;
 }
 
-/** True only if `test_database_marker` exists, which only the test-target schema script creates. */
+/**
+ * True only if `test_database_marker` exists, which only the test-target schema script creates. The name is
+ * unqualified on purpose: it resolves through the connection's `search_path`, so a connection into the app's schema
+ * is never designated even though `public` carries the marker. That is the invariant that keeps the suite off the
+ * app's tables.
+ */
 export async function isDesignatedTestDatabase(sql: MarkerQuery): Promise<boolean> {
   const rows = (await sql`select to_regclass('test_database_marker') as t`) as readonly { t: unknown }[];
   const t = rows[0]?.t;
