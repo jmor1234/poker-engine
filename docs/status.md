@@ -44,5 +44,7 @@ The walk. Add the Supabase user and the `NEXT_PUBLIC_` values, `npm run dev`, si
 
 - `.env.local` (gitignored) has `DATABASE_URL` and `TEST_DATABASE_URL`, both the session-mode pooler URL of the one Supabase project `poker-engine` (us-west-2), plus the two public Supabase values once added. That project is development-only and holds no user data; production will be a separate project whose URL never goes in `TEST_DATABASE_URL`.
 - `certs/supabase-ca.crt` is Supabase's public root CA, committed on purpose. The app reads it from `<cwd>/certs`.
-- `next build` and `next dev` rewrite `tsconfig.json`; revert and delete `.next/` before committing.
+- `DATABASE_URL` must be the session-mode pooler URL, exactly like `TEST_DATABASE_URL`. The direct `db.<ref>.supabase.co` host is IPv6-only and fails with `ENOTFOUND` from this machine; the walk hit that first.
+- `next build` and `next dev` rewrite `tsconfig.json` and `next-env.d.ts` on every start; revert both and delete `.next/` before committing. The rewrite also turns on `incremental`, which leaves `tsconfig.tsbuildinfo` behind (gitignored).
+- `agentRules` is off in `next.config.ts`, so Next no longer appends its own section to `CLAUDE.md`.
 - Chrome on this machine cannot complete file downloads through automation; the user does those by hand.

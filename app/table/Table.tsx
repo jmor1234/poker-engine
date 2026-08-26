@@ -31,8 +31,10 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [settling, setSettling] = useState(false);
+  const [leaveAfterHand, setLeaveAfterHand] = useState(false);
   const [betInput, setBetInput] = useState("");
 
+  const leaveAfterHandRef = useRef(false);
   const rngRef = useRef<Rng | null>(null);
   const settledRef = useRef<string | null>(null);
   const pauseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -81,6 +83,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
    * One attempt, then one re-read. A lost success answer looks exactly like a failure here, and the server has
    * already advanced the sitting, so `open()` resolves it with no user action: it answers with the sitting as it
    * truly stands and the next hand deals from there. Only a re-read that also fails is put in front of the player.
+   * A leave asked for during the hand is honoured here, once the money for that hand has moved.
    */
   async function settleOnce(state: HandState) {
     setSettling(true);
@@ -88,6 +91,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       const result = await settle(state);
       setSession(result.session);
       setSettling(false);
+      if (leaveAfterHandRef.current) return void onLeave();
       pauseRef.current = setTimeout(() => setHand(null), NEXT_HAND_PAUSE_MS);
     } catch {
       try {
@@ -96,9 +100,10 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
         setSession(result.session);
         settledRef.current = null;
         setHand(null);
+        setSettling(false);
+        if (leaveAfterHandRef.current) void onLeave();
       } catch (e) {
         setError(messageOf(e));
-      } finally {
         setSettling(false);
       }
     }
@@ -125,9 +130,20 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     }
   }
 
+  /** Asked for during a hand, the leave waits: the flag is read by `settleOnce` once that hand's money has moved. */
+  function onLeaveClick() {
+    if (inHand || settling) {
+      leaveAfterHandRef.current = true;
+      setLeaveAfterHand(true);
+      return;
+    }
+    void onLeave();
+  }
+
   async function onLeave() {
     setBusy(true);
     setError(null);
+    if (pauseRef.current) clearTimeout(pauseRef.current);
     try {
       setAccount(await leave());
       settledRef.current = null;
@@ -136,6 +152,8 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     } catch (e) {
       setError(messageOf(e));
     } finally {
+      leaveAfterHandRef.current = false;
+      setLeaveAfterHand(false);
       setBusy(false);
     }
   }
@@ -180,8 +198,8 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
         </div>
         <div className="bar-right">
           <span className="bankroll">{dollars(account.bankroll)}</span>
-          <button type="button" onClick={onLeave} disabled={busy || !session || inHand || settling}>
-            Leave
+          <button type="button" onClick={onLeaveClick} disabled={busy || !session || leaveAfterHand}>
+            {leaveAfterHand ? "Leaving after this hand" : "Leave"}
           </button>
           <form action={signOut}>
             <button type="submit">Sign out</button>
@@ -271,7 +289,7 @@ function Felt({ hand, session }: { hand: HandState | null; session: Session }) {
           {hand?.board.map((c) => <CardGlyph key={c} card={c} />)}
           {!hand?.board.length ? <span className="board-empty">&nbsp;</span> : null}
         </div>
-        <div className="pot">Pot {dollars(pot)}</div>
+        {pot > 0 ? <div className="pot">Pot {dollars(pot)}</div> : null}
       </div>
       {session.seats.map((setup, i) => {
         const seat = hand?.seats[i];

@@ -22,7 +22,7 @@ Consequences, all of them the point:
 - A lost response is nothing. Sit again returns the sitting that opened; leave again is a keyed no-op; a settle sent twice is refused by `finishHand`'s handId check, and the client resolves it by re-reading with `open()`, which answers with the sitting the settle already advanced. A refresh re-reads the truth.
 - The browser sends nothing money-shaped. `settle` takes a `HandState`; `sit` and `leave` take nothing.
 - No `localStorage`, no session id minted in the browser, no recovery UI. The "session recovery deferred" residual in `docs/status.md` closes.
-- A hand in progress is not stored anywhere. Refresh mid-hand abandons it; nothing was settled, so the sitting is exactly as at hand start. Leave is disabled while a hand is in progress so an unfinished hand cannot be walked away from at its start stack.
+- A hand in progress is not stored anywhere. Refresh mid-hand abandons it; nothing was settled, so the sitting is exactly as at hand start. Leave during a hand is deferred to after that hand's settle, so an unfinished hand cannot be walked away from at its start stack.
 - Two tabs of one user deal the same hand index; the second to settle is refused by `finishHand`'s handId check, and that tab re-reads with `open()`, which hands back the sitting the first tab advanced. One tab per sitting remains the stated residual.
 
 ## Shape
@@ -78,13 +78,13 @@ No top-up in this increment: a busted hero leaves, and sitting again is a new se
 - Start: `startNextHand(session, seed)` with a random 32-bit seed from the browser (it throws for a busted hero; the screen shows Leave instead). One `seededRng(seed)` serves the bots for the hand.
 - Loop: on `bot`, wait `thinkMs` then `apply`; on `hero`, render the pills from `playerView(state, HERO_SEAT).legal`; on `done`, show the result, call `settle(state)` once, replace `session` from the result, pause briefly, start the next hand. If `settle` fails, call `open()` once and take the sitting from its answer: a lost success answer and a real failure look the same here, and the re-read settles which it was without asking the player. Only a re-read that also fails is shown, with Reload. No retry of the settle itself.
 - The hero's hole cards are read from `hand.seats[0].holeCards` (the view is only available on the hero's turn).
-- Leave and Sign out are always visible; Leave is disabled while a hand is in progress or a settle is in flight.
+- Leave and Sign out are always visible; Leave is enabled whenever the hero is seated, and clicking it during a hand or its settle asks to leave after that hand instead (the button then reads "Leaving after this hand" and `settleOnce` calls `leave()` in place of dealing the next one).
 
 ### Screen
 
 Per overview section 6, stripped to what communicates state. One client component; split when a second screen needs the parts.
 
-- Header: table name and blinds, bankroll, Leave.
+- Header: table name and blinds, bankroll, Leave, which reads "Leaving after this hand" once asked for mid-hand and is disabled only while a sit or a leave is in flight.
 - Oval felt, hero bottom-center, five bot seats around it: name, stack, street bet as a pill, dealer button, folded seats dimmed, acting seat ringed.
 - Board and pot at center; the hero's two cards large at the bottom.
 - On the hero's turn only: Fold, Check/Call (labelled with the amount), Bet/Raise with a size input clamped to the legal range and a max shortcut. `to` is a street total and the UI shows it as such.
