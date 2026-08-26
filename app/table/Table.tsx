@@ -30,7 +30,6 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const [hand, setHand] = useState<HandState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [settling, setSettling] = useState(false);
   const [leaveAfterHand, setLeaveAfterHand] = useState(false);
   const [betInput, setBetInput] = useState("");
 
@@ -40,7 +39,6 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const pauseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const busted = session !== undefined && seatStack(session) === 0;
-  const inHand = hand !== null && hand.street !== "complete";
 
   // A refresh mid-hand abandons that hand: nothing was settled, so the sitting is exactly as it was at hand start.
   useEffect(() => {
@@ -86,11 +84,9 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
    * A leave asked for during the hand is honoured here, once the money for that hand has moved.
    */
   async function settleOnce(state: HandState) {
-    setSettling(true);
     try {
       const result = await settle(state);
       setSession(result.session);
-      setSettling(false);
       if (leaveAfterHandRef.current) return void onLeave();
       pauseRef.current = setTimeout(() => setHand(null), NEXT_HAND_PAUSE_MS);
     } catch {
@@ -100,11 +96,9 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
         setSession(result.session);
         settledRef.current = null;
         setHand(null);
-        setSettling(false);
         if (leaveAfterHandRef.current) void onLeave();
       } catch (e) {
         setError(messageOf(e));
-        setSettling(false);
         clearLeaveAfterHand();
       }
     }
@@ -138,8 +132,8 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
 
   /**
    * Asked for while a hand exists (in play, or complete and not yet settled), the leave waits: the flag is read by
-   * `settleOnce` once that hand's money has moved. `hand` cannot go stale the way `settling` can between a hand
-   * completing and the settle effect arming.
+   * `settleOnce` once that hand's money has moved. Guarding on `hand` covers the frame between a hand completing and
+   * the settle effect arming.
    */
   function onLeaveClick() {
     if (hand) {
