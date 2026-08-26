@@ -1,6 +1,6 @@
 # Status
 
-Last updated at commit `f5f421d` (2026-08-26), with the brain fixes landing on top of it. Update this file whenever an increment lands.
+Last updated at commit `6833e32` (2026-08-26). Update this file whenever an increment lands.
 
 ## Where we are
 
@@ -51,7 +51,9 @@ An independent review of that brain found four real defects, all fixed: strength
 
 ## Next increment
 
-Finish the characters: tilt (a bot that just lost a big pot plays looser and faster for a few hands) and positional awareness (the bar moves with seats left to act), judged at the table with `npm run bots:stats` beside the walk. Then lobby and top-up, then the session review surface with replay.
+First, before anything is judged at the table again: give the app its own Supabase project. The app and the test suite share one database today and every verification run truncates it, which wiped two sittings mid-walk. Then walk the regulars for real: sit, play twenty hands, and judge whether Mel folds, Doyle raises, Sam calls down and Yuki fires the way their blurbs say.
+
+Then: Finish the characters: tilt (a bot that just lost a big pot plays looser and faster for a few hands) and positional awareness (the bar moves with seats left to act), judged at the table with `npm run bots:stats` beside the walk. Then lobby and top-up, then the session review surface with replay.
 
 ## Practicalities
 
