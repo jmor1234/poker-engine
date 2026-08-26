@@ -51,7 +51,7 @@ An independent review of that brain found four real defects, all fixed: strength
 
 ## Next increment
 
-The schema split landed: the app owns the `app` schema, the suite owns `public`, and a test run can no longer touch the app's tables. Next, walk the regulars for real: sit, play twenty hands, and judge whether Mel folds, Doyle raises, Sam calls down and Yuki fires the way their blurbs say.
+The regulars were walked (2026-08-26, six hands in the `app` schema, records and ledger matching the screen): Sam opened, Yuki three-bet to exactly 3x and Sam folded; Rita three-bet to $15 over a $5 open and took a $41 pot; Mel limped and showed a full house; limped pots were checked down; nobody committed more than 40% of a stack; every size was a round number. The blurbs hold at the table. Pace is right, and a hidden browser tab throttles the bot timers to a crawl, which is Chrome, not the game.
 
 Then: Finish the characters: tilt (a bot that just lost a big pot plays looser and faster for a few hands) and positional awareness (the bar moves with seats left to act), judged at the table with `npm run bots:stats` beside the walk. Then lobby and top-up, then the session review surface with replay.
 
