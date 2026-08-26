@@ -31,8 +31,8 @@ The question has moved from "is the poker correct?" (yes) to "is this a game any
 
 ## Spec gaps (overview.md vs code)
 
-- Section 5, bots as characters: the baseline plays real poker and the five regulars have names, blurbs and timing (`docs/bots-design.md`). Still missing: tilt, positional awareness, draws and multiway adjustment, the other seven tiers, art, and the blurb tap at the table.
-- Section 6, the table experience: one screen, text-glyph cards, no avatars, no lobby, no top-up, no session stats, no bot profile popups.
+- Section 5, bots as characters: the baseline plays real poker and the five regulars have names, blurbs and timing (`docs/bots-design.md`). Tapping a bot's name shows its blurb under the table. Still missing: tilt, positional awareness, draws and multiway adjustment, the other seven tiers, and art.
+- Section 6, the table experience: one screen, text-glyph cards, no avatars, no lobby, no top-up, no session stats, no bot profiles beyond the blurb tap.
 - Section 7.3, review surface: the store reads exist; no screens.
 - Section 8, accounts: sign-in only, no sign-up, no settings.
 

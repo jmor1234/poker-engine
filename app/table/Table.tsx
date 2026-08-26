@@ -32,6 +32,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const [busy, setBusy] = useState(false);
   const [leaveAfterHand, setLeaveAfterHand] = useState(false);
   const [betInput, setBetInput] = useState("");
+  const [blurbSeat, setBlurbSeat] = useState<number | null>(null);
 
   const leaveAfterHandRef = useRef(false);
   const rngRef = useRef<Rng | null>(null);
@@ -232,7 +233,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
           </button>
         </section>
       ) : (
-        <Felt hand={hand} session={session} />
+        <Felt hand={hand} session={session} blurbSeat={blurbSeat} onName={(seat) => setBlurbSeat((s) => (s === seat ? null : seat))} />
       )}
 
       {session ? (
@@ -275,13 +276,24 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
           ) : (
             <p className="notice">&nbsp;</p>
           )}
+          {blurbSeat !== null && BOTS[blurbSeat - 1] ? <p className="blurb">{BOTS[blurbSeat - 1]?.blurb}</p> : null}
         </section>
       ) : null}
     </main>
   );
 }
 
-function Felt({ hand, session }: { hand: HandState | null; session: Session }) {
+function Felt({
+  hand,
+  session,
+  blurbSeat,
+  onName,
+}: {
+  hand: HandState | null;
+  session: Session;
+  blurbSeat: number | null;
+  onName: (seat: number) => void;
+}) {
   const shown = hand ? revealed(hand.events) : new Map<number, readonly Card[]>();
   const pot = hand ? hand.seats.reduce((t, s) => t + s.handCommitted, 0) : 0;
   const button = hand ? hand.button : session.button;
@@ -302,7 +314,13 @@ function Felt({ hand, session }: { hand: HandState | null; session: Session }) {
         return (
           <div key={setup.playerId} className={`seat seat-${i}${seat?.status === "folded" ? " folded" : ""}${acting ? " acting" : ""}`}>
             <div className="name">
-              {i === HERO_SEAT ? "You" : (BOTS[i - 1]?.name ?? setup.playerId)}
+              {i === HERO_SEAT ? (
+                "You"
+              ) : (
+                <button type="button" className="who" aria-pressed={blurbSeat === i} onClick={() => onName(i)}>
+                  {BOTS[i - 1]?.name ?? setup.playerId}
+                </button>
+              )}
               {button === i ? <span className="button-chip">D</span> : null}
             </div>
             <div className="stack">{dollars(seat ? seat.stack : setup.stack)}</div>

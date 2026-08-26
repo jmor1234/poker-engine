@@ -214,6 +214,19 @@ main {
   font-weight: 600;
 }
 
+.seat .who {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.seat .who[aria-pressed="true"] {
+  color: var(--gold);
+}
+
 .seat .stack {
   color: #bcd6cb;
   font-variant-numeric: tabular-nums;
@@ -322,6 +335,13 @@ main {
   margin: 0;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.blurb {
+  margin: 0;
+  color: var(--dim);
+  font-size: 0.85rem;
   text-align: center;
 }
 
