@@ -21,6 +21,8 @@ export const CAST: readonly CastMember[] = [
     bluff: 0,
     stickiness: 0.2,
     pace: 0.35,
+    position: 0.8,
+    tilt: 0.6,
   },
   {
     id: "bot-doyle",
@@ -31,6 +33,8 @@ export const CAST: readonly CastMember[] = [
     bluff: 0.1,
     stickiness: 0.4,
     pace: 0.45,
+    position: 0.7,
+    tilt: 0.3,
   },
   {
     id: "bot-rita",
@@ -41,6 +45,8 @@ export const CAST: readonly CastMember[] = [
     bluff: 0.08,
     stickiness: 0.5,
     pace: 0.6,
+    position: 0.9,
+    tilt: 0.1,
   },
   {
     id: "bot-sam",
@@ -51,6 +57,8 @@ export const CAST: readonly CastMember[] = [
     bluff: 0.03,
     stickiness: 0.75,
     pace: 0.15,
+    position: 0.1,
+    tilt: 0.4,
   },
   {
     id: "bot-yuki",
@@ -61,6 +69,8 @@ export const CAST: readonly CastMember[] = [
     bluff: 0.25,
     stickiness: 0.4,
     pace: 0.2,
+    position: 0.3,
+    tilt: 1,
   },
 ];
 

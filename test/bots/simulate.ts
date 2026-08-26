@@ -12,6 +12,8 @@ export const GUEST: Profile = {
   bluff: 0.1,
   stickiness: 0.5,
   pace: 0.3,
+  position: 0.5,
+  tilt: 0.5,
 };
 
 export interface SeatStats {

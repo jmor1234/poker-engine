@@ -22,8 +22,8 @@ function of(name: string): SeatStats {
 
 /** Percent of hands dealt that each regular plays voluntarily. */
 const VPIP_BANDS: [string, number, number][] = [
-  ["Mel", 0.05, 0.2],
-  ["Doyle", 0.12, 0.3],
+  ["Mel", 0.03, 0.2],
+  ["Doyle", 0.1, 0.3],
   ["Rita", 0.18, 0.38],
   ["Sam", 0.32, 0.6],
   ["Yuki", 0.42, 0.72],

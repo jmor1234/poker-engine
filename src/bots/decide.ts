@@ -14,6 +14,8 @@ const BASE = 0.395;
 const BASE_LOOSENESS = 0.28;
 const PRICE_WEIGHT = 0.2;
 const COMMIT_WEIGHT = 1.15;
+/** The full shift from the worst seat to the best, worth one Chen point preflop. */
+const POSITION_WEIGHT = 0.05;
 /** The bar never rises above this, so a hand of 0.92 (a flush) continues for any price. */
 const BAR_CAP = 0.9;
 const RAISE_MARGIN = 0.15;
@@ -52,7 +54,10 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng): Decision {
 
   const price = toCall > 0 ? toCall / (view.pot + toCall) : 0;
   const commit = toCall > 0 ? toCall / me.stack : 0;
-  const raw = BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit;
+  // normalised by the opponents dealt in, so the shift measures the seat and does not jump back to
+  // the full point once the field folds
+  const seatShift = POSITION_WEIGHT * profile.position * (behind(view) / Math.max(1, view.seats.length - 1));
+  const raw = BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift;
   const bar = Math.min(raw, BAR_CAP);
   const raiseBar = bar + (view.board.length === 0 ? PREFLOP_RAISE_MARGIN : RAISE_MARGIN);
 
@@ -79,6 +84,26 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng): Decision {
     return decision({ type: "call" });
   }
   return decision({ type: "fold" });
+}
+
+/**
+ * Opponents still to act after this seat, up to and including the last to act: the button postflop,
+ * the big blind preflop. Zero once a raise is faced, because the view records nobody's earlier
+ * action, so seat order is only a true count of who is left before anyone has raised.
+ */
+export function behind(view: PlayerView): number {
+  const preflop = view.board.length === 0;
+  if (preflop ? view.currentBet !== view.bigBlind : view.currentBet !== 0) return 0;
+  const n = view.seats.length;
+  const last = preflop ? (view.button + 2) % n : view.button;
+  if (last === view.seat) return 0;
+  let count = 0;
+  for (let i = 1; i < n; i++) {
+    const seat = (view.seat + i) % n;
+    if ((view.seats[seat] as PublicSeat).status === "active") count++;
+    if (seat === last) break;
+  }
+  return count;
 }
 
 /** Uniform over legal action types, biased toward min and max sizes to exercise side pots. Test driver. */

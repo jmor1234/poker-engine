@@ -1,7 +1,7 @@
 import { CAST, type CastMember } from "../src/bots/cast";
-import { chen, decide, randomAction, strength } from "../src/bots/decide";
+import { behind, chen, decide, randomAction, strength } from "../src/bots/decide";
 import { parseCards } from "../src/cards";
-import { type Profile, validateProfile } from "../src/bots/profile";
+import { PROFILE_KNOBS, type Profile, validateProfile } from "../src/bots/profile";
 import { apply } from "../src/reducer";
 import { seededRng } from "../src/rng";
 import { isLegal } from "../src/rules";
@@ -29,9 +29,9 @@ const rivered = (hole: string, board: string, others: string[] = ["Ah Kh", "Qc J
     "c", "c", "x", "x", "x", "x", "x", "x", "x", bet,
   );
 
-/** Every regular's action in a spot, with a fixed seed. */
+/** Every regular's action in a spot, with a fixed seed. Position is zeroed: these spots predate it. */
 const everyone = (state: HandState, seat = 0) =>
-  CAST.map((p) => decide(p, playerView(state, seat), seededRng(7)).action.type);
+  CAST.map((p) => decide({ ...p, position: 0 }, playerView(state, seat), seededRng(7)).action.type);
 
 test("the view hides the deck and other players' cards", () => {
   const s = start([1000, 1000, 1000], holes);
@@ -246,7 +246,7 @@ test("Yuki bluffs heads up with nothing on some seeds, Mel never does", () => {
 });
 
 test("the pair boundary: an overpair calls a fifth-pot bet, a pair under the board's top card folds", () => {
-  const tight = validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0 });
+  const tight = validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0 });
   const spot = (hand: string) =>
     playerView(play(start([1000, 1000, 1000], [hand, "Kh Qh", "7s 2c"], "Jh 5s 3d"), "c", "c", "x", "b100", "c"), 0);
   expect(decide(tight, spot("Ah Ad"), seededRng(1)).action.type).toBe("call");
@@ -282,7 +282,7 @@ test("stickiness decides a big price on a medium hand", () => {
   expect(strength(v)).toBeCloseTo(0.53, 2);
   const at = (stickiness: number) =>
     decide(
-      validateProfile({ id: `stick-${stickiness}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness, pace: 0 }),
+      validateProfile({ id: `stick-${stickiness}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness, pace: 0, position: 0, tilt: 0 }),
       v,
       seededRng(7),
     ).action.type;
@@ -296,7 +296,7 @@ test("pace decides how long a bot takes, and tanks only when the decision is clo
   const close = view("6c 5d");
   const clear = view("Kc 4d");
   const paced = (pace: number) =>
-    validateProfile({ id: `pace-${pace}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness: 0.9, pace });
+    validateProfile({ id: `pace-${pace}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness: 0.9, pace, position: 0, tilt: 0 });
   const times = (pace: number, v: PlayerView) =>
     Array.from({ length: 50 }, (_, i) => decide(paced(pace), v, seededRng(i + 1)).thinkMs);
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -308,7 +308,7 @@ test("pace decides how long a bot takes, and tanks only when the decision is clo
 });
 
 test("sizes are the ones a person picks: three blinds, five into two limpers, three times the open, two thirds of the pot", () => {
-  const maniac = validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 0, stickiness: 1, pace: 0 });
+  const maniac = validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 0, stickiness: 1, pace: 0, position: 0, tilt: 0 });
   const raise = (s: HandState) => decide(maniac, playerView(s, s.toAct), seededRng(7)).action;
 
   const open = start([15_000, 15_000, 15_000], ["As Ad", "Kh Qh", "7s 2c"]);
@@ -375,8 +375,9 @@ test("every decision is legal, sized in whole cents, and respects the stack cap"
   const rng = seededRng(3);
   const profiles = [
     ...CAST,
-    validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0 }),
-    validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 1, stickiness: 1, pace: 1 }),
+    validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0 }),
+    validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 1, stickiness: 1, pace: 1, position: 0, tilt: 0 }),
+    validateProfile({ id: "seat-aware", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0, position: 1, tilt: 0 }),
   ];
   for (const profile of profiles) {
     for (const stacks of [[1000, 700, 300, 1000], [15_000, 15_000, 15_000, 15_000], [15_000, 15_000, 2_500, 40_000]]) {
@@ -432,10 +433,63 @@ test("the random driver covers every action type over many draws", () => {
   expect([...seen].sort()).toEqual(["call", "fold", "raise-max", "raise-mid", "raise-min"]);
 });
 
+const SIX = ["Ah Kh", "Qc Jd", "9s 9h", "7c 2d", "5h 4h", "Ts Td"];
+
+/** Six handed, button on seat 0, so the blinds are seats 1 and 2 and seat 3 acts first. */
+const sixHanded = (stacks: number[] = new Array(6).fill(15_000)) => start(stacks, SIX, "8c 6d 2s", 0);
+
+test("behind counts the opponents left to act, and counts nothing once a raise is faced", () => {
+  const at = (state: HandState, seat: number) => behind(playerView(state, seat));
+
+  const dealt = sixHanded();
+  expect(dealt.toAct).toBe(3);
+  expect(at(dealt, 3)).toBe(5);
+
+  const limped = play(dealt, "c", "c", "c", "c", "c");
+  expect(limped.toAct).toBe(2);
+  expect(at(limped, 2)).toBe(0); // the big blind closes the action
+
+  const flop = play(limped, "x");
+  expect(at(flop, 1)).toBe(5);
+  expect(at(play(flop, "x", "x", "x", "x", "x"), 0)).toBe(0); // the button closes it postflop
+  // seat 3 postflop, between the first to act (seat 1) and the button: clockwise after seat 3, up
+  // to and including the last to act (the button, seat 0), sit seats 4, 5 and 0, all three active
+  expect(at(play(flop, "x", "x"), 3)).toBe(3);
+  expect(at(play(flop, "b100"), 2)).toBe(0); // a bet is faced postflop: the seat says nothing
+
+  expect(at(play(dealt, "r300"), 4)).toBe(0); // a raise is faced: the seat says nothing
+
+  const folded = play(dealt, "f", "f", "c", "c", "c", "x");
+  expect(at(folded, 1)).toBe(3); // seats 3 and 4 folded
+
+  const short = play(sixHanded([15_000, 15_000, 15_000, 15_000, 15_000, 100]), "c", "c", "c", "c", "c", "x");
+  expect(short.seats[5]?.status).toBe("allIn");
+  expect(at(short, 1)).toBe(4);
+});
+
+test("position folds a hand from the first seat that the same bot with no shift plays", () => {
+  const [, doyle] = CAST as [CastMember, CastMember];
+  const flat = { ...doyle, position: 0 };
+  const kjo = ["Kh Jd", "Ah Ks", "9s 9h", "7c 2d", "5h 4h", "Ts Td"];
+  const acts = (state: HandState, p: Profile) => decide(p, playerView(state, 0), seededRng(3)).action.type;
+
+  // K-Jo is seven Chen points, the top of what Doyle opens; the full shift is worth one point
+  const utg = start(new Array(6).fill(15_000), kjo, "", 3);
+  expect(utg.toAct).toBe(0);
+  expect(acts(utg, doyle)).toBe("fold");
+  expect(acts(utg, flat)).not.toBe("fold");
+
+  // sanity only, not a contrast: folded around in the small blind he still opens it, and so does flat
+  const late = play(start(new Array(6).fill(15_000), kjo, "", 5), "f", "f", "f", "f");
+  expect(late.toAct).toBe(0);
+  expect(acts(late, doyle)).toBe("raise");
+});
+
 test("every profile knob is validated", () => {
-  const ok = { id: "b", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0.5 };
+  expect([...PROFILE_KNOBS]).toEqual(["looseness", "aggression", "bluff", "stickiness", "pace", "position", "tilt"]);
+  const ok = { id: "b", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0.5, position: 0.5, tilt: 0.5 };
   expect(validateProfile(ok)).toBe(ok);
-  for (const knob of ["looseness", "aggression", "bluff", "stickiness", "pace"] as const) {
+  for (const knob of PROFILE_KNOBS) {
     expect(() => validateProfile({ ...ok, [knob]: 1.2 })).toThrow(knob);
     expect(() => validateProfile({ ...ok, [knob]: -0.1 })).toThrow(knob);
     expect(() => validateProfile({ ...ok, [knob]: NaN })).toThrow(knob);
