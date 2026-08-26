@@ -194,6 +194,15 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       const second = await store.postEntry(first, applyTableMove(first, 6_000, "s1", "s1:leave", T0 + 2));
       expect(await store.postEntry(second, applyTableMove(second, -6_000, "s1", "s1:join", T0 + 3))).toStrictEqual(second);
       expect((await store.entries("u1")).length).toBe(3);
+      // the same key with a different amount or session is never "applied"
+      await expect(store.postEntry(second, applyTableMove(second, -7_000, "s1", "s1:join", T0 + 4))).rejects.toThrow(/different posting/);
+      await expect(store.postEntry(second, applyTableMove(second, -6_000, "s2", "s1:join", T0 + 4))).rejects.toThrow(/different posting/);
+      // a malformed posting is rejected even when its key was already applied
+      const bad = applyTableMove(second, -6_000, "s1", "s1:join", T0 + 4);
+      bad.entry.at = NaN;
+      await expect(store.postEntry(second, bad)).rejects.toThrow(/epoch milliseconds/);
+      expect((await store.entries("u1")).length).toBe(3);
+      expect(await store.getAccount("u1")).toStrictEqual(second);
       await ledgerMatches(store, "u1");
     });
 
@@ -201,6 +210,10 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       await store.saveHand("u1", hand("u1", "s1", 0));
       await store.saveHand("u1", hand("u1", "s1", 0));
       await expect(store.saveHand("u1", { ...hand("u1", "s1", 0), seed: 999 })).rejects.toThrow(/different record/);
+      // same deal, different play: still a different record
+      const replayed = hand("u1", "s1", 0);
+      replayed.events = [{ type: "handComplete", stacks: [1, 2, 3, 4, 5, 6] }];
+      await expect(store.saveHand("u1", replayed)).rejects.toThrow(/different record/);
       expect((await store.handsBySession("u1", "s1")).length).toBe(1);
     });
 

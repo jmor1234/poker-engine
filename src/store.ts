@@ -10,7 +10,8 @@ export interface Store {
   getAccount(userId: string): Promise<Account | undefined>;
   /**
    * Create (expected undefined) or update an account by compare-and-set on `version`, writing the entry with it.
-   * Returns the account as stored. A repeated entry key is already applied: nothing is written and the stored account is returned.
+   * Returns the account as stored. A repeated entry key with the same entry is already applied: nothing is written and
+   * the stored account is returned. A repeated key with a different entry throws; it is never retried into success.
    */
   postEntry(expected: Account | undefined, posting: Posting): Promise<Account>;
   /** In write order. */
@@ -23,12 +24,8 @@ export interface Store {
   handsByBot(userId: string, botId: string): Promise<SessionHandRecord[]>;
 }
 
-/**
- * Decide the account to write from what is stored and the entry alone. The client's `posting.account` is only
- * checked for agreement, never copied: nothing a client sends can set a stored field. Pure, so the Postgres
- * store reuses it verbatim.
- */
-export function validatePosting(stored: Account | undefined, expected: Account | undefined, posting: Posting): Account {
+/** Cheap checks on the posting's own shape. Run before anything is looked up, so a malformed posting is never "already applied". */
+export function assertPostingShape(expected: Account | undefined, posting: Posting): void {
   const { account, entry } = posting;
   if (account.userId !== entry.userId || (expected && expected.userId !== account.userId)) {
     throw new Error("posting userIds disagree");
@@ -37,7 +34,23 @@ export function validatePosting(stored: Account | undefined, expected: Account |
   if (typeof entry.key !== "string" || entry.key.length === 0 || entry.key.length > 200) throw new Error("entry key required");
   if (!ENTRY_KINDS.includes(entry.kind)) throw new Error(`unknown entry kind ${String(entry.kind)}`);
   if (!Number.isSafeInteger(entry.amount)) throw new Error("entry amount must be a safe integer");
+}
 
+/** A key hit must be the same posting. Anything else is a reused key, which retrying can never make right. */
+export function assertSameEntry(stored: LedgerEntry, incoming: LedgerEntry): void {
+  if (stored.kind !== incoming.kind || stored.amount !== incoming.amount || stored.sessionId !== incoming.sessionId) {
+    throw new Error(`entry key ${incoming.key} was already used for a different posting`);
+  }
+}
+
+/**
+ * Decide the account to write from what is stored and the entry alone. The client's `posting.account` is only
+ * checked for agreement, never copied: nothing a client sends can set a stored field. Pure, so the Postgres
+ * store reuses it verbatim. Call `assertPostingShape` first.
+ */
+export function validatePosting(stored: Account | undefined, expected: Account | undefined, posting: Posting): Account {
+  assertPostingShape(expected, posting);
+  const { account, entry } = posting;
   let next: Account;
   if (expected === undefined) {
     if (stored) throw new ConflictError(`account ${account.userId} already exists`);
@@ -70,9 +83,9 @@ export function assertHandOwner(userId: string, record: SessionHandRecord): void
   if (record.setup.seats[0]?.playerId !== userId) throw new Error("hand does not belong to this user");
 }
 
-/** Same key, same record: nothing to do. Same key, different record: the client re-dealt a settled hand. */
+/** Same key, same hand: nothing to do. Same key, a different deal or a different play: the client re-dealt a settled hand. */
 export function assertSameHand(stored: SessionHandRecord, incoming: SessionHandRecord): void {
-  if (stored.seed !== incoming.seed || stored.setup.handId !== incoming.setup.handId) {
+  if (stored.seed !== incoming.seed || JSON.stringify(stored.events) !== JSON.stringify(incoming.events)) {
     throw new Error(`hand ${incoming.sessionId}#${incoming.handIndex} already stored with a different record`);
   }
 }
@@ -98,10 +111,15 @@ export class MemoryStore implements Store {
 
   async postEntry(expected: Account | undefined, posting: Posting): Promise<Account> {
     // No await between read and write: this method is atomic in a single-threaded runtime.
+    assertPostingShape(expected, posting);
     const userId = posting.account.userId;
     const stored = this.accounts.get(userId);
     const list = this.ledger.get(userId) ?? [];
-    if (stored && list.some((e) => e.key === posting.entry.key)) return { ...stored };
+    const prior = list.find((e) => e.key === posting.entry.key);
+    if (stored && prior) {
+      assertSameEntry(prior, posting.entry);
+      return { ...stored };
+    }
     const next = validatePosting(stored, expected, posting);
     this.accounts.set(next.userId, next);
     list.push(copyEntry({ ...posting.entry, userId: next.userId }));

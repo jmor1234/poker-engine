@@ -60,10 +60,9 @@ test("a scripted sitting: the ledger holds exactly the moves made, hands are sav
       topUps++;
     }
     const state = playOut(session, 1000 + hand);
-    const result = await settleHand(store, session, state);
-    // saving twice is a no-op and returns the same next session
-    const again = await settleHand(store, session, state);
-    expect(again.session).toStrictEqual(result.session);
+    const result = await settleHand(store, account, session, state);
+    // saving twice is a no-op: the store holds one record per index (asserted below)
+    await settleHand(store, account, session, state);
     session = result.session;
     expect((await store.handsBySession("u1", "s1")).length).toBe(hand + 1);
   }
@@ -105,6 +104,23 @@ test("a retry after a lost acknowledgement is a no-op, not a second posting", as
   expect((await store.entries("u1")).filter((e) => e.kind === "buyIn").length).toBe(2);
 });
 
+test("a reused key with a different amount, and a session that already ended, are refused", async () => {
+  const store = new MemoryStore();
+  const account = await openAccount(store, "u1", T0);
+  const first = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1);
+  // same sessionId, different buy-in: the join key is taken by a different posting
+  await expect(sitDown(store, account, kitchen, "s1", bots, 12_000, T0 + 2)).rejects.toThrow(/already used for a different posting/);
+  // stale session value with a different top-up under the same add key
+  const t1 = await topUp(store, first.account, first.session, 500, T0 + 3);
+  await expect(topUp(store, first.account, first.session, 5_000, T0 + 4)).rejects.toThrow(/already used for a different posting/);
+  // after leaving, the same sessionId cannot be funded again, even with the identical buy-in
+  const left = await leaveTable(store, t1.account, t1.session, T0 + 5);
+  await expect(sitDown(store, left, kitchen, "s1", bots, 10_000, T0 + 6)).rejects.toThrow(/already ended/);
+  await expect(topUp(store, left, first.session, 500, T0 + 7)).rejects.toThrow(/already ended/);
+  expect((await store.entries("u1")).map((e) => e.kind)).toEqual(["welcome", "buyIn", "buyIn", "cashOut"]);
+  expect(left).toStrictEqual(await store.getAccount("u1"));
+});
+
 test("a busted hero leaves with no posting; a re-dealt settled hand is refused", async () => {
   const store = new MemoryStore();
   let account = await openAccount(store, "u1", T0);
@@ -115,8 +131,8 @@ test("a busted hero leaves with no posting; a re-dealt settled hand is refused",
   expect((await store.entries("u1")).filter((e) => e.kind === "cashOut").length).toBe(0);
 
   const state = playOut(session, 7);
-  await settleHand(store, session, state);
+  await settleHand(store, account, session, state);
   const redealt = playOut(session, 8);
-  await expect(settleHand(store, session, redealt)).rejects.toThrow(/different record/);
+  await expect(settleHand(store, account, session, redealt)).rejects.toThrow(/different record/);
   expect((await store.handsBySession("u1", "s1")).length).toBe(1);
 });

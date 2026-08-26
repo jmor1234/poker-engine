@@ -1,6 +1,6 @@
 import type { Sql } from "postgres";
 import type { Account, EntryKind, LedgerEntry, Posting } from "../account";
-import { assertHandOwner, assertSameHand, ConflictError, type Store, validatePosting } from "../store";
+import { assertHandOwner, assertPostingShape, assertSameEntry, assertSameHand, ConflictError, type Store, validatePosting } from "../store";
 import type { SessionHandRecord } from "../table";
 
 /** Store on Postgres. Server only: never import this from anything the browser can reach. */
@@ -13,33 +13,35 @@ export class PostgresStore implements Store {
   }
 
   async postEntry(expected: Account | undefined, posting: Posting): Promise<Account> {
+    assertPostingShape(expected, posting);
     try {
       return await this.postOnce(expected, posting);
     } catch (e) {
       if (!(e instanceof ConflictError)) throw e;
       // A concurrent writer may have applied this very posting (same key) before we could see it: already applied.
-      const applied = await this.appliedAccount(posting);
+      const applied = await this.appliedAccount(this.sql, posting);
       if (applied) return applied;
       throw e;
     }
   }
 
-  private async appliedAccount(posting: Posting): Promise<Account | undefined> {
+  /** The stored account if this posting's key is already in the ledger with the same entry; throws if with a different one. */
+  private async appliedAccount(sql: Sql, posting: Posting): Promise<Account | undefined> {
     const userId = posting.account.userId;
-    const rows = await this.sql<AccountRow[]>`select a.user_id, a.bankroll, a.last_bonus_at, a.version from accounts a
-      where a.user_id = ${userId} and exists (select 1 from ledger l where l.user_id = ${userId} and l.key = ${posting.entry.key})`;
+    const prior = await sql<LedgerRow[]>`select user_id, kind, amount, at, key, session_id from ledger where user_id = ${userId} and key = ${posting.entry.key}`;
+    if (!prior[0]) return undefined;
+    assertSameEntry(toEntry(prior[0]), posting.entry);
+    const rows = await sql<AccountRow[]>`select user_id, bankroll, last_bonus_at, version from accounts where user_id = ${userId}`;
     return rows[0] && toAccount(rows[0]);
   }
 
   private postOnce(expected: Account | undefined, posting: Posting): Promise<Account> {
     return this.sql.begin(async (tx) => {
+      const applied = await this.appliedAccount(tx as unknown as Sql, posting);
+      if (applied) return applied;
       const userId = posting.account.userId;
       const rows = await tx<AccountRow[]>`select user_id, bankroll, last_bonus_at, version from accounts where user_id = ${userId}`;
       const stored = rows[0] && toAccount(rows[0]);
-      if (stored) {
-        const dup = await tx`select 1 from ledger where user_id = ${userId} and key = ${posting.entry.key}`;
-        if (dup.count > 0) return stored;
-      }
       const next = validatePosting(stored, expected, posting);
       const lastBonusAt = next.lastBonusAt ?? null;
       if (expected === undefined) {
@@ -61,7 +63,7 @@ export class PostgresStore implements Store {
       } catch (err) {
         // Not a ConflictError: the account row was updated by version, so a ledger row at this version means the
         // ledger was written outside the protocol. Retrying cannot fix it; a caller must not treat it as a lost race.
-        if (isUniqueViolation(err)) throw new Error(`ledger corruption: version ${next.version} or key ${e.key} already exists for ${next.userId}`);
+        if (isUniqueViolation(err)) throw new Error(`ledger corruption: version ${next.version} already exists for ${next.userId}`);
         throw err;
       }
       return next;
@@ -75,13 +77,16 @@ export class PostgresStore implements Store {
 
   async saveHand(userId: string, record: SessionHandRecord): Promise<void> {
     assertHandOwner(userId, record);
-    const inserted = await this.sql`insert into hands (user_id, session_id, hand_index, record)
-      values (${userId}, ${record.sessionId}, ${record.handIndex}, ${this.sql.json(record as never)})
-      on conflict (user_id, session_id, hand_index) do nothing`;
-    if (inserted.count === 0) {
-      const rows = await this.sql<HandRow[]>`select record from hands where user_id = ${userId} and session_id = ${record.sessionId} and hand_index = ${record.handIndex}`;
-      if (rows[0]) assertSameHand(rows[0].record, record);
-    }
+    await this.sql.begin(async (tx) => {
+      const inserted = await tx`insert into hands (user_id, session_id, hand_index, record)
+        values (${userId}, ${record.sessionId}, ${record.handIndex}, ${tx.json(record as never)})
+        on conflict (user_id, session_id, hand_index) do nothing`;
+      if (inserted.count === 0) {
+        const rows = await tx<HandRow[]>`select record from hands where user_id = ${userId} and session_id = ${record.sessionId} and hand_index = ${record.handIndex}`;
+        if (!rows[0]) throw new Error("hand insert did nothing and no row was found");
+        assertSameHand(rows[0].record, record);
+      }
+    });
   }
 
   async handsBySession(userId: string, sessionId: string): Promise<SessionHandRecord[]> {

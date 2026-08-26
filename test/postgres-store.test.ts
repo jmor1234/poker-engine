@@ -79,7 +79,13 @@ if (!url) {
       await expect(sql`insert into ledger (user_id, version, kind, amount, at, key) values ('x', 0, 'bonus', 1, 1, 'k4')`).rejects.toThrow(/duplicate key/i);
     });
 
-    test("a ledger key collision is reported as corruption and the transaction rolls back", async () => {
+    test("the ledger's (user_id, key) index rejects a second row with the same key", async () => {
+      await sql`insert into accounts (user_id, bankroll, version) values ('x', 1, 0)`;
+      await sql`insert into ledger (user_id, version, kind, amount, at, key) values ('x', 0, 'welcome', 1, 1, 'same')`;
+      await expect(sql`insert into ledger (user_id, version, kind, amount, at, key) values ('x', 1, 'bonus', 1, 1, 'same')`).rejects.toThrow(/duplicate key/i);
+    });
+
+    test("a ledger version collision is reported as corruption and the transaction rolls back", async () => {
       const store = new PostgresStore(sql);
       await store.postEntry(undefined, createAccount("u1", T0));
       const a = (await store.getAccount("u1"))!;

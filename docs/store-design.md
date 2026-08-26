@@ -5,7 +5,7 @@ The seam between the pure package and durable storage. The client runs the engin
 ## What fundamentally matters
 
 1. Three durable facts: accounts, ledger entries, hand records. Nothing else is stored in v1.
-2. Constraints only a store can enforce: one account per user; money moves serialized per account so a stale or replayed posting can never apply twice; a hand stored once per (user, session, index) with resubmission a no-op; every read scoped to its owner.
+2. Constraints only a store can enforce: one account per user; money moves serialized per account so a stale or replayed posting can never apply twice (a bonus is once per UTC day of the client-supplied clock; bounding that clock server-side is a later hardening); a hand stored once per (user, session, index) with resubmission a no-op; every read scoped to its owner.
 3. One contract: an interface small enough to implement twice, with one test suite that every implementation passes. In-memory now, Supabase next, both against the same tests.
 
 ## Fixed decisions
