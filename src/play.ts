@@ -73,9 +73,12 @@ async function postMove(store: Store, account: Account, sessionId: string, posti
   const ledger = await store.entries(account.userId);
   if (requireJoin && !ledger.some((e) => e.key === `${sessionId}:join`)) throw new Error(`session ${sessionId} was never joined`);
   if (ledger.some((e) => e.key === `${sessionId}:leave`)) throw new Error(`session ${sessionId} has already ended`);
-  if (ledger.some((e) => e.key === posting.entry.key)) throw new AlreadyAppliedError(`${posting.entry.key} was already applied; the session value is stale`);
+  const seen = ledger.some((e) => e.key === posting.entry.key);
+  // The store judges a key hit (same posting: applied; different posting: error). Then: a write that landed just now
+  // is exactly one version ahead of what the client held; anything else was a dedup, and no session may be returned.
   const posted = await store.postEntry(account, posting);
-  // A write that landed just now is exactly one version ahead of what the client held; anything else was a dedup.
-  if (posted.version !== account.version + 1) throw new AlreadyAppliedError(`${posting.entry.key} was already applied; the session value is stale`);
+  if (seen || posted.version !== account.version + 1) {
+    throw new AlreadyAppliedError(`${posting.entry.key} was already applied; the session value is stale`);
+  }
   return posted;
 }
