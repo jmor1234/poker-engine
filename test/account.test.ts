@@ -64,13 +64,30 @@ test("table moves: overdraft boundary, zero cash-out, signs and kinds", () => {
   expect(cashOut.account.bankroll).toBe(62_345);
 });
 
-test("now is validated everywhere it is taken", () => {
+test("now is validated everywhere it is taken, including a unit-mistake upper bound", () => {
   const { account } = createAccount("u1", T0);
-  for (const bad of [NaN, -1, 1.5, Infinity]) {
-    expect(() => createAccount("u2", bad)).toThrow(/non-negative integer/);
-    expect(() => canClaimDailyBonus(account, bad)).toThrow(/non-negative integer/);
-    expect(() => applyTableMove(account, -100, "s1", bad)).toThrow(/non-negative integer/);
+  for (const bad of [NaN, -1, 1.5, Infinity, T0 * 1000, 2 ** 53]) {
+    expect(() => createAccount("u2", bad)).toThrow(/epoch milliseconds/);
+    expect(() => canClaimDailyBonus(account, bad)).toThrow(/epoch milliseconds/);
+    expect(() => claimDailyBonus(account, bad)).toThrow(/epoch milliseconds/);
+    expect(() => applyTableMove(account, -100, "s1", bad)).toThrow(/epoch milliseconds/);
   }
+});
+
+test("accounts rehydrated from storage: a bad lastBonusAt throws instead of silently locking the bonus", () => {
+  for (const bad of [NaN, -1, 1.5, T0 * 1000]) {
+    expect(() => canClaimDailyBonus({ userId: "u1", bankroll: 0, lastBonusAt: bad }, T0)).toThrow(/lastBonusAt/);
+  }
+  expect(canClaimDailyBonus({ userId: "u1", bankroll: 0, lastBonusAt: T0 - DAY }, T0)).toBe(true);
+  expect(canClaimDailyBonus({ userId: "u1", bankroll: 0, lastBonusAt: T0 }, T0)).toBe(false);
+});
+
+test("magnitudes are safe integers and the applier guards its own result", () => {
+  const { account } = createAccount("u1", T0);
+  expect(() => applyTableMove(account, 2 ** 53, "s1", T0)).toThrow(/safe integer/);
+  expect(() => applyTableMove({ userId: "u1", bankroll: Number.MAX_SAFE_INTEGER }, 1, "s1", T0)).toThrow(/bankroll would be/);
+  expect(() => applyTableMove({ userId: "u1", bankroll: 10.5 }, 1, "s1", T0)).toThrow(/bankroll would be/);
+  expect(() => createAccount("x".repeat(129), T0)).toThrow(/userId/);
 });
 
 test("a hand-computed sequence: bankroll always equals the ledger sum", () => {

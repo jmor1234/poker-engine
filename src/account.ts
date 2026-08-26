@@ -3,6 +3,9 @@ import type { Cents } from "./types";
 export const WELCOME_GIFT: Cents = 50_000;
 export const DAILY_BONUS: Cents = 5_000;
 
+/** Epoch milliseconds for the year 3000. Anything past it is a unit mistake (seconds, microseconds), not a date. */
+const MAX_TIME = 32_503_680_000_000;
+
 export interface Account {
   userId: string;
   bankroll: Cents;
@@ -28,7 +31,7 @@ export interface Posting {
 
 export function createAccount(userId: string, now: number): Posting {
   assertTime(now);
-  if (!userId) throw new Error("userId required");
+  if (typeof userId !== "string" || userId.length === 0 || userId.length > 128) throw new Error("userId must be a string of 1..128 characters");
   return post({ userId, bankroll: 0 }, "welcome", WELCOME_GIFT, now);
 }
 
@@ -39,7 +42,9 @@ export function utcDay(ms: number): number {
 
 export function canClaimDailyBonus(account: Account, now: number): boolean {
   assertTime(now);
-  return account.lastBonusAt === undefined || utcDay(now) > utcDay(account.lastBonusAt);
+  if (account.lastBonusAt === undefined) return true;
+  assertTime(account.lastBonusAt, "lastBonusAt");
+  return utcDay(now) > utcDay(account.lastBonusAt);
 }
 
 export function claimDailyBonus(account: Account, now: number): Posting {
@@ -53,8 +58,8 @@ export function claimDailyBonus(account: Account, now: number): Posting {
 export function applyTableMove(account: Account, bankrollDelta: Cents, sessionId: string, now: number): Posting {
   assertTime(now);
   if (!sessionId) throw new Error("sessionId required");
-  if (!Number.isInteger(bankrollDelta)) throw new Error(`delta must be an integer, got ${bankrollDelta}`);
-  if (-bankrollDelta > account.bankroll) throw new Error(`delta ${bankrollDelta} exceeds bankroll ${account.bankroll}`);
+  if (!Number.isSafeInteger(bankrollDelta)) throw new Error(`delta must be a safe integer, got ${bankrollDelta}`);
+  if (-bankrollDelta > account.bankroll) throw new Error(`delta ${bankrollDelta} exceeds bankroll`);
   const posted = post(account, bankrollDelta < 0 ? "buyIn" : "cashOut", bankrollDelta, now);
   posted.entry.sessionId = sessionId;
   return posted;
@@ -63,13 +68,13 @@ export function applyTableMove(account: Account, bankrollDelta: Cents, sessionId
 /** The only way the bankroll changes. Entry and new balance come from the same amount. */
 function post(account: Account, kind: EntryKind, amount: Cents, at: number): Posting {
   const bankroll = account.bankroll + amount;
-  if (bankroll < 0 || !Number.isInteger(bankroll)) throw new Error(`bankroll would be ${bankroll}`);
+  if (bankroll < 0 || !Number.isSafeInteger(bankroll)) throw new Error(`bankroll would be ${bankroll}`);
   return {
     account: { ...account, bankroll },
     entry: { userId: account.userId, kind, amount, at },
   };
 }
 
-function assertTime(now: number) {
-  if (!Number.isInteger(now) || now < 0) throw new Error(`now must be a non-negative integer, got ${now}`);
+function assertTime(ms: number, name = "now") {
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms > MAX_TIME) throw new Error(`${name} must be epoch milliseconds, got ${ms}`);
 }
