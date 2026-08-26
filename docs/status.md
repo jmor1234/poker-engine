@@ -1,12 +1,12 @@
 # Status
 
-Last updated at commit `665aa2c` (2026-08-26). Update this file whenever an increment lands.
+Last updated at commit `c9abb19` (2026-08-26), with the cast landing on top of it. Update this file whenever an increment lands.
 
 ## Where we are
 
-Everything exists end to end and has been played: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 160 tests green, 25 of them against the live database. The first browser walk (2026-08-26) signed in, sat, played hands to showdown, raised through the size box, and asked to leave mid-hand and was cashed out after it; the ledger and hand records matched the screen.
+Everything exists end to end and has been played: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 178 tests green, 25 of them against the live database. The first browser walk (2026-08-26) signed in, sat, played hands to showdown, raised through the size box, and asked to leave mid-hand and was cashed out after it; the ledger and hand records matched the screen.
 
-The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?", and the walk gave the first answer: the table works and moves at the right pace, and the baseline bots are maniacs. Three of them got 150 big blinds in preflop with 8-8, A-6 and T-2, they re-raise each other to $81 preflop, and they bet to the cent ($8.33). Bot play, not the table, is what stands between this and a game.
+The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?". The walk's answer was that the table works and moves at the right pace, and the baseline bots were maniacs: three of them got 150 big blinds in preflop with 8-8, A-6 and T-2. `decide` now answers to the price of a call and to the stack, sizes look chosen by a person, and the five regulars in `src/bots/cast.ts` play like their blurbs. Over 2,000 seeded hands, VPIP runs Mel 1.8%, Doyle 4.2%, Rita 7.0%, Sam 21.5%, Yuki 25.6%; nobody's preflop all-in rate reaches 1%. The bots are tight compared to real players and have no tilt and no positional awareness; that is the next pass, not a defect.
 
 ## What is proven
 
@@ -31,14 +31,14 @@ The question has moved from "is the poker correct?" (yes) to "is this a game any
 
 ## Spec gaps (overview.md vs code)
 
-- Section 5, bots as characters: the baseline bot has two knobs (`looseness`, `aggression`) and a crude strength table. Five named constants in `app/table/bots.ts`. No timing profiles, no tilt, no cast of 64, no art.
+- Section 5, bots as characters: the baseline plays real poker and the five regulars have names, blurbs and timing (`docs/bots-design.md`). Still missing: tilt, positional awareness, draws and multiway adjustment, the other seven tiers, art, and the blurb tap at the table.
 - Section 6, the table experience: one screen, text-glyph cards, no avatars, no lobby, no top-up, no session stats, no bot profile popups.
 - Section 7.3, review surface: the store reads exist; no screens.
 - Section 8, accounts: sign-in only, no sign-up, no settings.
 
 ## Next increment
 
-Bots that play poker. First the baseline: bet and raise to round amounts and sensible pot fractions, fold junk to raises, stop stacking off preflop with one pair. Then the characters from overview section 5: timing profiles (the `thinkMs` channel already exists), tilt, the cast, profiles that agree with their blurbs. Judge each change at the table. After that: lobby and top-up, session review with replay, per-bot pages.
+Finish the characters: tilt (a bot that just lost a big pot plays looser and faster for a few hands) and positional awareness (the bar moves with seats left to act), judged at the table with `npm run bots:stats` beside the walk. Then lobby and top-up, then the session review surface with replay.
 
 ## Practicalities
 
@@ -49,3 +49,4 @@ Bots that play poker. First the baseline: bet and raise to round amounts and sen
 - `next build` and `next dev` rewrite `tsconfig.json` and `next-env.d.ts` on every start; revert both and delete `.next/` before committing. The rewrite also turns on `incremental`, which leaves `tsconfig.tsbuildinfo` behind (gitignored).
 - `agentRules` is off in `next.config.ts`, so Next no longer appends its own section to `CLAUDE.md`.
 - Chrome on this machine cannot complete file downloads through automation; the user does those by hand.
+- Relative imports inside `src/` carry explicit `.ts` extensions so `node --experimental-strip-types` can run a script against the engine without a bundler; `npm run bots:stats` is the first. Bundled callers (`app/`, tests) resolve either form.

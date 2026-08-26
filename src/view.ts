@@ -1,5 +1,5 @@
-import { legalActions, seatAt } from "./rules";
-import type { HandState, PlayerView } from "./types";
+import { legalActions, seatAt } from "./rules.ts";
+import type { HandState, PlayerView } from "./types.ts";
 
 /** What the seat can see. Only valid for the acting seat, since legal actions are part of the view. */
 export function playerView(state: HandState, seat: number): PlayerView {

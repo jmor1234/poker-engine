@@ -1,4 +1,4 @@
-import type { Cents, Seat } from "./types";
+import type { Cents, Seat } from "./types.ts";
 
 export interface Pot {
   amount: Cents;

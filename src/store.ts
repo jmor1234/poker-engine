@@ -1,5 +1,5 @@
-import { type Account, assertEpochMs, assertUserId, DAILY_BONUS, ENTRY_KINDS, type LedgerEntry, type Posting, utcDay, WELCOME_GIFT } from "./account";
-import type { SessionHandRecord } from "./table";
+import { type Account, assertEpochMs, assertUserId, DAILY_BONUS, ENTRY_KINDS, type LedgerEntry, type Posting, utcDay, WELCOME_GIFT } from "./account.ts";
+import type { SessionHandRecord } from "./table.ts";
 
 /** A write lost a race. Re-read and decide again. */
 export class ConflictError extends Error {

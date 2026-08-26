@@ -1,8 +1,8 @@
-import { type Card, rank, suit } from "../cards";
-import { evaluate } from "../evaluate";
-import type { Rng } from "../rng";
-import type { Action, LegalActions, PlayerView, PublicSeat } from "../types";
-import type { Profile } from "./profile";
+import { type Card, rank, suit } from "../cards.ts";
+import { evaluate } from "../evaluate.ts";
+import type { Rng } from "../rng.ts";
+import type { Action, LegalActions, PlayerView, PublicSeat } from "../types.ts";
+import type { Profile } from "./profile.ts";
 
 export interface Decision {
   action: Action;

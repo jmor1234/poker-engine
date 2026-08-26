@@ -1,3 +1,4 @@
+import { CAST, type CastMember } from "../src/bots/cast";
 import { chen, decide, randomAction, strength } from "../src/bots/decide";
 import { parseCards } from "../src/cards";
 import { type Profile, validateProfile } from "../src/bots/profile";
@@ -10,15 +11,7 @@ import { play, start } from "./helpers";
 
 const holes = ["Ah Kh", "Qc Qd", "7s 2c"];
 
-/** The five regulars from docs/bots-design.md. They move to src/bots/cast.ts with the next commit. */
-const CAST: Profile[] = [
-  { id: "mel", looseness: 0.1, aggression: 0.3, bluff: 0, stickiness: 0.2, pace: 0.35 },
-  { id: "doyle", looseness: 0.3, aggression: 0.8, bluff: 0.1, stickiness: 0.4, pace: 0.45 },
-  { id: "rita", looseness: 0.45, aggression: 0.5, bluff: 0.08, stickiness: 0.5, pace: 0.6 },
-  { id: "sam", looseness: 0.7, aggression: 0.15, bluff: 0.03, stickiness: 0.9, pace: 0.15 },
-  { id: "yuki", looseness: 0.85, aggression: 0.85, bluff: 0.25, stickiness: 0.4, pace: 0.2 },
-].map(validateProfile);
-const [mel, , , sam, yuki] = CAST as [Profile, Profile, Profile, Profile, Profile];
+const [mel, , , sam, yuki] = CAST as [CastMember, CastMember, CastMember, CastMember, CastMember];
 
 /** Every regular's action in a spot, with a fixed seed. */
 const everyone = (state: HandState, seat = 0) =>
@@ -218,4 +211,11 @@ test("every profile knob is validated", () => {
     expect(() => validateProfile({ ...ok, [knob]: -0.1 })).toThrow(knob);
     expect(() => validateProfile({ ...ok, [knob]: NaN })).toThrow(knob);
   }
+});
+
+test("the cast is the five regulars, with ids that are persisted identity", () => {
+  expect(CAST.map((m) => m.id)).toEqual(["bot-mel", "bot-doyle", "bot-rita", "bot-sam", "bot-yuki"]);
+  expect(CAST.map((m) => m.name)).toEqual(["Mel", "Doyle", "Rita", "Sam", "Yuki"]);
+  expect(CAST.every((m) => m.blurb.length > 0)).toBe(true);
+  expect(CAST.map((m) => m.looseness)).toEqual([...CAST.map((m) => m.looseness)].sort((a, b) => a - b));
 });

@@ -1,9 +1,9 @@
-import { type Card, freshDeck } from "./cards";
-import { evaluate } from "./evaluate";
-import { awardPots, buildPots, refundUncalled } from "./pots";
-import { type Rng, shuffle } from "./rng";
-import { isLegal, legalActions, seatAt } from "./rules";
-import type { Action, Cents, Event, HandState, Seat, Setup, Street } from "./types";
+import { type Card, freshDeck } from "./cards.ts";
+import { evaluate } from "./evaluate.ts";
+import { awardPots, buildPots, refundUncalled } from "./pots.ts";
+import { type Rng, shuffle } from "./rng.ts";
+import { isLegal, legalActions, seatAt } from "./rules.ts";
+import type { Action, Cents, Event, HandState, Seat, Setup, Street } from "./types.ts";
 
 export function startHand(setup: Setup, rng: Rng): HandState {
   return dealHand(setup, shuffle(freshDeck(), rng));

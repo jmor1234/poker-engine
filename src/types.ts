@@ -1,5 +1,5 @@
-import type { Card } from "./cards";
-import type { HandRank } from "./evaluate";
+import type { Card } from "./cards.ts";
+import type { HandRank } from "./evaluate.ts";
 
 /** All money is integer cents. */
 export type Cents = number;

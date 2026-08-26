@@ -1,7 +1,7 @@
 import type { Sql } from "postgres";
-import type { Account, EntryKind, LedgerEntry, Posting } from "../account";
-import { assertHandOwner, assertPostingShape, assertSameEntry, assertSameHand, ConflictError, type Store, validatePosting } from "../store";
-import type { SessionHandRecord } from "../table";
+import type { Account, EntryKind, LedgerEntry, Posting } from "../account.ts";
+import { assertHandOwner, assertPostingShape, assertSameEntry, assertSameHand, ConflictError, type Store, validatePosting } from "../store.ts";
+import type { SessionHandRecord } from "../table.ts";
 
 /** Store on Postgres. Server only: never import this from anything the browser can reach. */
 export class PostgresStore implements Store {

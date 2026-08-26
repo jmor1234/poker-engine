@@ -1,4 +1,4 @@
-import type { Action, HandState, LegalActions, Seat } from "./types";
+import type { Action, HandState, LegalActions, Seat } from "./types.ts";
 
 export function seatAt(state: HandState, i: number): Seat {
   const s = state.seats[i];

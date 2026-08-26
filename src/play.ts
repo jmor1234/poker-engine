@@ -1,8 +1,8 @@
-import { type Account, applyTableMove, claimDailyBonus, createAccount, type LedgerEntry, type Posting } from "./account";
-import type { TableConfig } from "./ladder";
-import type { Store } from "./store";
-import { addChips, assertSessionId, finishHand, type HandResult, join, leave, resume, type Session } from "./table";
-import type { Cents, HandState } from "./types";
+import { type Account, applyTableMove, claimDailyBonus, createAccount, type LedgerEntry, type Posting } from "./account.ts";
+import type { TableConfig } from "./ladder.ts";
+import type { Store } from "./store.ts";
+import { addChips, assertSessionId, finishHand, type HandResult, join, leave, resume, type Session } from "./table.ts";
+import type { Cents, HandState } from "./types.ts";
 
 /**
  * The loop a client runs. Each function is one pure step and one store write. Repeating a function with the same

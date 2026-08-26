@@ -1,4 +1,4 @@
-import type { Cents } from "./types";
+import type { Cents } from "./types.ts";
 
 export const WELCOME_GIFT: Cents = 50_000;
 export const DAILY_BONUS: Cents = 5_000;

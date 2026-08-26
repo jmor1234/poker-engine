@@ -1,8 +1,8 @@
-import { freshDeck } from "./cards";
-import { buyInRange, MAX_BUY_IN_BB, type TableConfig } from "./ladder";
-import { apply, dealHand, startHand } from "./reducer";
-import { seededRng } from "./rng";
-import type { Cents, HandRecord, HandState, SeatSetup, Setup } from "./types";
+import { freshDeck } from "./cards.ts";
+import { buyInRange, MAX_BUY_IN_BB, type TableConfig } from "./ladder.ts";
+import { apply, dealHand, startHand } from "./reducer.ts";
+import { seededRng } from "./rng.ts";
+import type { Cents, HandRecord, HandState, SeatSetup, Setup } from "./types.ts";
 
 export const HERO_SEAT = 0;
 export const SEATS = 6;

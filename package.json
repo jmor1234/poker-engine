@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "test:db": "vitest run --config vitest.db.config.ts",
     "typecheck": "tsc --noEmit",
+    "bots:stats": "node --experimental-strip-types scripts/bot-stats.ts",
     "db:schema": "node --experimental-strip-types scripts/apply-schema.ts",
     "db:schema:prod": "node --experimental-strip-types scripts/apply-schema.ts --prod"
   },

@@ -1,4 +1,4 @@
-import { type Card, rank, suit } from "./cards";
+import { type Card, rank, suit } from "./cards.ts";
 
 export const CATEGORIES = [
   "high card",
