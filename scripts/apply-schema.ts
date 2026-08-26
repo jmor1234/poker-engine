@@ -34,14 +34,19 @@ if (app) {
 }
 
 console.log(`applying schema to ${hostOf(url)} schema ${schema} (${app ? "app target" : "test target"})`);
-const sql = connect(url, 1, undefined, app ? schema : undefined);
-if (app) {
-  await sql.unsafe(`create schema if not exists ${schema}`);
-  if (await isDesignatedTestDatabase(sql)) {
-    console.error(`schema ${schema} carries test_database_marker: it is armed for truncation and cannot hold the app's tables`);
-    await sql.end();
-    process.exit(1);
-  }
+const sql = connect(url, 1, undefined, schema);
+if (app) await sql.unsafe(`create schema if not exists ${schema}`);
+// search_path is a request; the server decides. Prove which schema this connection is really in before writing to it.
+const current = (await sql`select current_schema() as s`)[0]?.s;
+if (current !== schema) {
+  console.error(`refusing to apply: asked for schema ${schema}, connection is in ${String(current)}`);
+  await sql.end();
+  process.exit(1);
+}
+if (app && (await isDesignatedTestDatabase(sql))) {
+  console.error(`schema ${schema} carries test_database_marker: it is armed for truncation and cannot hold the app's tables`);
+  await sql.end();
+  process.exit(1);
 }
 await sql.unsafe(readFileSync(fileURLToPath(new URL("../src/db/schema.sql", import.meta.url)), "utf8"));
 if (!app) await sql`create table if not exists test_database_marker (designated boolean primary key default true)`;

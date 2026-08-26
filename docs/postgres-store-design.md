@@ -29,7 +29,9 @@ as a startup parameter (`connect`'s `schema` argument, postgres.js's `connection
 unqualified, so it resolves through the connection's own `search_path`: a connection into the app's schema is never
 designated, and the suite can never truncate the app's tables. That is the invariant, and it holds whether or not the
 two URLs name the same database. `npm run db:schema:app -- --schema app` creates the schema and applies `schema.sql`
-into it.
+into it. Because `search_path` is a request the server may ignore, both ends assert the schema they are actually in
+before touching anything: the app's store builder, the schema script for either target, and the suite's `beforeAll`,
+which also checks that the marker and the tables resolve on its own connection.
 
 ## Layout
 

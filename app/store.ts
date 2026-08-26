@@ -30,5 +30,19 @@ async function build(): Promise<Store> {
   if (!url) throw new Error("DATABASE_URL must be set");
   const { connect } = await import("../src/db/connect");
   const { PostgresStore } = await import("../src/db/postgres-store");
-  return new PostgresStore(connect(url, POOL_MAX, join(process.cwd(), "certs", "supabase-ca.crt"), SCHEMA));
+  const { isDesignatedTestDatabase } = await import("../src/db/test-guard");
+  const sql = connect(url, POOL_MAX, join(process.cwd(), "certs", "supabase-ca.crt"), SCHEMA);
+  // search_path is a request, not a guarantee: a server that ignored or overrode it would land the app in `public`,
+  // which the test suite truncates. Prove where we are before anything reads or writes.
+  try {
+    const schema = (await sql`select current_schema() as s`)[0]?.s;
+    if (schema !== SCHEMA) throw new Error(`expected to be in schema ${SCHEMA}, connection is in ${String(schema)}`);
+    if (await isDesignatedTestDatabase(sql)) {
+      throw new Error(`schema ${SCHEMA} carries test_database_marker: it is armed for truncation and cannot hold the app's tables`);
+    }
+  } catch (e) {
+    await sql.end();
+    throw e;
+  }
+  return new PostgresStore(sql);
 }

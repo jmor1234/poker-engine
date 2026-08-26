@@ -17,10 +17,16 @@ if (!url) {
     test("skipped", () => {});
   });
 } else {
-  const sql = connect(url, 10);
+  const sql = connect(url, 10, undefined, "public");
 
   beforeAll(async () => {
+    // The marker and the tables must be the same schema's, and it must be the suite's own. Otherwise a truncate
+    // authorized by a marker in one schema could land on tables in another.
+    expect((await sql`select current_schema() as s`)[0]?.s).toBe("public");
     await assertDesignatedTestDatabase(sql);
+    const [row] = await sql`select to_regclass('test_database_marker') as m, to_regclass('accounts') as a`;
+    expect(row?.m).toBeTruthy();
+    expect(row?.a).toBeTruthy();
   });
 
   afterAll(async () => {
