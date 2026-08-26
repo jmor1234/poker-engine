@@ -1,0 +1,41 @@
+# Postgres Store Design
+
+The second `Store` implementation, on Supabase Postgres. The design is fixed in `store-design.md`; this document covers what a real database adds, and it supersedes the schema sketch there.
+
+## What fundamentally matters
+
+1. The same contract suite passes unchanged against the real database, observably: the run reports tests passed, not skipped.
+2. The constraints the memory store enforces in code are enforced by the database where the database can: primary keys, CHECK constraints, one transaction per posting.
+3. The connection string is a secret that never touches the repo or the browser, and a test run can never truncate a database that is not designated for tests.
+
+## Fixed decisions
+
+- One dependency: `postgres` (postgres.js). No ORM. Three tables and eight queries do not justify Drizzle's config, codegen, and migration tooling; plain SQL in one file is smaller and is typechecked with everything else. The overview names Drizzle; adding it later is mechanical if the app's query surface grows.
+- Connection: Supabase's direct host is IPv6-only and unreachable from an IPv4-only machine, so the session-mode pooler URL (port 5432) is the URL for development and tests. TLS is set to `require` in code, not left to the URL.
+- Schema is `src/db/schema.sql`, applied by `npm run db:schema`, idempotent (`create table if not exists`). It enables row level security on every table with no policies, so nothing is readable through Supabase's Data API even if a table is exposed; the owner connection bypasses RLS. Constraints: `bankroll >= 0`, `version >= 0`, `kind` in the four entry kinds, NOT NULL everywhere a value is required. Nullable columns: `accounts.last_bonus_at`, `ledger.session_id`.
+- Money and time columns are `bigint` read back as JS numbers; cents and epoch milliseconds fit a safe integer. postgres.js returns bigint as strings by default, so the store casts on read in one mapping function per table.
+- `hands` stores the record as a single `record jsonb` column beside the key and `saved_seq bigserial`. Read mapping is `row.record`; no reassembly, no drift.
+- `postEntry` is one transaction for both branches. Update: select the account row, run the shared `validatePosting`, then `update accounts set ... where user_id = $1 and version = $expected`; zero rows updated is `ConflictError`; then insert the ledger row. Creation: `validatePosting` with no stored row, then insert; a unique violation is `ConflictError`. No row lock: the conditional update already yields exactly one winner under concurrency, and the ledger primary key `(user_id, version)` makes a second write impossible.
+- `saveHand` asserts ownership with the same helper the memory store uses (`assertHandOwner`, in `store.ts`), then `insert ... on conflict do nothing`.
+- Reads: `entries` orders by `version`; `handsBySession` by `hand_index`; `handsByBot` selects the user's hands by `saved_seq` and filters seats 1 to 5 in JS, as the memory store does. Every nullable column maps to an absent property, never `null`.
+- Pool `max` is 10, above the contract suite's widest fan-out, so its `Promise.all` races run on real concurrent connections. The DB test asserts the pool size before running the suite.
+- `src/index.ts` never exports anything under `src/db`; a test asserts it. The app imports `PostgresStore` from `src/db/postgres-store` on the server only.
+- Tests read `TEST_DATABASE_URL`, never `DATABASE_URL`. `test/setup.ts` loads `.env.local` for the vitest process. `npm test` skips the DB suite with a printed reason when the variable is absent; `npm run test:db` fails instead of skipping. Before truncating, the suite checks `current_database()` and refuses unless the URL was explicitly designated by the variable name. For now the hosted project is development-only and holds no user data; when the app deploys, production is a separate project whose URL is never placed in `TEST_DATABASE_URL`.
+
+## Layout
+
+```
+src/db/schema.sql           tables, constraints, RLS
+src/db/postgres-store.ts    PostgresStore(sql)
+scripts/apply-schema.ts     npm run db:schema
+test/setup.ts               loads .env.local
+test/postgres-store.test.ts contract suite against TEST_DATABASE_URL
+```
+
+## Testing
+
+The contract suite, unchanged, against the live database. The `Promise.all` cases in it are the concurrency proof once the pool is real. Plus: the barrel-export guard.
+
+## Out of scope
+
+Auth, the app's server routes, RLS policies beyond enable, migrations tooling (the schema file is idempotent and there is one environment), transaction-mode pooling.

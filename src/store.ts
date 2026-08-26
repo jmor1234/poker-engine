@@ -61,6 +61,11 @@ export function validatePosting(stored: Account | undefined, expected: Account |
   return next;
 }
 
+/** The hero sits at seat 0 and the hero id is the user id. Every store checks this before writing a hand. */
+export function assertHandOwner(userId: string, record: SessionHandRecord): void {
+  if (record.setup.seats[0]?.playerId !== userId) throw new Error("hand does not belong to this user");
+}
+
 export class MemoryStore implements Store {
   private accounts = new Map<string, Account>();
   private ledger = new Map<string, LedgerEntry[]>();
@@ -91,7 +96,7 @@ export class MemoryStore implements Store {
   }
 
   async saveHand(userId: string, record: SessionHandRecord): Promise<void> {
-    if (record.setup.seats[0]?.playerId !== userId) throw new Error("hand does not belong to this user");
+    assertHandOwner(userId, record);
     const user = this.hands.get(userId) ?? new Map<string, Map<number, SessionHandRecord>>();
     const session = user.get(record.sessionId) ?? new Map<number, SessionHandRecord>();
     if (!session.has(record.handIndex)) {

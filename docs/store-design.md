@@ -41,7 +41,7 @@ interface Store {
 }
 ```
 
-## Schema sketch (for the Supabase increment)
+## Schema sketch (superseded by `postgres-store-design.md`, kept for the constraints it decided)
 
 Cents fit a JS safe integer, so columns are plain `integer`/`bigint` read back as numbers, never as strings or BigInt.
 

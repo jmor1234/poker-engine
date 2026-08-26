@@ -1,0 +1,100 @@
+import type { Sql } from "postgres";
+import type { Account, EntryKind, LedgerEntry, Posting } from "../account";
+import { assertHandOwner, ConflictError, type Store, validatePosting } from "../store";
+import type { SessionHandRecord } from "../table";
+
+/** Store on Postgres. Server only: never import this from anything the browser can reach. */
+export class PostgresStore implements Store {
+  constructor(private readonly sql: Sql) {}
+
+  async getAccount(userId: string): Promise<Account | undefined> {
+    const rows = await this.sql<AccountRow[]>`select user_id, bankroll, last_bonus_at, version from accounts where user_id = ${userId}`;
+    return rows[0] && toAccount(rows[0]);
+  }
+
+  async postEntry(expected: Account | undefined, posting: Posting): Promise<void> {
+    await this.sql.begin(async (tx) => {
+      const rows = await tx<AccountRow[]>`select user_id, bankroll, last_bonus_at, version from accounts where user_id = ${posting.account.userId}`;
+      const stored = rows[0] && toAccount(rows[0]);
+      const next = validatePosting(stored, expected, posting);
+      const lastBonusAt = next.lastBonusAt ?? null;
+      if (expected === undefined) {
+        try {
+          await tx`insert into accounts (user_id, bankroll, last_bonus_at, version) values (${next.userId}, ${next.bankroll}, ${lastBonusAt}, ${next.version})`;
+        } catch (e) {
+          if (isUniqueViolation(e)) throw new ConflictError(`account ${next.userId} already exists`);
+          throw e;
+        }
+      } else {
+        const updated = await tx`update accounts set bankroll = ${next.bankroll}, last_bonus_at = ${lastBonusAt}, version = ${next.version}
+          where user_id = ${next.userId} and version = ${expected.version}`;
+        if (updated.count !== 1) throw new ConflictError(`account ${next.userId} changed`);
+      }
+      const e = posting.entry;
+      await tx`insert into ledger (user_id, version, kind, amount, at, session_id)
+        values (${next.userId}, ${next.version}, ${e.kind}, ${e.amount}, ${e.at}, ${e.sessionId ?? null})`;
+    });
+  }
+
+  async entries(userId: string): Promise<LedgerEntry[]> {
+    const rows = await this.sql<LedgerRow[]>`select user_id, kind, amount, at, session_id from ledger where user_id = ${userId} order by version`;
+    return rows.map(toEntry);
+  }
+
+  async saveHand(userId: string, record: SessionHandRecord): Promise<void> {
+    assertHandOwner(userId, record);
+    await this.sql`insert into hands (user_id, session_id, hand_index, record)
+      values (${userId}, ${record.sessionId}, ${record.handIndex}, ${this.sql.json(record as never)})
+      on conflict do nothing`;
+  }
+
+  async handsBySession(userId: string, sessionId: string): Promise<SessionHandRecord[]> {
+    const rows = await this.sql<HandRow[]>`select record from hands where user_id = ${userId} and session_id = ${sessionId} order by hand_index`;
+    return rows.map((r) => r.record);
+  }
+
+  async handsByBot(userId: string, botId: string): Promise<SessionHandRecord[]> {
+    const rows = await this.sql<HandRow[]>`select record from hands where user_id = ${userId} order by saved_seq`;
+    return rows.map((r) => r.record).filter((r) => r.setup.seats.slice(1).some((s) => s.playerId === botId));
+  }
+}
+
+interface AccountRow {
+  user_id: string;
+  bankroll: string | number;
+  last_bonus_at: string | number | null;
+  version: string | number;
+}
+interface LedgerRow {
+  user_id: string;
+  kind: EntryKind;
+  amount: string | number;
+  at: string | number;
+  session_id: string | null;
+}
+interface HandRow {
+  record: SessionHandRecord;
+}
+
+/** bigint columns arrive as strings; cents and epoch milliseconds fit a safe integer. */
+function int(v: string | number): number {
+  const n = Number(v);
+  if (!Number.isSafeInteger(n)) throw new Error(`column value ${v} is not a safe integer`);
+  return n;
+}
+
+function toAccount(r: AccountRow): Account {
+  const a: Account = { userId: r.user_id, bankroll: int(r.bankroll), version: int(r.version) };
+  if (r.last_bonus_at !== null) a.lastBonusAt = int(r.last_bonus_at);
+  return a;
+}
+
+function toEntry(r: LedgerRow): LedgerEntry {
+  const e: LedgerEntry = { userId: r.user_id, kind: r.kind, amount: int(r.amount), at: int(r.at) };
+  if (r.session_id !== null) e.sessionId = r.session_id;
+  return e;
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { code?: string }).code === "23505";
+}

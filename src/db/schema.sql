@@ -1,0 +1,32 @@
+-- Idempotent. Applied with `npm run db:schema`. Money and time are bigint cents / epoch milliseconds.
+
+create table if not exists accounts (
+  user_id       text    primary key,
+  bankroll      bigint  not null check (bankroll >= 0),
+  last_bonus_at bigint,
+  version       bigint  not null check (version >= 0)
+);
+
+create table if not exists ledger (
+  user_id    text   not null references accounts (user_id),
+  version    bigint not null,
+  kind       text   not null check (kind in ('welcome', 'bonus', 'buyIn', 'cashOut')),
+  amount     bigint not null,
+  at         bigint not null,
+  session_id text,
+  primary key (user_id, version)
+);
+
+create table if not exists hands (
+  user_id    text      not null,
+  session_id text      not null,
+  hand_index bigint    not null,
+  saved_seq  bigserial not null,
+  record     jsonb     not null,
+  primary key (user_id, session_id, hand_index)
+);
+
+-- No policies: nothing is readable through the Data API. The owner connection bypasses RLS.
+alter table accounts enable row level security;
+alter table ledger   enable row level security;
+alter table hands    enable row level security;
