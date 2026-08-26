@@ -1,7 +1,7 @@
-import { type Account, applyTableMove, claimDailyBonus, createAccount, type Posting } from "./account";
+import { type Account, applyTableMove, claimDailyBonus, createAccount, type LedgerEntry, type Posting } from "./account";
 import type { TableConfig } from "./ladder";
 import type { Store } from "./store";
-import { addChips, finishHand, type HandResult, join, leave, type Session } from "./table";
+import { addChips, assertSessionId, finishHand, type HandResult, join, leave, type Session } from "./table";
 import type { Cents, HandState } from "./types";
 
 /**
@@ -37,13 +37,27 @@ export async function sitDown(
   now: number,
 ): Promise<{ account: Account; session: Session }> {
   const move = join(table, sessionId, account.userId, botIds, buyIn, account.bankroll);
-  const posted = await postMove(store, account, sessionId, applyTableMove(account, move.bankrollDelta, sessionId, move.key, now), false);
+  const ledger = await store.entries(account.userId);
+  if (ledger.some((e) => e.key === `${sessionId}:leave`)) throw new Error(`session ${sessionId} has already ended`);
+  if (ledger.some((e) => e.key === move.key)) {
+    // The join landed but the answer was lost. The fresh session is deterministic, and it is still the truth as long
+    // as nothing has happened in the sitting: no hand saved, no top-up, no leave. Then, and only then, hand it back.
+    const untouched = !ledger.some((e) => e.key.startsWith(`${sessionId}:`) && e.key !== move.key);
+    if (untouched && (await store.handsBySession(account.userId, sessionId)).length === 0) {
+      return { account: await store.postEntry(account, applyTableMove(account, move.bankrollDelta, sessionId, move.key, now)), session: move.session };
+    }
+    throw new AlreadyAppliedError(`${move.key} was already applied and the sitting has moved on`);
+  }
+  const posted = await postMove(store, account, ledger, sessionId, applyTableMove(account, move.bankrollDelta, sessionId, move.key, now));
   return { account: posted, session: move.session };
 }
 
 export async function topUp(store: Store, account: Account, session: Session, amount: Cents, now: number): Promise<{ account: Account; session: Session }> {
+  assertSessionId(session.sessionId);
   const move = addChips(session, amount, account.bankroll);
-  const posted = await postMove(store, account, session.sessionId, applyTableMove(account, move.bankrollDelta, session.sessionId, move.key, now), true);
+  const ledger = await store.entries(account.userId);
+  if (!ledger.some((e) => e.key === `${session.sessionId}:join`)) throw new Error(`session ${session.sessionId} was never joined`);
+  const posted = await postMove(store, account, ledger, session.sessionId, applyTableMove(account, move.bankrollDelta, session.sessionId, move.key, now));
   return { account: posted, session: move.session };
 }
 
@@ -52,6 +66,7 @@ export async function topUp(store: Store, account: Account, session: Session, am
  * session, so it must exist even when no chips come back. The caller discards the session.
  */
 export async function leaveTable(store: Store, account: Account, session: Session, now: number): Promise<Account> {
+  assertSessionId(session.sessionId);
   const move = leave(session);
   const ledger = await store.entries(account.userId);
   if (!ledger.some((e) => e.key === `${session.sessionId}:join`)) throw new Error(`session ${session.sessionId} was never joined`);
@@ -66,16 +81,14 @@ export async function settleHand(store: Store, account: Account, session: Sessio
 }
 
 /**
- * Post a chips-to-table move. The sitting must be open (joined, not left), and the move must actually land: if the
- * store reports it already applied, no session is returned, because the one the caller holds is stale.
+ * Post a chips-to-table move against a ledger already read. The sitting must not have been left, and the move must
+ * actually land now: if the store reports it already applied, no session is returned, because the one the caller
+ * holds is stale. `seen` catches the ordinary replay; the version check catches the race where the same key lands
+ * between the read and the write (the store then dedups and returns a version that is not exactly one ahead).
  */
-async function postMove(store: Store, account: Account, sessionId: string, posting: Posting, requireJoin: boolean): Promise<Account> {
-  const ledger = await store.entries(account.userId);
-  if (requireJoin && !ledger.some((e) => e.key === `${sessionId}:join`)) throw new Error(`session ${sessionId} was never joined`);
+async function postMove(store: Store, account: Account, ledger: LedgerEntry[], sessionId: string, posting: Posting): Promise<Account> {
   if (ledger.some((e) => e.key === `${sessionId}:leave`)) throw new Error(`session ${sessionId} has already ended`);
   const seen = ledger.some((e) => e.key === posting.entry.key);
-  // The store judges a key hit (same posting: applied; different posting: error). Then: a write that landed just now
-  // is exactly one version ahead of what the client held; anything else was a dedup, and no session may be returned.
   const posted = await store.postEntry(account, posting);
   if (seen || posted.version !== account.version + 1) {
     throw new AlreadyAppliedError(`${posting.entry.key} was already applied; the session value is stale`);

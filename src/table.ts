@@ -60,6 +60,8 @@ export function join(
 
 /** Top-up or re-buy between hands. Must not exceed the table maximum; from zero it must reach the minimum. */
 export function addChips(session: Session, amount: Cents, bankroll: Cents): MoneyMove {
+  assertSessionId(session.sessionId);
+  if (!Number.isInteger(session.moves) || session.moves < 0) throw new Error("session moves must be a non-negative integer");
   assertAmount(amount, bankroll);
   const { min, max } = buyInRange(session.table);
   const hero = heroSeat(session);

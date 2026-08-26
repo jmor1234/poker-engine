@@ -95,12 +95,17 @@ test("a stale account conflicts and moves nothing; after a re-read the same requ
   expect(account.bankroll).toBe(45_000);
 });
 
-test("a replay of a funding move posts nothing and hands back no session", async () => {
+test("a replay of a funding move posts nothing; a session is handed back only while the sitting is untouched", async () => {
   const store = new MemoryStore();
   const account = await openAccount(store, "u1", T0);
   const first = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1);
-  // the client never saw the answer (or holds a stale value) and asks again with the same inputs:
-  // the bankroll is already right, and no fresh stack may be synthesized for an open sitting
+  // the client never saw the answer and asks again: nothing has happened in the sitting, so the deterministic
+  // fresh session is still the truth and is returned, with no second posting
+  const again = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1);
+  expect(again).toStrictEqual(first);
+  expect((await store.entries("u1")).filter((e) => e.kind === "buyIn").length).toBe(1);
+  // once a hand has been saved, the same replay must not synthesize a fresh stack
+  await settleHand(store, first.account, first.session, playOut(first.session, 1));
   await expect(sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1)).rejects.toBeInstanceOf(AlreadyAppliedError);
   await expect(sitDown(store, first.account, kitchen, "s1", bots, 10_000, T0 + 1)).rejects.toBeInstanceOf(AlreadyAppliedError);
   expect((await store.entries("u1")).filter((e) => e.kind === "buyIn").length).toBe(1);
@@ -111,6 +116,12 @@ test("a replay of a funding move posts nothing and hands back no session", async
   expect(t1.account).toStrictEqual(await store.getAccount("u1"));
   // a top-up for a session that was never joined is refused before any money moves
   await expect(topUp(store, t1.account, { ...t1.session, sessionId: "ghost" }, 500, T0 + 3)).rejects.toThrow(/never joined/);
+  // and once a top-up has landed, a join replay is no longer untouched
+  await expect(sitDown(store, t1.account, kitchen, "s1", bots, 10_000, T0 + 1)).rejects.toBeInstanceOf(AlreadyAppliedError);
+  // ledger keys cannot be forged through the session value: ids and move counters are validated where they are used
+  await expect(topUp(store, t1.account, { ...t1.session, moves: "join" as unknown as number }, 500, T0 + 4)).rejects.toThrow(/moves/);
+  await expect(topUp(store, t1.account, { ...t1.session, sessionId: "s1:add" }, 500, T0 + 4)).rejects.toThrow(/sessionId/);
+  await expect(leaveTable(store, t1.account, { ...t1.session, sessionId: "s1 " }, T0 + 4)).rejects.toThrow(/sessionId/);
   expect((await store.entries("u1")).length).toBe(3);
 });
 
