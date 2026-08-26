@@ -19,7 +19,12 @@ export function hand(userId: string, sessionId: string, handIndex: number, bots 
       seed: handIndex,
       seats: [{ playerId: userId, stack: 10_000 }, ...bots.map((playerId) => ({ playerId, stack: 15_000 }))],
     },
-    events: [],
+    events: [
+      { type: "handStarted", setup: { smallBlind: 50, bigBlind: 100, button: 0, seats: [{ playerId: userId, stack: 10_000 }], handId: `${sessionId}#${handIndex}`, seed: handIndex } },
+      { type: "action", seat: 1, action: { type: "raise", to: 300 }, amount: 300, thinkMs: 420 },
+      { type: "streetDealt", street: "flop", cards: [1, 2, 3] },
+      { type: "handComplete", stacks: [10_000, 15_000, 15_000, 15_000, 15_000, 15_000] },
+    ],
   };
 }
 
@@ -214,6 +219,12 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       const replayed = hand("u1", "s1", 0);
       replayed.events = [{ type: "handComplete", stacks: [1, 2, 3, 4, 5, 6] }];
       await expect(store.saveHand("u1", replayed)).rejects.toThrow(/different record/);
+      // same seed and events, different setup: still a different record
+      const reseated = hand("u1", "s1", 0);
+      reseated.setup.seats[1]!.playerId = "someone-else";
+      await expect(store.saveHand("u1", reseated)).rejects.toThrow(/different record/);
+      // and a byte-identical record built fresh (object key order is irrelevant) is still a no-op
+      await store.saveHand("u1", hand("u1", "s1", 0));
       expect((await store.handsBySession("u1", "s1")).length).toBe(1);
     });
 

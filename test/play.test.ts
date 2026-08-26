@@ -61,8 +61,9 @@ test("a scripted sitting: the ledger holds exactly the moves made, hands are sav
     }
     const state = playOut(session, 1000 + hand);
     const result = await settleHand(store, account, session, state);
-    // saving twice is a no-op: the store holds one record per index (asserted below)
-    await settleHand(store, account, session, state);
+    // saving twice is a no-op: the store holds one record per index (asserted below), and the retry returns the same result
+    const again = await settleHand(store, account, session, state);
+    expect(again.session).toStrictEqual(result.session);
     session = result.session;
     expect((await store.handsBySession("u1", "s1")).length).toBe(hand + 1);
   }
@@ -73,7 +74,9 @@ test("a scripted sitting: the ledger holds exactly the moves made, hands are sav
 
   const entries = await store.entries("u1");
   const counts = entries.reduce<Record<string, number>>((c, e) => ({ ...c, [e.kind]: (c[e.kind] ?? 0) + 1 }), {});
-  expect(counts).toEqual({ welcome: 1, bonus: 1, buyIn: 1 + topUps, ...(stack > 0 ? { cashOut: 1 } : {}) });
+  // leaving always posts, even a zero cash-out when busted: the leave entry is what closes the session
+  expect(counts).toEqual({ welcome: 1, bonus: 1, buyIn: 1 + topUps, cashOut: 1 });
+  expect(entries.at(-1)).toMatchObject({ kind: "cashOut", amount: stack, key: "s1:leave" });
   expect(entries.reduce((t, e) => t + e.amount, 0)).toBe(account.bankroll);
   expect(account).toStrictEqual(await store.getAccount("u1"));
   expect(hand).toBeGreaterThan(5);
@@ -121,18 +124,35 @@ test("a reused key with a different amount, and a session that already ended, ar
   expect(left).toStrictEqual(await store.getAccount("u1"));
 });
 
-test("a busted hero leaves with no posting; a re-dealt settled hand is refused", async () => {
+test("a busted hero's leave posts a zero cash-out that closes the session; a re-dealt settled hand is refused", async () => {
   const store = new MemoryStore();
   let account = await openAccount(store, "u1", T0);
   let session: Session;
   ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 6_000, T0 + 1));
   const busted: Session = { ...session, seats: session.seats.map((s, i) => (i === 0 ? { ...s, stack: 0 } : s)) };
-  expect(await leaveTable(store, account, busted, T0 + 2)).toStrictEqual(account);
-  expect((await store.entries("u1")).filter((e) => e.kind === "cashOut").length).toBe(0);
+  const left = await leaveTable(store, account, busted, T0 + 2);
+  expect(left.bankroll).toBe(account.bankroll);
+  expect((await store.entries("u1")).at(-1)).toMatchObject({ kind: "cashOut", amount: 0, key: "s1:leave" });
+  // the busted sitting cannot be resurrected for free under the same sessionId
+  await expect(sitDown(store, left, kitchen, "s1", bots, 6_000, T0 + 3)).rejects.toThrow(/already ended/);
+  // nor topped up from a stale session value with a never-used move key
+  await expect(topUp(store, left, { ...session, moves: 7 }, 500, T0 + 4)).rejects.toThrow(/already ended/);
+  expect((await store.entries("u1")).length).toBe(3);
 
   const state = playOut(session, 7);
   await settleHand(store, account, session, state);
   const redealt = playOut(session, 8);
   await expect(settleHand(store, account, session, redealt)).rejects.toThrow(/different record/);
   expect((await store.handsBySession("u1", "s1")).length).toBe(1);
+});
+
+test("settleHand writes under the authenticated account, not the session's own seat", async () => {
+  const store = new MemoryStore();
+  const account = await openAccount(store, "u1", T0);
+  const other = await openAccount(store, "u2", T0);
+  const { session } = await sitDown(store, account, kitchen, "s1", bots, 6_000, T0 + 1);
+  const state = playOut(session, 3);
+  await expect(settleHand(store, other, session, state)).rejects.toThrow(/belong/);
+  expect(await store.handsBySession("u1", "s1")).toEqual([]);
+  expect(await store.handsBySession("u2", "s1")).toEqual([]);
 });

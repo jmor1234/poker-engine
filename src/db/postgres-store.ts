@@ -63,7 +63,10 @@ export class PostgresStore implements Store {
       } catch (err) {
         // Not a ConflictError: the account row was updated by version, so a ledger row at this version means the
         // ledger was written outside the protocol. Retrying cannot fix it; a caller must not treat it as a lost race.
-        if (isUniqueViolation(err)) throw new Error(`ledger corruption: version ${next.version} already exists for ${next.userId}`);
+        if (isUniqueViolation(err)) {
+          const which = (err as { constraint_name?: string }).constraint_name ?? "unique constraint";
+          throw new Error(`ledger corruption: ${which} rejected version ${next.version} key ${e.key} for ${next.userId}`);
+        }
         throw err;
       }
       return next;
@@ -77,6 +80,8 @@ export class PostgresStore implements Store {
 
   async saveHand(userId: string, record: SessionHandRecord): Promise<void> {
     assertHandOwner(userId, record);
+    // One transaction under READ COMMITTED (Postgres's default, and what the pool uses): the re-read after a
+    // do-nothing insert sees the row that caused the conflict.
     await this.sql.begin(async (tx) => {
       const inserted = await tx`insert into hands (user_id, session_id, hand_index, record)
         values (${userId}, ${record.sessionId}, ${record.handIndex}, ${tx.json(record as never)})

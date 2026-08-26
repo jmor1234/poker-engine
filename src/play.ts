@@ -39,10 +39,12 @@ export async function topUp(store: Store, account: Account, session: Session, am
   return { account: posted, session: move.session };
 }
 
-/** Cash out and end the sitting. A busted hero posts nothing. The caller discards the session. */
+/**
+ * Cash out and end the sitting. A busted hero posts a zero cash-out: the `leave` entry is the sentinel that closes the
+ * session, so it must exist even when no chips come back. The caller discards the session.
+ */
 export async function leaveTable(store: Store, account: Account, session: Session, now: number): Promise<Account> {
   const move = leave(session);
-  if (move.bankrollDelta === 0) return account;
   return store.postEntry(account, applyTableMove(account, move.bankrollDelta, session.sessionId, move.key, now));
 }
 
@@ -54,14 +56,11 @@ export async function settleHand(store: Store, account: Account, session: Sessio
 }
 
 /**
- * Post a chips-to-table move. If the store reports it already applied (same key, no version change), the sitting must
- * still be open: a session that has been left cannot be funded again from a stale value.
+ * Post a chips-to-table move. The sitting must still be open: once a session has its `leave` entry, no value held by
+ * the client for that session (stale or not, replayed or new) can fund it again.
  */
 async function postMove(store: Store, account: Account, sessionId: string, posting: Posting): Promise<Account> {
-  const posted = await store.postEntry(account, posting);
-  if (posted.version === account.version) {
-    const left = (await store.entries(account.userId)).some((e) => e.key === `${sessionId}:leave`);
-    if (left) throw new Error(`session ${sessionId} has already ended`);
-  }
-  return posted;
+  const left = (await store.entries(account.userId)).some((e) => e.key === `${sessionId}:leave`);
+  if (left) throw new Error(`session ${sessionId} has already ended`);
+  return store.postEntry(account, posting);
 }
