@@ -1,0 +1,58 @@
+# Store Design
+
+The seam between the pure package and durable storage. The client runs the engine, the table, and the account layer; the store persists what they produce and enforces the few constraints a pure layer cannot.
+
+## What fundamentally matters
+
+1. Three durable facts: accounts, ledger entries, hand records. Nothing else is stored in v1.
+2. Constraints only a store can enforce: one account per user; money moves serialized per account so a stale or replayed posting can never apply twice; a hand stored once per (user, session, index) with resubmission a no-op; every read scoped to its owner.
+3. One contract: an interface small enough to implement twice, with one test suite that every implementation passes. In-memory now, Supabase next, both against the same tests.
+
+## Fixed decisions
+
+- The store is async (`Promise`) because the real one is.
+- `Account` carries a `version`, an integer the store increments on every write. The pure account layer copies it through untouched. Money writes are one primitive: `postEntry(expected, posting)`. With `expected` undefined it creates the account (conflict if one exists). Otherwise it writes the entry and the new account only if the stored account's `version` equals `expected.version`, and throws `ConflictError` if not. A version compare is monotonic, so a replayed posting after an intervening pair of moves that restored the balance still conflicts. The entry's dedup key is `(userId, version)`.
+- `postEntry` asserts what the pure layer should have produced before writing: the three `userId`s agree, `posting.account.bankroll === expected.bankroll + posting.entry.amount`, the result is a non-negative safe integer, and a bonus entry is rejected if the stored `lastBonusAt` is already in the same UTC day as `entry.at` (reusing `utcDay`). The pure layer gates on what the client read; the store gates on what is actually stored.
+- `saveHand(userId, record)` is insert-if-absent on `(userId, sessionId, handIndex)`. A resubmission is a no-op, identical or not: first write wins. It asserts `record.setup.seats[0].playerId === userId`, since the table layer seats the hero at 0 and the hero id is the user id; this convention is now load-bearing for storage and is noted in the table design.
+- Reads: `getAccount(userId)`, `entries(userId)` in write order, `handsBySession(userId, sessionId)` by hand index, `handsByBot(userId, botId)` in save order. Save order is store-assigned (insertion order in memory, an insert timestamp column in Postgres), which is the only cross-implementation order a clock-free record allows. Every read is scoped by user.
+- Everything returned is a copy; everything stored is a copy.
+- Trust: in v1 the store believes the client, because there is no real money and no other player to cheat. The record shape allows server-side recomputation of bankroll deltas from events; that is a later hardening.
+- The Supabase implementation and Drizzle schema wait for a Supabase project to exist. They are not stubbed. The schema is sketched below so the constraints are decided now.
+
+## Layout
+
+```
+src/store.ts            Store, ConflictError, MemoryStore
+test/store-contract.ts  the contract suite as a function of a store factory
+test/store.test.ts      runs the contract against MemoryStore
+```
+
+## Interface
+
+```ts
+interface Store {
+  getAccount(userId): Promise<Account | undefined>
+  postEntry(expected: Account | undefined, posting: Posting): Promise<void>
+  entries(userId): Promise<LedgerEntry[]>
+  saveHand(userId, record: SessionHandRecord): Promise<void>
+  handsBySession(userId, sessionId): Promise<SessionHandRecord[]>
+  handsByBot(userId, botId): Promise<SessionHandRecord[]>
+}
+```
+
+## Schema sketch (for the Supabase increment)
+
+Cents fit a JS safe integer, so columns are plain `integer`/`bigint` read back as numbers, never as strings or BigInt.
+
+- `accounts(user_id pk, bankroll, last_bonus_at null, version)`.
+- `ledger(user_id, version, kind, amount, at, session_id null, primary key (user_id, version))`.
+- `hands(user_id, session_id, hand_index, table_id, seed, saved_at default now(), setup jsonb, events jsonb, primary key (user_id, session_id, hand_index))`. The per-bot query needs an index; chosen when it is built and measured.
+- `postEntry` is one transaction: `update accounts set ... where user_id = ? and version = ?`, zero rows updated is the conflict, then the entry insert. Creation is an insert whose unique violation is the conflict.
+
+## Testing
+
+The contract suite, as a function of a factory: create then duplicate create conflicts; a stale `expected` conflicts and writes no entry; `Promise.all` of N bonus claims from the same read yields exactly one success, N-1 conflicts, one entry; the same for N cash-outs; a same-day bonus from a fresh read is rejected; wrong arithmetic and cross-user postings are rejected; `sum(entries) === bankroll` after every write; `saveHand` twice stores once; two users under the same (session, index) both store and each reads only their own; `handsBySession` in index order across interleaved sessions; `handsByBot` only where that bot was seated and only that user's; inputs mutated after a write and outputs mutated after a read leave stored data unchanged.
+
+## Out of scope
+
+Auth, the Supabase client, the Drizzle schema file, server-side recomputation.

@@ -11,6 +11,8 @@ export interface Account {
   bankroll: Cents;
   /** Epoch milliseconds of the last daily bonus claim. */
   lastBonusAt?: number;
+  /** Incremented by the store on every write. This layer copies it through untouched. */
+  version: number;
 }
 
 export type EntryKind = "welcome" | "bonus" | "buyIn" | "cashOut";
@@ -32,7 +34,7 @@ export interface Posting {
 export function createAccount(userId: string, now: number): Posting {
   assertTime(now);
   if (typeof userId !== "string" || userId.length === 0 || userId.length > 128) throw new Error("userId must be a string of 1..128 characters");
-  return post({ userId, bankroll: 0 }, "welcome", WELCOME_GIFT, now);
+  return post({ userId, bankroll: 0, version: 0 }, "welcome", WELCOME_GIFT, now);
 }
 
 /** UTC calendar day as an integer index. The one place the day boundary is defined. */

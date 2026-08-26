@@ -24,7 +24,7 @@ test("constants match the spec: $500 welcome, $50 daily bonus", () => {
 
 test("a new account has the welcome gift and one ledger entry", () => {
   const { account, entry } = createAccount("u1", T0);
-  expect(account).toEqual({ userId: "u1", bankroll: 50_000 });
+  expect(account).toEqual({ userId: "u1", bankroll: 50_000, version: 0 });
   expect(entry).toEqual({ userId: "u1", kind: "welcome", amount: 50_000, at: T0 });
   expect(() => createAccount("", T0)).toThrow(/userId/);
 });
@@ -76,17 +76,17 @@ test("now is validated everywhere it is taken, including a unit-mistake upper bo
 
 test("accounts rehydrated from storage: a bad lastBonusAt throws instead of silently locking the bonus", () => {
   for (const bad of [NaN, -1, 1.5, T0 * 1000]) {
-    expect(() => canClaimDailyBonus({ userId: "u1", bankroll: 0, lastBonusAt: bad }, T0)).toThrow(/lastBonusAt/);
+    expect(() => canClaimDailyBonus({ userId: "u1", bankroll: 0, version: 0, lastBonusAt: bad }, T0)).toThrow(/lastBonusAt/);
   }
-  expect(canClaimDailyBonus({ userId: "u1", bankroll: 0, lastBonusAt: T0 - DAY }, T0)).toBe(true);
-  expect(canClaimDailyBonus({ userId: "u1", bankroll: 0, lastBonusAt: T0 }, T0)).toBe(false);
+  expect(canClaimDailyBonus({ userId: "u1", bankroll: 0, version: 0, lastBonusAt: T0 - DAY }, T0)).toBe(true);
+  expect(canClaimDailyBonus({ userId: "u1", bankroll: 0, version: 0, lastBonusAt: T0 }, T0)).toBe(false);
 });
 
 test("magnitudes are safe integers and the applier guards its own result", () => {
   const { account } = createAccount("u1", T0);
   expect(() => applyTableMove(account, 2 ** 53, "s1", T0)).toThrow(/safe integer/);
-  expect(() => applyTableMove({ userId: "u1", bankroll: Number.MAX_SAFE_INTEGER }, 1, "s1", T0)).toThrow(/bankroll would be/);
-  expect(() => applyTableMove({ userId: "u1", bankroll: 10.5 }, 1, "s1", T0)).toThrow(/bankroll would be/);
+  expect(() => applyTableMove({ userId: "u1", bankroll: Number.MAX_SAFE_INTEGER, version: 0 }, 1, "s1", T0)).toThrow(/bankroll would be/);
+  expect(() => applyTableMove({ userId: "u1", bankroll: 10.5, version: 0 }, 1, "s1", T0)).toThrow(/bankroll would be/);
   expect(() => createAccount("x".repeat(129), T0)).toThrow(/userId/);
 });
 

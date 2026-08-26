@@ -1,0 +1,176 @@
+import { applyTableMove, claimDailyBonus, createAccount, type Account } from "../src/account";
+import { ConflictError, type Store } from "../src/store";
+import type { SessionHandRecord } from "../src/table";
+
+const DAY = 86_400_000;
+const T0 = 1_756_000_000_000;
+
+export function hand(userId: string, sessionId: string, handIndex: number, bots = ["b1", "b2", "b3", "b4", "b5"]): SessionHandRecord {
+  return {
+    tableId: "kitchen",
+    sessionId,
+    handIndex,
+    seed: handIndex,
+    setup: {
+      smallBlind: 50,
+      bigBlind: 100,
+      button: 0,
+      handId: `${sessionId}#${handIndex}`,
+      seed: handIndex,
+      seats: [{ playerId: userId, stack: 10_000 }, ...bots.map((playerId) => ({ playerId, stack: 15_000 }))],
+    },
+    events: [],
+  };
+}
+
+const conflicts = (p: Promise<unknown>) => p.then(() => false, (e) => (e instanceof ConflictError ? true : Promise.reject(e)));
+
+async function ledgerMatches(store: Store, userId: string) {
+  const account = await store.getAccount(userId);
+  const sum = (await store.entries(userId)).reduce((t, e) => t + e.amount, 0);
+  expect(account?.bankroll).toBe(sum);
+}
+
+/** Every Store implementation must pass this suite unchanged. */
+export function runStoreContract(name: string, factory: () => Promise<Store> | Store) {
+  describe(`${name} store contract`, () => {
+    let store: Store;
+    beforeEach(async () => {
+      store = await factory();
+    });
+
+    async function created(userId: string): Promise<Account> {
+      await store.postEntry(undefined, createAccount(userId, T0));
+      return (await store.getAccount(userId)) as Account;
+    }
+
+    test("create, read back, duplicate create conflicts", async () => {
+      expect(await store.getAccount("u1")).toBeUndefined();
+      const a = await created("u1");
+      expect(a).toEqual({ userId: "u1", bankroll: 50_000, version: 0 });
+      expect(await conflicts(store.postEntry(undefined, createAccount("u1", T0 + 1)))).toBe(true);
+      expect((await store.entries("u1")).map((e) => e.kind)).toEqual(["welcome"]);
+      await ledgerMatches(store, "u1");
+    });
+
+    test("a stale expected conflicts and writes nothing; a fresh one advances the version", async () => {
+      const a = await created("u1");
+      await store.postEntry(a, applyTableMove(a, -6_000, "s1", T0 + 1));
+      const b = (await store.getAccount("u1")) as Account;
+      expect(b).toEqual({ userId: "u1", bankroll: 44_000, version: 1 });
+      expect(await conflicts(store.postEntry(a, applyTableMove(a, -6_000, "s1", T0 + 2)))).toBe(true);
+      expect(await store.getAccount("u1")).toEqual(b);
+      expect((await store.entries("u1")).length).toBe(2);
+      await ledgerMatches(store, "u1");
+    });
+
+    test("a replayed posting after the balance is restored still conflicts (no ABA)", async () => {
+      const a = await created("u1");
+      const buyIn = applyTableMove(a, -6_000, "s1", T0 + 1);
+      await store.postEntry(a, buyIn);
+      const b = (await store.getAccount("u1")) as Account;
+      await store.postEntry(b, applyTableMove(b, 6_000, "s1", T0 + 2));
+      expect((await store.getAccount("u1"))?.bankroll).toBe(50_000);
+      expect(await conflicts(store.postEntry(a, buyIn))).toBe(true);
+      expect((await store.getAccount("u1"))?.bankroll).toBe(50_000);
+      await ledgerMatches(store, "u1");
+    });
+
+    test("concurrent bonus claims from one read: exactly one wins", async () => {
+      const a = await created("u1");
+      const results = await Promise.all(Array.from({ length: 8 }, (_, i) => conflicts(store.postEntry(a, claimDailyBonus(a, T0 + i)))));
+      expect(results.filter((c) => !c).length).toBe(1);
+      expect((await store.getAccount("u1"))?.bankroll).toBe(55_000);
+      expect((await store.entries("u1")).filter((e) => e.kind === "bonus").length).toBe(1);
+      await ledgerMatches(store, "u1");
+    });
+
+    test("concurrent overdraft-sized cash-outs from one read: exactly one wins, never negative", async () => {
+      const a = await created("u1");
+      const results = await Promise.all(Array.from({ length: 5 }, () => conflicts(store.postEntry(a, applyTableMove(a, -50_000, "s1", T0)))));
+      expect(results.filter((c) => !c).length).toBe(1);
+      expect((await store.getAccount("u1"))?.bankroll).toBe(0);
+      await ledgerMatches(store, "u1");
+    });
+
+    test("a same-day bonus from a fresh read is rejected by the store", async () => {
+      const a = await created("u1");
+      await store.postEntry(a, claimDailyBonus(a, T0));
+      const fresh = (await store.getAccount("u1")) as Account;
+      // a client that forgot lastBonusAt (or lies) still cannot mint
+      const lying = { ...fresh, lastBonusAt: T0 - DAY };
+      expect(await conflicts(store.postEntry(fresh, claimDailyBonus(lying, T0 + 1)))).toBe(true);
+      expect((await store.entries("u1")).filter((e) => e.kind === "bonus").length).toBe(1);
+      // next day is fine
+      const next = (await store.getAccount("u1")) as Account;
+      await store.postEntry(next, claimDailyBonus(next, T0 + DAY));
+      expect((await store.getAccount("u1"))?.bankroll).toBe(60_000);
+    });
+
+    test("wrong arithmetic, cross-user, and malformed creation postings are rejected without writing", async () => {
+      const a = await created("u1");
+      const good = applyTableMove(a, -1_000, "s1", T0);
+      await expect(store.postEntry(a, { ...good, account: { ...good.account, bankroll: 1 } })).rejects.toThrow(/arithmetic/);
+      await expect(store.postEntry(a, { ...good, entry: { ...good.entry, userId: "u2" } })).rejects.toThrow(/userIds/);
+      const b = await created("u2");
+      await expect(store.postEntry(b, good)).rejects.toThrow(/userIds/);
+      const welcome = createAccount("u3", T0);
+      await expect(store.postEntry(undefined, { ...welcome, account: { ...welcome.account, bankroll: 1 } })).rejects.toThrow(/welcome/);
+      expect(await store.getAccount("u3")).toBeUndefined();
+      expect((await store.entries("u1")).length).toBe(1);
+      expect((await store.getAccount("u1"))?.version).toBe(0);
+    });
+
+    test("saveHand is insert-if-absent and scoped to the owner", async () => {
+      await store.saveHand("u1", hand("u1", "s1", 0));
+      await store.saveHand("u1", { ...hand("u1", "s1", 0), seed: 999 });
+      const [only] = await store.handsBySession("u1", "s1");
+      expect(only?.seed).toBe(0);
+      expect((await store.handsBySession("u1", "s1")).length).toBe(1);
+      await expect(store.saveHand("u2", hand("u1", "s1", 1))).rejects.toThrow(/belong/);
+      await store.saveHand("u2", hand("u2", "s1", 0));
+      expect((await store.handsBySession("u1", "s1")).map((r) => r.setup.seats[0]!.playerId)).toEqual(["u1"]);
+      expect((await store.handsBySession("u2", "s1")).map((r) => r.setup.seats[0]!.playerId)).toEqual(["u2"]);
+      expect(await store.handsBySession("u3", "s1")).toEqual([]);
+    });
+
+    test("handsBySession is in index order across interleaved sessions", async () => {
+      await store.saveHand("u1", hand("u1", "s1", 2));
+      await store.saveHand("u1", hand("u1", "s2", 0));
+      await store.saveHand("u1", hand("u1", "s1", 0));
+      await store.saveHand("u1", hand("u1", "s1", 1));
+      expect((await store.handsBySession("u1", "s1")).map((r) => r.handIndex)).toEqual([0, 1, 2]);
+      expect((await store.handsBySession("u1", "s2")).map((r) => r.handIndex)).toEqual([0]);
+    });
+
+    test("handsByBot returns only hands where that bot sat, only for that user, in save order", async () => {
+      await store.saveHand("u1", hand("u1", "s1", 0, ["wade", "b2", "b3", "b4", "b5"]));
+      await store.saveHand("u1", hand("u1", "s2", 0, ["b1", "b2", "b3", "b4", "b5"]));
+      await store.saveHand("u1", hand("u1", "s1", 1, ["wade", "b2", "b3", "b4", "b5"]));
+      await store.saveHand("u2", hand("u2", "s9", 0, ["wade", "b2", "b3", "b4", "b5"]));
+      const mine = await store.handsByBot("u1", "wade");
+      expect(mine.map((r) => [r.sessionId, r.handIndex])).toEqual([["s1", 0], ["s1", 1]]);
+      expect(await store.handsByBot("u1", "nobody")).toEqual([]);
+      expect(await store.handsByBot("u1", "u1")).toEqual([]);
+    });
+
+    test("stored data is isolated from caller mutation in both directions", async () => {
+      const a = await created("u1");
+      const posting = applyTableMove(a, -1_000, "s1", T0);
+      await store.postEntry(a, posting);
+      posting.entry.amount = -999_999;
+      posting.account.bankroll = 0;
+      expect((await store.entries("u1"))[1]?.amount).toBe(-1_000);
+      const read = (await store.getAccount("u1")) as Account;
+      read.bankroll = 0;
+      expect((await store.getAccount("u1"))?.bankroll).toBe(49_000);
+      const record = hand("u1", "s1", 0);
+      await store.saveHand("u1", record);
+      record.setup.seats[0]!.stack = 1;
+      const [stored] = await store.handsBySession("u1", "s1");
+      expect(stored?.setup.seats[0]!.stack).toBe(10_000);
+      stored!.setup.seats[0]!.stack = 2;
+      expect((await store.handsBySession("u1", "s1"))[0]?.setup.seats[0]!.stack).toBe(10_000);
+    });
+  });
+}

@@ -7,6 +7,7 @@ export { playerView } from "./view";
 export * from "./types";
 export * from "./account";
 export * from "./ladder";
+export * from "./store";
 export * from "./table";
 export { decide, randomAction, type Decision } from "./bots/decide";
 export { validateProfile, type Profile } from "./bots/profile";
