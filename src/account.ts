@@ -40,7 +40,7 @@ export function createAccount(userId: string, now: number): Posting {
 export const ENTRY_KINDS: readonly EntryKind[] = ["welcome", "bonus", "buyIn", "cashOut"];
 
 export function assertUserId(userId: unknown): asserts userId is string {
-  if (typeof userId !== "string" || userId.length === 0 || userId.length > 128) throw new Error("userId must be a string of 1..128 characters");
+  if (typeof userId !== "string" || !/^[\w.@-]{1,128}$/.test(userId)) throw new Error("userId must be 1..128 characters of letters, digits, _ . @ -");
 }
 
 /** UTC calendar day as an integer index. The one place the day boundary is defined. */

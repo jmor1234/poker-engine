@@ -31,8 +31,13 @@ export class PostgresStore implements Store {
         if (updated.count !== 1) throw new ConflictError(`account ${next.userId} changed`);
       }
       const e = posting.entry;
-      await tx`insert into ledger (user_id, version, kind, amount, at, session_id)
-        values (${next.userId}, ${next.version}, ${e.kind}, ${e.amount}, ${e.at}, ${e.sessionId ?? null})`;
+      try {
+        await tx`insert into ledger (user_id, version, kind, amount, at, session_id)
+          values (${next.userId}, ${next.version}, ${e.kind}, ${e.amount}, ${e.at}, ${e.sessionId ?? null})`;
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new ConflictError(`ledger already has version ${next.version} for ${next.userId}`);
+        throw err;
+      }
     });
   }
 
@@ -45,7 +50,7 @@ export class PostgresStore implements Store {
     assertHandOwner(userId, record);
     await this.sql`insert into hands (user_id, session_id, hand_index, record)
       values (${userId}, ${record.sessionId}, ${record.handIndex}, ${this.sql.json(record as never)})
-      on conflict do nothing`;
+      on conflict (user_id, session_id, hand_index) do nothing`;
   }
 
   async handsBySession(userId: string, sessionId: string): Promise<SessionHandRecord[]> {

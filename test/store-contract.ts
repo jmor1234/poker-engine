@@ -193,12 +193,24 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       await expect(store.postEntry(a, { ...w, account: { ...a, bankroll: a.bankroll + 50_000 }, entry: { ...w.entry, userId: "u1" } })).rejects.toThrow(/creation/);
     });
 
-    test("entries come back in write order", async () => {
+    test("entries come back in write order with every field intact", async () => {
       const a = await created("u1");
       await store.postEntry(a, applyTableMove(a, -6_000, "s1", T0 + 1));
       const b = (await store.getAccount("u1")) as Account;
       await store.postEntry(b, applyTableMove(b, 7_000, "s1", T0 + 2));
-      expect((await store.entries("u1")).map((e) => e.kind)).toEqual(["welcome", "buyIn", "cashOut"]);
+      expect(await store.entries("u1")).toStrictEqual([
+        { userId: "u1", kind: "welcome", amount: 50_000, at: T0 },
+        { userId: "u1", kind: "buyIn", amount: -6_000, at: T0 + 1, sessionId: "s1" },
+        { userId: "u1", kind: "cashOut", amount: 7_000, at: T0 + 2, sessionId: "s1" },
+      ]);
+      expect(await store.getAccount("u1")).toStrictEqual({ userId: "u1", bankroll: 51_000, version: 2 });
+    });
+
+    test("concurrent creation of the same account: exactly one wins", async () => {
+      const results = await Promise.all(Array.from({ length: 6 }, (_, i) => conflicts(store.postEntry(undefined, createAccount("u1", T0 + i)))));
+      expect(results.filter((c) => !c).length).toBe(1);
+      expect(await store.getAccount("u1")).toStrictEqual({ userId: "u1", bankroll: 50_000, version: 0 });
+      expect((await store.entries("u1")).length).toBe(1);
     });
 
     test("wrong arithmetic, cross-user, and malformed creation postings are rejected without writing", async () => {

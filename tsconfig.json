@@ -11,7 +11,9 @@
     "types": [
       "vitest/globals",
       "node"
-    ]
+    ],
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
   "include": [
     "src",

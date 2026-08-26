@@ -10,7 +10,7 @@
     "test:db": "vitest run --config vitest.db.config.ts",
     "typecheck": "tsc --noEmit",
     "db:schema": "node --experimental-strip-types scripts/apply-schema.ts",
-    "db:schema:test": "node --experimental-strip-types scripts/apply-schema.ts --test"
+    "db:schema:prod": "node --experimental-strip-types scripts/apply-schema.ts --prod"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",
