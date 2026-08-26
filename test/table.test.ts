@@ -12,14 +12,20 @@ const bots = ["wade", "jenny", "gary", "lou", "mae"];
 const sit = (buyIn = 10_000, bankroll = 50_000) => join(kitchen, "s1", "hero", bots, buyIn, bankroll);
 
 /**
- * Play one hand to completion: hero plays a scripted policy, bots play randomly. The random driver,
- * not `decide`, is what busts bots often enough to exercise the refill path.
+ * Play one hand to completion: hero plays a scripted policy, bots play randomly with a think time
+ * drawn from the same rng, so the `thinkMs` channel is part of what replay has to reproduce. The
+ * random driver, not `decide`, is what busts bots often enough to exercise the refill path.
  */
 function playHand(session: Session, seed: number, hero: (s: HandState) => ReturnType<typeof randomAction>): HandState {
   let s = startNextHand(session, seed);
   const rng = seededRng(seed + 1);
   while (s.street !== "complete") {
-    s = apply(s, s.toAct === HERO_SEAT ? hero(s) : randomAction(legalActions(s), rng));
+    if (s.toAct === HERO_SEAT) {
+      s = apply(s, hero(s));
+      continue;
+    }
+    const action = randomAction(legalActions(s), rng);
+    s = apply(s, action, 400 + rng.int(2000));
   }
   return s;
 }

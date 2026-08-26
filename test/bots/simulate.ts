@@ -26,11 +26,13 @@ export interface SeatStats {
 
 /**
  * Play `hands` seeded hands with `decide` driving every seat, stacks reset each hand so the numbers
- * describe the profiles and not who happened to run good. The tuning tool: read the absolute
- * numbers, assert only the orderings.
+ * describe the profiles and not who happened to run good. Two rng streams: one deals, one decides,
+ * so a change to how often the bots act does not reshuffle the cards they are dealt. The tuning
+ * tool: read the absolute numbers, assert only the orderings.
  */
 export function simulate(profiles: readonly Profile[], hands: number, seed: number, stack = 15_000): SeatStats[] {
-  const rng = seededRng(seed);
+  const deal = seededRng(seed);
+  const brain = seededRng(seed + 0x9e3779b9);
   const n = profiles.length;
   const count = { vpip: new Array(n).fill(0), pfr: new Array(n).fill(0), allIn: new Array(n).fill(0), showdown: new Array(n).fill(0) };
 
@@ -40,13 +42,13 @@ export function simulate(profiles: readonly Profile[], hands: number, seed: numb
     const allIn = new Array(n).fill(false);
     let s = startHand(
       { smallBlind: 50, bigBlind: 100, button: h % n, seats: profiles.map((p) => ({ playerId: p.id, stack })) },
-      rng,
+      deal,
     );
 
     while (s.street !== "complete") {
       const preflop = s.street === "preflop";
       const seat = s.toAct;
-      const d = decide(profiles[seat] as Profile, playerView(s, seat), rng);
+      const d = decide(profiles[seat] as Profile, playerView(s, seat), brain);
       if (preflop && d.action.type !== "fold" && d.action.type !== "check") {
         voluntary[seat] = true;
         if (d.action.type !== "call") raised[seat] = true;

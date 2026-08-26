@@ -1,23 +1,25 @@
 # Status
 
-Last updated at commit `c9abb19` (2026-08-26), with the cast landing on top of it. Update this file whenever an increment lands.
+Last updated at commit `f5f421d` (2026-08-26), with the brain fixes landing on top of it. Update this file whenever an increment lands.
 
 ## Where we are
 
-Everything exists end to end and has been played: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 178 tests green, 25 of them against the live database. The first browser walk (2026-08-26) signed in, sat, played hands to showdown, raised through the size box, and asked to leave mid-hand and was cashed out after it; the ledger and hand records matched the screen.
+Everything exists end to end and has been played: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 186 tests green, 25 of them against the live database. The first browser walk (2026-08-26) signed in, sat, played hands to showdown, raised through the size box, and asked to leave mid-hand and was cashed out after it; the ledger and hand records matched the screen.
 
-The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?". The walk's answer was that the table works and moves at the right pace, and the baseline bots were maniacs: three of them got 150 big blinds in preflop with 8-8, A-6 and T-2. `decide` now answers to the price of a call and to the stack, sizes look chosen by a person, and the five regulars in `src/bots/cast.ts` play like their blurbs. The bar constants are tuned to ordinary player-type ranges for a loose low-stakes table. `npm run bots:stats -- 2000 1`:
+The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?". The walk's answer was that the table works and moves at the right pace, and the baseline bots were maniacs: three of them got 150 big blinds in preflop with 8-8, A-6 and T-2. `decide` now answers to the price of a call and to the stack, sizes look chosen by a person, and the five regulars in `src/bots/cast.ts` play like their blurbs.
+
+An independent review of that brain found four real defects, all fixed: strength counted a board's own pair as the bot's hand (7-2 on 8-8-3 called bets), Chen's integer scale left the preflop bar quantized in steps of 0.05, an unbounded bar folded a flush to a big enough bet, and the stack cap was preflop-only and measured the wrong stack. Strength now comes from the hole cards, the bar is bounded at 0.9 so anything from a flush up continues at any price, the cap runs on every street against the starting stack, and with those in place the price weight is 0.2 and stickiness is a knob that decides real spots. `docs/bots-design.md` is the source of truth. `npm run bots:stats -- 2000 1`:
 
 | Bot | VPIP | PFR | PFR/VPIP | preflop all-in | showdown |
 |---|---|---|---|---|---|
-| Mel | 8.8% | 1.8% | 0.21 | 0.0% | 4.9% |
-| Doyle | 15.2% | 11.3% | 0.74 | 0.0% | 4.2% |
-| Rita | 23.1% | 11.1% | 0.48 | 0.0% | 6.9% |
-| Sam | 40.3% | 8.1% | 0.20 | 0.0% | 16.4% |
-| Yuki | 49.1% | 42.9% | 0.87 | 0.0% | 9.2% |
-| Guest | 22.6% | 11.6% | 0.51 | 0.0% | 7.5% |
+| Mel | 6.7% | 2.1% | 0.31 | 0.0% | 4.2% |
+| Doyle | 15.8% | 10.2% | 0.65 | 0.0% | 4.3% |
+| Rita | 24.2% | 11.0% | 0.45 | 0.0% | 8.8% |
+| Sam | 41.4% | 8.3% | 0.20 | 0.0% | 16.7% |
+| Yuki | 48.4% | 39.1% | 0.81 | 0.0% | 11.8% |
+| Guest | 18.1% | 10.5% | 0.58 | 0.0% | 6.8% |
 
-The same bands hold on seeds 2 to 4. The bots still have no tilt and no positional awareness; that is the next pass, not a defect.
+`test/bots-stats.test.ts` holds the same shape as a contract over 1500 hands: a VPIP band per regular, the strict VPIP ordering, PFR/VPIP floors for Doyle and Yuki and a ceiling for Sam, preflop all-in under 1%, and Sam at the top of the showdown column. The same bands hold on seeds 2 to 4. The bots still have no tilt and no positional awareness; that is the next pass, not a defect.
 
 ## What is proven
 

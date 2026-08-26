@@ -8,7 +8,7 @@ import { ConflictError, type Store } from "../src/store";
 import type { HandResult, Session } from "../src/table";
 import type { HandState } from "../src/types";
 import { requireUserId } from "./auth";
-import { BOTS } from "./table/bots";
+import { CAST } from "../src/bots/cast";
 import { getStore } from "./store";
 
 /**
@@ -17,7 +17,7 @@ import { getStore } from "./store";
  */
 
 const TABLE = LADDER[0] as (typeof LADDER)[number];
-const BOT_IDS = BOTS.map((b) => b.id);
+const BOT_IDS = CAST.map((b) => b.id);
 
 export async function open(): Promise<{ account: Account; session?: Session }> {
   const userId = await requireUserId();

@@ -37,7 +37,6 @@ app/
   store.ts        "server-only": one lazy PostgresStore over connect(DATABASE_URL, 2, <cwd>/certs/supabase-ca.crt)
   actions.ts      "use server": open, sit, leave, settle
   table/
-    bots.ts       the five Profile & { name } constants
     driver.ts     pure step(): who acts next, or the bot's decision
     Table.tsx     "use client": the hand loop, the screen, the action pills
     table.css
@@ -66,7 +65,7 @@ No top-up in this increment: a busted hero leaves, and sitting again is a new se
 
 ### The five bots
 
-`app/table/bots.ts`: five `Profile & { name: string }` constants, looseness and aggression spread across the range so play is visibly varied. Nothing from overview section 5 beyond that.
+The cast is `src/bots/cast.ts`, imported directly by `app/actions.ts` (for the seat ids) and `app/table/Table.tsx` (for the profiles, names and blurbs). The app holds no bot constants of its own. `docs/bots-design.md` is the source of truth for who they are.
 
 ### Hand driver
 
@@ -85,7 +84,7 @@ No top-up in this increment: a busted hero leaves, and sitting again is a new se
 Per overview section 6, stripped to what communicates state. One client component; split when a second screen needs the parts.
 
 - Header: table name and blinds, bankroll, Leave, which reads "Leaving after this hand" once asked for mid-hand and is disabled only while a sit or a leave is in flight.
-- Oval felt, hero bottom-center, five bot seats around it: name, stack, street bet as a pill, dealer button, folded seats dimmed, acting seat ringed.
+- Oval felt, hero bottom-center, five bot seats around it: name, stack, street bet as a pill, dealer button, folded seats dimmed, acting seat ringed. A bot's name is a button that toggles its blurb (`aria-expanded`) in a line under the table; the line keeps its height when empty so nothing shifts, and the toggle clears when the sitting ends.
 - Board and pot at center; the hero's two cards large at the bottom.
 - On the hero's turn only: Fold, Check/Call (labelled with the amount), Bet/Raise with a size input clamped to the legal range and a max shortcut. `to` is a street total and the UI shows it as such.
 - Showdown: revealed cards from the `showdown` event, then one line from `potAwarded` ("You win $4.90", or who won). Brief pause, next hand.

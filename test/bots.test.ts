@@ -6,12 +6,22 @@ import { apply } from "../src/reducer";
 import { seededRng } from "../src/rng";
 import { isLegal } from "../src/rules";
 import { playerView } from "../src/view";
-import type { HandState } from "../src/types";
+import type { HandState, PlayerView } from "../src/types";
 import { play, start } from "./helpers";
 
 const holes = ["Ah Kh", "Qc Qd", "7s 2c"];
 
 const [mel, , , sam, yuki] = CAST as [CastMember, CastMember, CastMember, CastMember, CastMember];
+
+/** Seat 0 on the flop, or on the river after checks around, facing `bet` from the seat left of the button. */
+const flopped = (hole: string, board: string, others: string[] = ["Ah Kh", "Qc Jd"], bet = "b300") =>
+  play(start([15_000, 15_000, 15_000], [hole, others[0] as string, others[1] as string], board, 1), "c", "c", "x", bet);
+
+const rivered = (hole: string, board: string, others: string[] = ["Ah Kh", "Qc Jd"], bet = "b300") =>
+  play(
+    start([15_000, 15_000, 15_000], [hole, others[0] as string, others[1] as string], board, 1),
+    "c", "c", "x", "x", "x", "x", "x", "x", "x", bet,
+  );
 
 /** Every regular's action in a spot, with a fixed seed. */
 const everyone = (state: HandState, seat = 0) =>
@@ -62,13 +72,32 @@ test("chen scores match the published formula", () => {
   expect(score("7h 2d")).toBe(-1);
 });
 
-test("preflop strength is chen over twenty, floored at zero", () => {
-  const at = (hand: string) => strength(playerView(start([15_000, 15_000, 15_000], ["Ah Kh", hand, "Qc Jd"], "", 1), 1));
-  expect(at("As Ad")).toBeCloseTo(1);
-  expect(at("Ks Kd")).toBeCloseTo(0.8);
-  expect(at("Qs Qd")).toBeCloseTo(0.7);
-  expect(at("Ac Kc")).toBeCloseTo(0.6);
-  expect(at("7s 2d")).toBe(0);
+const preflop = (hand: string) => strength(playerView(start([15_000, 15_000, 15_000], ["Ah Kh", hand, "Qc Jd"], "", 1), 1));
+
+test("preflop strength is chen over twenty, floored at zero, with a tie-break inside the point", () => {
+  expect(preflop("As Ad")).toBeCloseTo(1, 2);
+  expect(preflop("Ks Kd")).toBeCloseTo(0.8, 2);
+  expect(preflop("Qs Qd")).toBeCloseTo(0.7, 2);
+  expect(preflop("Ac Kc")).toBeCloseTo(0.6, 2);
+  expect(preflop("7s 2d")).toBe(0);
+  // K-Qo and T-9s are both eight Chen points; the higher low card breaks the tie, inside one point
+  expect(preflop("Ks Qd")).toBeGreaterThan(preflop("Ts 9s"));
+  expect(preflop("Ks Qd")).toBeLessThan(preflop("Js Ts"));
+  // suited breaks a tie the other way when the low cards match
+  expect(preflop("9s 8s")).toBeGreaterThan(preflop("Ts 8d"));
+});
+
+test("strength comes from the hole cards: what the board holds by itself is worth high card", () => {
+  const on = (hole: string, board: string, others: string[] = ["Ah Kh", "Qc Jd"]) =>
+    strength(playerView(flopped(hole, board, others), 0));
+  expect(on("7s 2c", "8s 8d 3h")).toBeCloseTo(0.15);
+  expect(on("8c 2d", "8s 8h 3c")).toBeCloseTo(0.82);
+  expect(on("Ac Kc", "Kd 8s 5h", ["7h 2d", "Qc Jd"])).toBeCloseTo(0.7);
+  expect(on("7s 2c", "Qs Qd Qh", ["Ah Kh", "9c 8d"])).toBeCloseTo(0.15);
+  // one hole card in a two-pair board is graded as the pair it made, alone
+  expect(on("Ac 8d", "8s 3h 3c", ["Kh Qh", "Jc Td"])).toBeCloseTo(0.7);
+  // and on the river, a board that beats the hand outright is worth nothing at all
+  expect(strength(playerView(rivered("2c 3d", "9s 8d 7h 6c 5s"), 0))).toBeCloseTo(0.15);
 });
 
 test("junk facing a three-bet is folded by everyone", () => {
@@ -150,7 +179,94 @@ test("the pair boundary: an overpair calls a fifth-pot bet, a pair under the boa
   expect(decide(tight, spot("8s 4c"), seededRng(1)).action.type).toBe("fold");
 });
 
-test("every decision is legal, sized in whole cents, and respects the preflop stack rule", () => {
+test("junk on a paired board folds to a bet for everyone, and a set on it does not", () => {
+  const spot = (hole: string) =>
+    play(start([15_000, 15_000, 15_000], [hole, "Ah Kh", "Qc Jd"], "8s 8d 3h", 1), "c", "c", "x", "b300");
+  expect(everyone(spot("7s 2c"))).toEqual(["fold", "fold", "fold", "fold", "fold"]);
+  expect(everyone(spot("8c 2d"))).not.toContain("fold");
+});
+
+test("a board straight nobody improved on folds to a river bet for everyone", () => {
+  expect(everyone(rivered("2c 3d", "9s 8d 7h 6c 5s", ["Ah Kh", "Qc Jd"], "b300"))).toEqual([
+    "fold", "fold", "fold", "fold", "fold",
+  ]);
+});
+
+test("aces full facing a shove for the effective stack is called by everyone", () => {
+  const s = play(start([15_000, 15_000, 15_000], ["Ac Ad", "Qc Qh", "Jc Jd"], "As Kd Kh", 1), "c", "c", "x", "b14900");
+  expect(strength(playerView(s, 0))).toBeCloseTo(0.97);
+  expect(everyone(s)).not.toContain("fold");
+});
+
+test("stickiness decides a big price on a medium hand", () => {
+  const s = play(start([15_000, 15_000, 15_000], ["6c 5d", "Ah Kh", "Qc Jd"], "9s 6d 2h", 1), "c", "c", "x", "b1500");
+  const v = playerView(s, 0);
+  expect(strength(v)).toBeCloseTo(0.53, 2);
+  const at = (stickiness: number) =>
+    decide(
+      validateProfile({ id: `stick-${stickiness}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness, pace: 0 }),
+      v,
+      seededRng(7),
+    ).action.type;
+  expect(at(0.1)).toBe("fold");
+  expect(at(0.9)).toBe("call");
+});
+
+test("pace decides how long a bot takes, and tanks only when the decision is close", () => {
+  const view = (hole: string) =>
+    playerView(play(start([15_000, 15_000, 15_000], [hole, "Ah Kh", "Qc Jd"], "9s 6d 2h", 1), "c", "c", "x", "b1500"), 0);
+  const close = view("6c 5d");
+  const clear = view("Kc 4d");
+  const paced = (pace: number) =>
+    validateProfile({ id: `pace-${pace}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness: 0.9, pace });
+  const times = (pace: number, v: PlayerView) =>
+    Array.from({ length: 50 }, (_, i) => decide(paced(pace), v, seededRng(i + 1)).thinkMs);
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+
+  expect(mean(times(1, close))).toBeGreaterThan(mean(times(0, close)));
+  expect(mean(times(1, clear))).toBeGreaterThan(mean(times(0, clear)));
+  expect(spread(times(1, close))).toBeGreaterThan(spread(times(1, clear)));
+});
+
+test("sizes are the ones a person picks: three blinds, five into two limpers, three times the open, two thirds of the pot", () => {
+  const maniac = validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 0, stickiness: 1, pace: 0 });
+  const raise = (s: HandState) => decide(maniac, playerView(s, s.toAct), seededRng(7)).action;
+
+  const open = start([15_000, 15_000, 15_000], ["As Ad", "Kh Qh", "7s 2c"]);
+  expect(raise(open)).toEqual({ type: "raise", to: 300 });
+
+  const limped = play(start(new Array(5).fill(15_000), ["As Ad", "Kh Qh", "7s 2c", "9c 8c", "4d 4s"]), "c", "c");
+  expect(raise(limped)).toEqual({ type: "raise", to: 500 });
+
+  const threeBet = play(start(new Array(4).fill(15_000), ["As Ad", "Kh Qh", "7s 2c", "9c 8c"]), "r300");
+  expect(raise(threeBet)).toEqual({ type: "raise", to: 900 });
+
+  const flop = play(start([15_000, 15_000, 15_000], ["Kh Qd", "Ah Kc", "9c 2c"], "9s 9h 4d", 1), "r300", "c", "f");
+  expect(playerView(flop, flop.toAct).pot).toBe(700);
+  expect(raise(flop)).toEqual({ type: "bet", to: 450 });
+});
+
+test("nobody bluffs into four other players, and nobody bluffs preflop", () => {
+  const holes = ["Ah Kh", "7s 2c", "7d 2h", "Jc Td", "5h 4h", "Qs Jh"];
+  const limped = play(start(new Array(6).fill(15_000), holes, "9d 8s 5c"), "c", "c", "c", "c", "c", "x");
+  const flop = playerView(limped, limped.toAct);
+  expect(flop.seat).toBe(1);
+  expect(flop.legal.check).toBe(true);
+  expect(strength(flop)).toBeCloseTo(0.15);
+
+  const preflopView = playerView(play(start(new Array(6).fill(15_000), holes), "c", "c", "c", "c", "c"), 2);
+  expect(preflopView.legal.check).toBe(true);
+
+  for (const p of CAST) {
+    for (let seed = 1; seed <= 50; seed++) {
+      expect(decide(p, flop, seededRng(seed)).action.type).toBe("check");
+      expect(decide(p, preflopView, seededRng(seed)).action.type).toBe("check");
+    }
+  }
+});
+
+test("every decision is legal, sized in whole cents, and respects the stack cap", () => {
   const rng = seededRng(3);
   const profiles = [
     ...CAST,
@@ -175,13 +291,21 @@ test("every decision is legal, sized in whole cents, and respects the preflop st
             const snapped = d.action.to % (v.bigBlind / 2) === 0;
             expect(snapped || d.action.to === range.min || d.action.to === range.max).toBe(true);
           }
-          if (v.board.length === 0 && me.stack >= 20 * v.bigBlind && strength(v) < 0.78) {
+          const starting = me.stack + me.handCommitted;
+          const cap = 0.4 * starting;
+          const owed = v.legal.call ? v.legal.call.to - me.streetCommitted : 0;
+          const price = owed > 0 ? owed / (v.pot + owed) : 0;
+          const excused =
+            strength(v) >= (v.board.length === 0 ? 0.65 : 0.75) ||
+            starting < 20 * v.bigBlind ||
+            me.handCommitted >= cap ||
+            (d.action.type === "call" && price <= 0.15);
+          if (!excused) {
             const to =
               d.action.type === "call" ? v.legal.call!.to
               : d.action.type === "bet" || d.action.type === "raise" ? d.action.to
               : me.streetCommitted;
-            const after = me.handCommitted + (to - me.streetCommitted);
-            expect(after).toBeLessThanOrEqual(0.4 * (me.stack + me.handCommitted));
+            expect(me.handCommitted + (to - me.streetCommitted)).toBeLessThanOrEqual(cap);
           }
           s = apply(s, d.action, d.thinkMs);
         }

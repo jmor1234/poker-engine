@@ -6,72 +6,69 @@ The first walk found the table right and the bots wrong: they stack off 150 big 
 
 ## What matters
 
-1. A bot's decision must answer to the price and to its stack. Folding a weak hand to a raise, and not putting a whole stack in with a medium one, are the two behaviours whose absence made the walk absurd. Everything else is refinement.
-2. Sizes must look like a person chose them.
-3. Characters must be real in the play: a blurb says "calls too much" and the stats prove it.
-4. The engine stays pure and `decide(profile, view, rng)` keeps its signature.
-
-## Why the current bot is a maniac
-
-`decide` compares a strength estimate to a looseness threshold and, above it, raises to 3x the current bet with probability `aggression`, otherwise calls. It never looks at what continuing costs and caps nothing against the stack. 8-8 scores 0.83 preflop and clears every threshold, so five bots above threshold escalate until someone is all in. The fix is the two missing inputs, price and stack, not more cleverness.
+1. A bot's decision must answer to the price and to its stack. Folding a weak hand to a raise, and not putting a whole stack in with a medium one, are the two behaviours whose absence made the walk absurd.
+2. A hand is worth what the hole cards add to the board, never what the board holds by itself.
+3. Sizes must look like a person chose them.
+4. Characters must be real in the play: a blurb says "calls too much" and the stats prove it.
+5. The engine stays pure and `decide(profile, view, rng)` keeps its signature.
 
 ## The baseline
 
-One function. The constants below are starting points; the spot tests are the oracle, and the constants are tuned until the spots and the orderings hold.
+One function, `src/bots/decide.ts`. The constants below are the tuned values; the spot tests in `test/bots.test.ts` are the oracle, and the constants move to them, never the reverse.
 
-### Strength, 0..1
+### A. Strength, 0..1, from the hole cards
 
-- Preflop: the Chen formula, published and independent of this code, scaled by 20 and floored at 0. A-A 1.0, K-K 0.8, Q-Q 0.7, A-Ks 0.6, 7-2o 0.
-- Postflop: from `evaluate`'s category, with pairs graded against the board because that is where the bar lives. High card 0.15; pair below the board's top card 0.4, pair of the board's second card 0.5, top pair or an overpair 0.65, each plus a kicker tie-break up to 0.05; two pair 0.75; trips 0.82; straight 0.88; flush 0.92; full house and better 0.97 and up. No draw bonus and no multiway discount in this increment; they are tuning-pass candidates if the harness shows a gap.
+`strength(view)` grades the hand, and only the part of it the hole cards made.
 
-### Price and commitment
+- A five-card board that already beats or matches the hand (`evaluate(board) >= evaluate(hole + board)`) is worth 0.15: the hole cards add nothing. 2-3 on 9-8-7-6-5 folds to a bet.
+- A pair, trips, full house or quads whose paired or tripped rank is not a hole rank is worth 0.15 as well. 7-2 on 8-8-3 is nothing; 7-2 on Q-Q-Q is nothing; 8-2 on 8-8-3 is trips and A-K on K-8-5 is top pair; a set on a paired board still plays.
+- Two pair where the hole made only one of them is graded as that pair alone, with the other hole card as its kicker: A-8 on 8-3-3 is top pair, top kicker, not two pair.
+- Otherwise: high card 0.15; one pair 0.4 below the board's top card, 0.5 on the board's second card, 0.65 on top pair or an overpair, each plus a kicker tie-break up to 0.05; two pair 0.75; trips 0.82; straight 0.88; flush 0.92; full house 0.97; quads 0.98; straight flush 0.99. No draw bonus and no multiway discount yet.
+
+### B. Preflop resolution
+
+Preflop strength is Bill Chen's published score over 20, floored at 0, plus a tie-break of `((lo - 2) / 12 * 0.9 + (suited ? 0.1 : 0)) / 100` Chen points, where `lo` is the lower card's rank. The tie-break is always under one point, so it orders hands inside a Chen step without ever reordering the steps themselves: K-Qo beats T-9s, both of which are eight points, and neither reaches J-Ts at nine. The `chen()` export stays the published integer and its test stays exact.
+
+### C. Price, commitment, and the bar
 
 Read from the view: `me = view.seats[view.seat]`, `toCall = legal.call ? legal.call.to - me.streetCommitted : 0`.
 
 - `price = toCall / (view.pot + toCall)`. `view.pot` already includes the bet being faced, so a pot-sized bet is a price of one third.
 - `commit = toCall / me.stack`, against the remaining stack.
 
-### The bar
-
 ```
-base     = 0.395 - 0.28 * looseness
-bar      = base + 0.05 * price * (1 - stickiness) + 1.15 * commit
+raw      = 0.395 - 0.28 * looseness + 0.2 * price * (1 - stickiness) + 1.15 * commit
+bar      = min(raw, 0.9)
 raiseBar = bar + 0.016 preflop, bar + 0.15 postflop
 ```
 
-Tuned to loose low-stakes ranges on the 2,000-hand harness, with the spots as the oracle. Chen is an
-integer scale, so preflop the bar only bites in steps of 0.05, and the five bars are placed one Chen
-point apart: the ranges they open are 15%, 23%, 34%, 52% and 61% of dealt hands before anyone folds
-to a raise. That quantization sets the shape of the rest. The price weight has to stay small, because
-a large one lets stickiness reorder the cast: Sam's 0.9 against Yuki's 0.4 pulls harder than the 0.15
-of looseness between them, and Sam ends up looser than Yuki. So commitment does the folding, and what
-keeps a bot out of a big pot is the share of its stack the call costs rather than the pot odds. The
-commit weight is set by the tightest spot it has to pass, Mel folding bottom pair to a half-pot bet,
-and it is what still lets Sam call that same bet.
+The bound is what makes the price weight safe to raise. Without it a shove sends the bar past every hand in the deck and the brain folds a flush to a bet it should never fold; with it, a hand of 0.92 or better continues for any price, and everything below still has to answer to the price. Under the bound, price does real work: at a half-pot bet the sticky end of the cast and the price-sensitive end differ by about a tenth of the scale, enough to fold one and call the other with the same hand.
 
-Preflop the raise margin is one small step rather than 0.15, because Chen is already a raise-or-fold
-scale: Doyle raises the whole range he plays, and only Rita's bottom Chen point is a call. The window
-that does both is narrow, roughly 0.013 to 0.019, because the gap between Doyle's bar and Rita's is
-slightly under one Chen point. Move `BASE` or `BASE_LOOSENESS` and this margin has to be re-derived.
+Preflop the raise margin is one small step rather than 0.15, because Chen is already a raise-or-fold scale: Doyle raises the whole range he plays, and only Rita's bottom Chen point is a call. The window that does both is roughly 0.013 to 0.019. Move `BASE` or `BASE_LOOSENESS` and this margin has to be re-derived.
 
-- `strength < bar`: check if free, else fold (unless a bluff fires, below).
-- `strength >= raiseBar` and `rng.next() < aggression`: raise or bet.
-- Otherwise call or check.
-- Preflop stack rule, the rule that ends the stack-offs: with the board empty and the bot holding at least 20 big blinds, continuing or raising may not take the bot past 40% of its stack unless `strength >= 0.78` (A-A and K-K). A raise that would is not made; the bot calls instead if the bar allows, else folds. A call that would is folded. Postflop the `commit` term does this job by degrees, so a set calls a shove and bottom pair does not.
+Preflop the bar is quantized by Chen, so the five profiles are placed one Chen point apart: they open at Chen 8, 6, 5, 4 and 3, which is 11%, 26%, 43%, 52% and 67% of dealt hands before anyone folds to a raise. `looseness` 0.1, 0.4, 0.55, 0.7, 0.95 puts `20 * base` inside (7,8], (5,6], (4,5], (3,4] and (2,3]. Two profiles inside the same interval are the same preflop bot.
 
-### Bluff
+- `s >= raiseBar` and `rng.next() < aggression`: raise or bet, unless the stack cap refuses the size.
+- `s < raiseBar`, nothing to call, and the bluff fires: bet (below).
+- `s < bar`: check if free, else fold.
+- Otherwise check or call.
 
-Postflop, no bet to face, at most two live opponents, `strength < bar`: bet with probability `bluff`. A bluff never fires into a bet.
+### D. The stack cap
 
-### Sizes
+On every street, and on the bot's own bets and raises as well as its calls: a bot may not cross 40% of the stack it started the hand with. Exempt above 0.65 preflop (Q-Q and better) and 0.75 postflop (two pair and better). The depth gate and the cap both measure the starting stack (`stack + handCommitted`), so a bot cannot fall out of the gate mid-hand into a dead band, and a bot under 20 big blinds deep is not capped at all.
+
+Two escapes keep the cap from becoming a fold button. A call priced at 0.15 or better (six to one) is never refused by it. And a bot already past the cap is not folded by it for a further call at any price: the cap gates crossing, not staying.
+
+### E. Bluffs
+
+Postflop, nothing to call, at most two opponents whose status is still `active` (a folded seat is not someone to bluff), and a hand under the raise bar: bet with probability `bluff`. The size is `min(two thirds of the pot, 40% of the remaining stack)`, snapped, and never promoted to all in. A bluff never fires into a bet, never preflop, and never past the stack cap.
+
+### F. Sizes and timing
 
 - Preflop open: 3 BB plus 1 BB per limper. Facing a raise: 3x `currentBet`.
 - Postflop bet: two thirds of the pot. Raise: 2.5x `currentBet`.
-- Snap to the nearest 0.5 BB, `Math.round` to integer cents, clamp to the legal range. A size above 80% of the stack becomes the legal max, because a person shoves rather than leaving crumbs. Preflop the stack rule is applied to the snapped size before the clamp: if the size would break it, no raise.
-
-### Timing
-
-`thinkMs = 400 + 1200 * pace + rng.int(300)`, plus `rng.int(3000 * pace)` when the decision is marginal (`|strength - bar| < 0.08` or `|strength - raiseBar| < 0.08`). One knob drives both speed and tanking; the client already waits on `thinkMs`.
+- Snap to the nearest 0.5 BB, `Math.round` to integer cents, clamp to the legal range. A value size above 80% of the stack becomes the legal max, because a person shoves rather than leaving crumbs; a bluff is never promoted that way.
+- `thinkMs = 400 + 1200 * pace + rng.int(300)`, plus `rng.int(3000 * pace)` when the decision is marginal (`|strength - bar| < 0.08` or `|strength - raiseBar| < 0.08`). One knob drives both speed and tanking; the client already waits on `thinkMs`.
 
 ## Profiles
 
@@ -86,41 +83,36 @@ interface Profile {
 }
 ```
 
-All five in `[0, 1]`, all required; `validateProfile` iterates every knob (finite and in range). Every profile literal in `src`, `test`, and `app` is updated in the same commit. Tilt and positional awareness are later knobs.
+All five in `[0, 1]`, all required; `validateProfile` iterates every knob (finite and in range). Tilt and positional awareness are later knobs.
 
 ## The Kitchen Table cast
 
-`src/bots/cast.ts`: the five regulars with a name, a one-line blurb, and a profile that agrees with it. `app/table/bots.ts` becomes an import of it.
+`src/bots/cast.ts`: the five regulars with a name, a one-line blurb, and a profile that agrees with it. The app imports it directly.
 
 Bot ids are persisted identity: they sit in every saved hand record and `resume` refuses a record whose seat ids differ. They stay exactly `bot-mel`, `bot-doyle`, `bot-rita`, `bot-sam`, `bot-yuki`, and a test pins the list. Changing one is a migration, not an edit.
 
 | Name | Blurb | looseness | aggression | bluff | stickiness | pace |
 |---|---|---|---|---|---|---|
 | Mel | Folds all night and shows you aces when she finally plays. | 0.1 | 0.3 | 0.0 | 0.2 | 0.35 |
-| Doyle | Raises when he plays and plays only what he can raise. | 0.3 | 0.8 | 0.1 | 0.4 | 0.45 |
-| Rita | Solid, patient, hard to read. | 0.45 | 0.5 | 0.08 | 0.5 | 0.6 |
-| Sam | Will call you down with anything that touched the board. | 0.7 | 0.15 | 0.03 | 0.9 | 0.15 |
-| Yuki | Bets, bets again, and sometimes has it. | 0.85 | 0.85 | 0.25 | 0.4 | 0.2 |
+| Doyle | Raises when he plays and plays only what he can raise. | 0.4 | 0.8 | 0.1 | 0.4 | 0.45 |
+| Rita | Solid, patient, hard to read. | 0.55 | 0.5 | 0.08 | 0.5 | 0.6 |
+| Sam | Will call you down with anything that touched the board. | 0.7 | 0.15 | 0.03 | 0.75 | 0.15 |
+| Yuki | Bets, bets again, and sometimes has it. | 0.95 | 0.85 | 0.25 | 0.4 | 0.2 |
+
+Sam's stickiness is 0.75 rather than 0.9 and Yuki's looseness 0.95 rather than 0.85 because a price weight of 0.2 pulls harder than a tenth of looseness: at 0.9 against Yuki's 0.4, Sam ends up the looser of the two facing a big bet, which is not what the blurbs say. The gap in looseness now covers the gap stickiness can open.
 
 ## Tests, with oracles the code does not own
 
-- Chen against its published values, before scaling: A-A 20, K-K 16, Q-Q 14, A-Ks 12, A-Ko 10, J-Ts 9, 7-2o −1, and a few more transcribed from the published rule, not from memory.
-- Hand-authored spots through `start`/`play`/`playerView`, every cast member unless named. Folds: 7-2o facing a 3-bet; 8-8 facing a 150 BB shove; Mel with K-high facing a pot bet; bottom pair facing a shove, for everyone including Sam. Calls: A-A facing a 4-bet (and K-K); an overpair facing a fifth-pot flop bet, for everyone; a set facing a pot-sized turn shove, for everyone; a flush facing a half-pot river bet; Sam with bottom pair facing a half-pot bet. Bluff: Yuki checked to heads up with nothing bets on some seeds, Mel never. The existing pair boundary test (`test/bots.test.ts`, aces call and nines fold on J-5-3 facing a fifth-pot bet) is restated in these terms and kept.
-- Structural, in the random legality loop: every emitted size is integer cents and either snapped or the legal min or max; preflop, no decision takes a bot past 40% of its stack unless its strength is at least 0.78, checked with the exported strength function.
-- `scripts/bot-stats.ts` over the harness in `test/bots/simulate.ts`: the cast plus one extra seat play N seeded hands with `decide` for every seat and print per-profile VPIP, PFR, preflop all-in rate and showdown rate. This is the tuning tool; its absolute numbers are read, not asserted.
-- `test/bots-stats.test.ts` runs the same harness for a few hundred hands and asserts only what tuning must never break: VPIP ordered Mel < Doyle < Rita < Sam < Yuki; PFR ≤ VPIP for all; PFR/VPIP Doyle > Sam; preflop all-in rate below 1% for everyone at 150 BB; showdown rate above a floor for Sam so the bots still pay off.
-- `test/table.test.ts` and `test/play.test.ts` bust bots to exercise refills; those spots use `randomAction` or a scripted all-in, never `decide`, and their assertions are not weakened.
-
-## App
-
-- `app/table/bots.ts` imports the cast; names come from it.
-- Tapping a bot's name shows its blurb in one line under the table. One state variable.
-
-## Commits
-
-1. The brain: `decide`, profile, Chen, spots, structural checks, `docs/engine-design.md` pointer.
-2. The cast, the app repoint, the harness and its test, the id-freeze test, `docs/status.md`.
-3. The blurb tap.
+- Chen against its published values, before scaling: A-A 20, K-K 16, Q-Q 14, A-Ks 12, A-Ko 10, J-Ts 9, 7-2o −1, and a few more transcribed from the published rule.
+- Hand-authored spots through `start`/`play`/`playerView`, every cast member unless named. Folds: 7-2o facing a 3-bet; 8-8 facing a 150 BB shove; Mel with K-high facing a pot bet; bottom pair facing a shove; 7-2 on 8-8-3 facing a bet; 2-3 on a board straight facing a river bet. Calls: A-A and K-K facing a 4-bet; an overpair facing a fifth-pot flop bet; a set facing a pot-sized turn shove; aces full facing a shove for the effective stack; a flush facing a half-pot river bet; Sam with bottom pair facing a half-pot bet; trip eights on 8-8-3.
+- Strength spots for A and B directly: the board-pairs cases above, the tie-break ordering inside and across Chen points.
+- Knobs are live, not decoration: two profiles differing only in stickiness (0.1 and 0.9) split a big price on a medium hand, one folding and one calling; `thinkMs` for pace 1 beats pace 0 over 50 seeds and spreads wider on a marginal spot than a clear one.
+- Sizes: an open with no limpers is 3 BB, into two limpers 5 BB, a 3-bet is 3x the open, and a bet into a 700-cent pot is 450, two thirds snapped to the half blind.
+- Bluff guards: five-handed and checked to on the flop with air, nobody bets on any of 50 seeds; nobody bets preflop.
+- Structural, in the random legality loop: every emitted size is integer cents and either snapped or the legal min or max; no decision crosses the stack cap unless the hand, the depth, the price or a crossing already made excuses it.
+- `scripts/bot-stats.ts` over the harness in `test/bots/simulate.ts`: the cast plus one extra seat play N seeded hands with `decide` for every seat, on two rng streams (one deals, one decides), and print per-profile VPIP, PFR, preflop all-in rate and showdown rate. This is the tuning tool; its absolute numbers are read, not asserted.
+- `test/bots-stats.test.ts` runs the same harness for 1500 hands, lazily on the first test that asks, and asserts the contract a retune must keep: VPIP inside Mel 5..20%, Doyle 12..30%, Rita 18..38%, Sam 32..60%, Yuki 42..72%; VPIP strictly ordered Mel < Doyle < Rita < Sam < Yuki; PFR/VPIP at least 0.5 for Doyle and Yuki and at most 0.35 for Sam; preflop all-in under 1% each at 150 BB; Sam's showdown rate the highest of the cast.
+- `test/table.test.ts` and `test/play.test.ts` bust bots to exercise refills; those spots use `randomAction` with a think time drawn from the same rng, so replay still has the `thinkMs` channel to reproduce.
 
 ## Not in this increment
 
@@ -128,7 +120,8 @@ Tilt, positional awareness, draws and multiway adjustment, the other seven tiers
 
 ## Decisions
 
-- Chen for preflop: published, tiny, good enough for "does this hand belong in a range".
+- Chen for preflop: published, tiny, good enough for "does this hand belong in a range". The tie-break is the smallest thing that removes its ties without changing its ordering.
 - Price and commit instead of a raise count: the view has no raise count, and commitment is the thing the stack-offs violated.
-- The stack rule is preflop only and a single threshold, because the failure it prevents is gross; postflop the commit term does it by degrees.
+- The bar is bounded rather than the price weight being kept small. A small weight made stickiness decoration; the bound is what lets both be real.
+- The stack cap is one rule on every street rather than a preflop special case, and it gates crossing rather than staying, because a bot that folds after committing half its stack is worse than one that never committed it.
 - Constants are tuned to spots and orderings, never the reverse: the spots are what a poker player would recognise as right, and they do not move.

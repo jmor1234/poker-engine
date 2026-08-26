@@ -12,17 +12,26 @@ export interface Decision {
 /** Bar constants. Tuned against the spot tests in test/bots.test.ts; see docs/bots-design.md. */
 const BASE = 0.395;
 const BASE_LOOSENESS = 0.28;
-const PRICE_WEIGHT = 0.05;
+const PRICE_WEIGHT = 0.2;
 const COMMIT_WEIGHT = 1.15;
+/** The bar never rises above this, so a hand of 0.92 (a flush) continues for any price. */
+const BAR_CAP = 0.9;
 const RAISE_MARGIN = 0.15;
 /** Preflop Chen is already a raise-or-fold scale, so the raise bar sits one small step above the bar. */
 const PREFLOP_RAISE_MARGIN = 0.016;
-/** Preflop, a bot with this much may not put more than STACK_CAP of its stack in. */
+/** A bot this deep may not cross STACK_CAP of its starting stack without a hand that wants the money in. */
 const DEEP_STACK_BB = 20;
 const STACK_CAP = 0.4;
-const STACK_CAP_EXEMPT = 0.78;
+const CAP_EXEMPT_PREFLOP = 0.65;
+const CAP_EXEMPT_POSTFLOP = 0.75;
+/** Six to one or better: the cap never refuses a call this cheap. */
+const CAP_FREE_PRICE = 0.15;
 const MARGINAL = 0.08;
 const SHOVE_FRACTION = 0.8;
+/** A bluff risks two thirds of the pot at most, and this much of the stack at most. */
+const BLUFF_STACK_FRACTION = 0.4;
+/** A hand whose hole cards add nothing to the board. */
+const NOTHING = 0.15;
 
 /**
  * One decision: grade the hand, price the call, and answer to both. The bar rises with the price of
@@ -37,29 +46,32 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng): Decision {
 
   const price = toCall > 0 ? toCall / (view.pot + toCall) : 0;
   const commit = toCall > 0 ? toCall / me.stack : 0;
-  const bar = BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit;
+  const raw = BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit;
+  const bar = Math.min(raw, BAR_CAP);
   const raiseBar = bar + (view.board.length === 0 ? PREFLOP_RAISE_MARGIN : RAISE_MARGIN);
 
   const marginal = Math.abs(s - bar) < MARGINAL || Math.abs(s - raiseBar) < MARGINAL;
   const thinkMs = Math.round(400 + 1200 * profile.pace + rng.int(300) + (marginal ? rng.int(3000 * profile.pace) : 0));
   const decision = (action: Action): Decision => ({ action, thinkMs });
 
-  if (s < bar) {
-    if (toCall === 0 && legal.bet && canBluff(view) && rng.next() < profile.bluff) {
-      return decision({ type: "bet", to: size(view, me, target(view), legal.bet) });
-    }
-    return decision(legal.check ? { type: "check" } : { type: "fold" });
-  }
-
   if (s >= raiseBar && rng.next() < profile.aggression) {
     const raise = legal.bet ?? legal.raise;
     if (raise) {
-      const to = size(view, me, target(view), raise);
+      const to = size(view, target(view), raise, me);
       if (!breaksStackCap(view, me, s, to)) return decision({ type: legal.bet ? "bet" : "raise", to });
     }
   }
+
+  if (toCall === 0 && legal.bet && s < raiseBar && canBluff(view) && rng.next() < profile.bluff) {
+    const to = size(view, bluffTarget(view, me), legal.bet);
+    if (!breaksStackCap(view, me, s, to)) return decision({ type: "bet", to });
+  }
+
+  if (s < bar) return decision(legal.check ? { type: "check" } : { type: "fold" });
   if (legal.check) return decision({ type: "check" });
-  if (legal.call && !breaksStackCap(view, me, s, legal.call.to)) return decision({ type: "call" });
+  if (legal.call && (price <= CAP_FREE_PRICE || !breaksStackCap(view, me, s, legal.call.to))) {
+    return decision({ type: "call" });
+  }
   return decision({ type: "fold" });
 }
 
@@ -93,29 +105,65 @@ export function chen(a: Card, b: Card): number {
 }
 
 /**
- * 0..1. Preflop the Chen score over 20. Postflop the made-hand category, with pairs graded against
- * the board because that is where the bar lives, plus a kicker tie-break.
+ * 0..1, and always about what the hole cards add. Preflop the Chen score over twenty, plus a
+ * fraction of a Chen point so two hands on the same integer are still ordered. Postflop the made
+ * hand's category, but only the part of it the hole cards made: a pair, trips or a house the board
+ * holds by itself is worth what high card is worth, and a hand the board outright beats is nothing.
  */
 export function strength(view: PlayerView): number {
   const [a, b] = view.holeCards;
-  if (view.board.length === 0) return Math.max(0, chen(a, b) / 20);
+  if (view.board.length === 0) {
+    const lo = Math.min(rank(a), rank(b));
+    const tie = (((lo - 2) / 12) * 0.9 + (suit(a) === suit(b) ? 0.1 : 0)) / 100;
+    return Math.max(0, (chen(a, b) + tie) / 20);
+  }
 
   const r = evaluate([a, b, ...view.board]);
-  const cat = r >> 20;
-  if (cat === 0) return 0.15;
-  if (cat > 1) return [0.75, 0.82, 0.88, 0.92, 0.97, 0.98, 0.99][cat - 2] as number;
+  if (view.board.length === 5 && evaluate(view.board) >= r) return NOTHING;
 
-  const paired = (r >> 16) & 0xf;
-  const kicker = (r >> 12) & 0xf;
+  const hole = [rank(a), rank(b)];
   const board = [...new Set(view.board.map(rank))].sort((x, y) => y - x);
+  const mine = (rk: number) => hole.includes(rk);
+  const first = (r >> 16) & 0xf;
+  const second = (r >> 12) & 0xf;
+
+  switch (r >> 20) {
+    case 0:
+      return NOTHING;
+    case 1:
+      return mine(first) ? pairValue(first, second, board) : NOTHING;
+    case 2: {
+      if (mine(first) && mine(second)) return 0.75;
+      const paired = mine(first) ? first : mine(second) ? second : 0;
+      if (!paired) return NOTHING;
+      const rest = hole.filter((h) => h !== paired);
+      return pairValue(paired, rest.length ? Math.max(...rest) : paired, board);
+    }
+    case 3:
+      return mine(first) ? 0.82 : NOTHING;
+    case 4:
+      return 0.88;
+    case 5:
+      return 0.92;
+    case 6:
+      return mine(first) || mine(second) ? 0.97 : NOTHING;
+    case 7:
+      return mine(first) ? 0.98 : NOTHING;
+    default:
+      return 0.99;
+  }
+}
+
+/** One pair, graded against the board because that is where the bar lives, plus a kicker tie-break. */
+function pairValue(paired: number, kicker: number, board: number[]): number {
   const base = paired >= (board[0] as number) ? 0.65 : paired === board[1] ? 0.5 : 0.4;
   return base + ((kicker - 2) / 12) * 0.05;
 }
 
-/** Postflop, checked to, at most two opponents still in the hand. A bluff never fires into a bet. */
+/** Postflop, checked to, at most two opponents who can still act. A bluff never fires into a bet. */
 function canBluff(view: PlayerView): boolean {
   if (view.board.length === 0) return false;
-  return view.seats.filter((s) => s.index !== view.seat && s.status !== "folded").length <= 2;
+  return view.seats.filter((s) => s.index !== view.seat && s.status === "active").length <= 2;
 }
 
 /** The unsnapped street total the bot wants to make it. */
@@ -129,19 +177,34 @@ function target(view: PlayerView): number {
   return Math.round(view.currentBet * 2.5);
 }
 
-/** Snap to the nearest half blind, shove rather than leave crumbs, then clamp to what is legal. */
-function size(view: PlayerView, me: PublicSeat, to: number, r: { min: number; max: number }): number {
+/** A bluff is a bet, not a stack: two thirds of the pot, and never more than 40% of what is left. */
+function bluffTarget(view: PlayerView, me: PublicSeat): number {
+  return Math.min(Math.round((view.pot * 2) / 3), Math.round(BLUFF_STACK_FRACTION * me.stack));
+}
+
+/**
+ * Snap to the nearest half blind, then clamp to what is legal. With a seat given, a size close
+ * enough to the whole stack becomes the shove, because a person shoves rather than leaving crumbs;
+ * a bluff passes no seat and is never promoted.
+ */
+function size(view: PlayerView, to: number, r: { min: number; max: number }, me?: PublicSeat): number {
   const step = view.bigBlind / 2;
   const snapped = Math.round(Math.round(to / step) * step);
-  const allIn = me.streetCommitted + me.stack;
+  const allIn = me ? me.streetCommitted + me.stack : Infinity;
   const chosen = snapped > SHOVE_FRACTION * allIn ? r.max : snapped;
   return Math.max(r.min, Math.min(r.max, chosen));
 }
 
-/** Preflop, a deep bot may not put more than 40% of its stack in without a hand that wants the stack. */
+/**
+ * The stack cap, on every street and on the bot's own bets as well as its calls: a deep bot may not
+ * cross 40% of the stack it started the hand with unless the hand wants the money in. It gates the
+ * crossing, not staying: a bot already past the cap is not folded by it.
+ */
 function breaksStackCap(view: PlayerView, me: PublicSeat, s: number, to: number): boolean {
-  if (view.board.length > 0 || s >= STACK_CAP_EXEMPT) return false;
-  if (me.stack < DEEP_STACK_BB * view.bigBlind) return false;
+  if (s >= (view.board.length === 0 ? CAP_EXEMPT_PREFLOP : CAP_EXEMPT_POSTFLOP)) return false;
   const startingStack = me.stack + me.handCommitted;
-  return me.handCommitted + (to - me.streetCommitted) > STACK_CAP * startingStack;
+  if (startingStack < DEEP_STACK_BB * view.bigBlind) return false;
+  const cap = STACK_CAP * startingStack;
+  if (me.handCommitted >= cap) return false;
+  return me.handCommitted + (to - me.streetCommitted) > cap;
 }

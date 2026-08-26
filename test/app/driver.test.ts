@@ -1,5 +1,5 @@
-import { BOTS } from "../../app/table/bots";
 import { step } from "../../app/table/driver";
+import { CAST } from "../../src/bots/cast";
 import { decide, randomAction } from "../../src/bots/decide";
 import { buyInRange, LADDER } from "../../src/ladder";
 import { actionCap, apply } from "../../src/reducer";
@@ -17,7 +17,7 @@ import { playerView } from "../../src/view";
 const TABLE = LADDER[0] as (typeof LADDER)[number];
 
 function sitting() {
-  return join(TABLE, "11111111-1111-1111-1111-111111111111", "hero", BOTS.map((b) => b.id), buyInRange(TABLE).max, 10_000_000).session;
+  return join(TABLE, "11111111-1111-1111-1111-111111111111", "hero", CAST.map((b) => b.id), buyInRange(TABLE).max, 10_000_000).session;
 }
 
 test("step drives every bot turn of a seeded hand to completion", () => {
@@ -34,7 +34,7 @@ test("step drives every bot turn of a seeded hand to completion", () => {
     let guard = actionCap(state) + 2 * state.seats.length;
 
     for (;;) {
-      const next = step(state, BOTS, bots);
+      const next = step(state, CAST, bots);
       if (next.kind === "done") break;
       expect(guard--).toBeGreaterThan(0);
 
@@ -47,13 +47,13 @@ test("step drives every bot turn of a seeded hand to completion", () => {
 
       botTurns++;
       expect(next.seat).toBe(state.toAct);
-      const expected = decide(BOTS[next.seat - 1]!, playerView(state, next.seat), oracle);
+      const expected = decide(CAST[next.seat - 1]!, playerView(state, next.seat), oracle);
       expect({ action: next.action, thinkMs: next.thinkMs }).toEqual(expected);
       state = apply(state, next.action, next.thinkMs);
     }
 
     expect(state.street).toBe("complete");
-    expect(step(state, BOTS, bots)).toEqual({ kind: "done" });
+    expect(step(state, CAST, bots)).toEqual({ kind: "done" });
     session = finishHand(session, state).session;
   }
 

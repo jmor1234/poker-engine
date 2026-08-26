@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Account } from "../../src/account";
+import { CAST } from "../../src/bots/cast";
 import { type Card, RANKS, rank, suit } from "../../src/cards";
 import { category } from "../../src/evaluate";
 import { buyInRange, LADDER } from "../../src/ladder";
@@ -11,7 +12,6 @@ import { HERO_SEAT, type Session, startNextHand } from "../../src/table";
 import type { Action, Cents, Event, HandState } from "../../src/types";
 import { playerView } from "../../src/view";
 import { leave, open, settle, sit } from "../actions";
-import { BOTS } from "./bots";
 import { step } from "./driver";
 
 const TABLE = LADDER[0] as (typeof LADDER)[number];
@@ -40,6 +40,12 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const pauseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const busted = session !== undefined && seatStack(session) === 0;
+  const blurb = blurbSeat === null ? undefined : CAST[blurbSeat - 1]?.blurb;
+
+  // The blurb belongs to the sitting: leaving or busting out closes it.
+  useEffect(() => {
+    if (!session) setBlurbSeat(null);
+  }, [session]);
 
   // A refresh mid-hand abandons that hand: nothing was settled, so the sitting is exactly as it was at hand start.
   useEffect(() => {
@@ -57,7 +63,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   useEffect(() => {
     const rng = rngRef.current;
     if (!hand || hand.street === "complete" || !rng) return;
-    const next = step(hand, BOTS, rng);
+    const next = step(hand, CAST, rng);
     if (next.kind !== "bot") return;
     const timer = setTimeout(() => setHand((h) => (h === hand ? apply(h, next.action, next.thinkMs) : h)), next.thinkMs);
     return () => clearTimeout(timer);
@@ -276,7 +282,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
           ) : (
             <p className="notice">&nbsp;</p>
           )}
-          {blurbSeat !== null && BOTS[blurbSeat - 1] ? <p className="blurb">{BOTS[blurbSeat - 1]?.blurb}</p> : null}
+          <p className="blurb">{blurb ?? "\u00a0"}</p>
         </section>
       ) : null}
     </main>
@@ -317,8 +323,8 @@ function Felt({
               {i === HERO_SEAT ? (
                 "You"
               ) : (
-                <button type="button" className="who" aria-pressed={blurbSeat === i} onClick={() => onName(i)}>
-                  {BOTS[i - 1]?.name ?? setup.playerId}
+                <button type="button" className="who" aria-expanded={blurbSeat === i} onClick={() => onName(i)}>
+                  {CAST[i - 1]?.name ?? setup.playerId}
                 </button>
               )}
               {button === i ? <span className="button-chip">D</span> : null}
@@ -373,7 +379,7 @@ function resultLine(events: readonly Event[]): string {
   for (const e of events) if (e.type === "potAwarded") won.set(e.seat, (won.get(e.seat) ?? 0) + e.amount);
   const shown = revealed(events);
   const parts = [...won].map(([seat, amount]) => {
-    const who = seat === HERO_SEAT ? "You win" : `${BOTS[seat - 1]?.name ?? `Seat ${seat}`} wins`;
+    const who = seat === HERO_SEAT ? "You win" : `${CAST[seat - 1]?.name ?? `Seat ${seat}`} wins`;
     const hand = shown.size > 1 ? events.flatMap((e) => (e.type === "showdown" ? e.hands.filter((h) => h.seat === seat) : []))[0] : undefined;
     return `${who} ${dollars(amount)}${hand ? ` with ${category(hand.rank)}` : ""}`;
   });
