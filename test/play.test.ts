@@ -1,4 +1,4 @@
-import { decide, randomAction } from "../src/bots/decide";
+import { randomAction } from "../src/bots/decide";
 import { LADDER } from "../src/ladder";
 import { AlreadyAppliedError, claimBonus, currentSession, leaveTable, openAccount, settleHand, sitDown, topUp } from "../src/play";
 import { apply } from "../src/reducer";
@@ -7,23 +7,15 @@ import { legalActions } from "../src/rules";
 import { ConflictError, MemoryStore } from "../src/store";
 import { HERO_SEAT, startNextHand, type Session } from "../src/table";
 import type { HandState } from "../src/types";
-import { playerView } from "../src/view";
 
 const T0 = 1_756_000_000_000;
 const kitchen = LADDER[0]!;
 const bots = ["wade", "jenny", "gary", "lou", "mae"];
-const profile = { id: "b", looseness: 0.6, aggression: 0.4 };
-
 function playOut(session: Session, seed: number): HandState {
   let s = startNextHand(session, seed);
   const rng = seededRng(seed);
-  while (s.street !== "complete") {
-    if (s.toAct === HERO_SEAT) s = apply(s, randomAction(legalActions(s), rng));
-    else {
-      const d = decide(profile, playerView(s, s.toAct), rng);
-      s = apply(s, d.action, d.thinkMs);
-    }
-  }
+  // random for every seat: the sitting needs busted stacks, which sane bots do not hand out
+  while (s.street !== "complete") s = apply(s, randomAction(legalActions(s), rng));
   return s;
 }
 

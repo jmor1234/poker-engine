@@ -1,4 +1,4 @@
-import { decide, randomAction } from "../src/bots/decide";
+import { randomAction } from "../src/bots/decide";
 import { LADDER } from "../src/ladder";
 import { apply } from "../src/reducer";
 import { freshDeck } from "../src/cards";
@@ -6,23 +6,20 @@ import { seededRng, shuffle } from "../src/rng";
 import { legalActions } from "../src/rules";
 import { addChips, finishHand, HERO_SEAT, join, leave, replay, resume, type Session, type SessionHandRecord, startNextHand } from "../src/table";
 import type { HandState } from "../src/types";
-import { playerView } from "../src/view";
 
 const kitchen = LADDER[0]!; // $0.50/$1, buy-in $60..$150
 const bots = ["wade", "jenny", "gary", "lou", "mae"];
 const sit = (buyIn = 10_000, bankroll = 50_000) => join(kitchen, "s1", "hero", bots, buyIn, bankroll);
 
-/** Play one hand to completion: hero plays a scripted policy, bots use the baseline. */
+/**
+ * Play one hand to completion: hero plays a scripted policy, bots play randomly. The random driver,
+ * not `decide`, is what busts bots often enough to exercise the refill path.
+ */
 function playHand(session: Session, seed: number, hero: (s: HandState) => ReturnType<typeof randomAction>): HandState {
   let s = startNextHand(session, seed);
   const rng = seededRng(seed + 1);
-  const profile = { id: "b", looseness: 0.6, aggression: 0.4 };
   while (s.street !== "complete") {
-    if (s.toAct === HERO_SEAT) s = apply(s, hero(s));
-    else {
-      const d = decide(profile, playerView(s, s.toAct), rng);
-      s = apply(s, d.action, d.thinkMs);
-    }
+    s = apply(s, s.toAct === HERO_SEAT ? hero(s) : randomAction(legalActions(s), rng));
   }
   return s;
 }
@@ -279,7 +276,7 @@ function playedSitting(base: number, hands: number) {
 }
 
 test("resume: folding the saved records over the joined session reproduces every session finishHand produced", () => {
-  const { records, sessions, refills } = playedSitting(1_100, 20);
+  const { records, sessions, refills } = playedSitting(1_016, 20);
   expect(records.length).toBeGreaterThanOrEqual(8);
   expect(refills).toBeGreaterThan(0);
   expect(sessions[6]!.button).toBe(0);
@@ -289,7 +286,7 @@ test("resume: folding the saved records over the joined session reproduces every
 });
 
 test("resume: refuses a foreign record, a gap, a swap, and a mislabelled hand", () => {
-  const { records } = playedSitting(1_100, 3);
+  const { records } = playedSitting(1_016, 3);
   const [a, b, c] = records;
   const fold = (list: SessionHandRecord[]) => () => resume(kitchen, "s1", "hero", bots, 10_000, list);
   expect(fold([{ ...a!, sessionId: "other" }])).toThrow(/belongs to session/);

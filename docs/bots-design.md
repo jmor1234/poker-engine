@@ -34,10 +34,13 @@ Read from the view: `me = view.seats[view.seat]`, `toCall = legal.call ? legal.c
 ### The bar
 
 ```
-base     = 0.55 - 0.45 * looseness
-bar      = base + 0.35 * price * (1 - stickiness) + 0.25 * commit
+base     = 0.50 - 0.35 * looseness
+bar      = base + 0.30 * price * (1 - stickiness) + 0.22 * commit
 raiseBar = bar + 0.15
 ```
+
+Tuned against the spots: the looseness spread and the commit weight together have to let Mel call a
+pot-sized shove with a set while still folding Sam's bottom pair to one.
 
 - `strength < bar`: check if free, else fold (unless a bluff fires, below).
 - `strength >= raiseBar` and `rng.next() < aggression`: raise or bet.
@@ -89,7 +92,7 @@ Bot ids are persisted identity: they sit in every saved hand record and `resume`
 
 ## Tests, with oracles the code does not own
 
-- Chen against its published values, before scaling: A-A 20, K-K 16, Q-Q 14, A-Ks 12, A-Ko 10, J-Ts 8, 7-2o −1, and a few more transcribed from the published rule, not from memory.
+- Chen against its published values, before scaling: A-A 20, K-K 16, Q-Q 14, A-Ks 12, A-Ko 10, J-Ts 9, 7-2o −1, and a few more transcribed from the published rule, not from memory.
 - Hand-authored spots through `start`/`play`/`playerView`, every cast member unless named. Folds: 7-2o facing a 3-bet; 8-8 facing a 150 BB shove; Mel with K-high facing a pot bet; bottom pair facing a shove, for everyone including Sam. Calls: A-A facing a 4-bet (and K-K); an overpair facing a fifth-pot flop bet, for everyone; a set facing a pot-sized turn shove, for everyone; a flush facing a half-pot river bet; Sam with bottom pair facing a half-pot bet. Bluff: Yuki checked to heads up with nothing bets on some seeds, Mel never. The existing pair boundary test (`test/bots.test.ts`, aces call and nines fold on J-5-3 facing a fifth-pot bet) is restated in these terms and kept.
 - Structural, in the random legality loop: every emitted size is integer cents and either snapped or the legal min or max; preflop, no decision takes a bot past 40% of its stack unless its strength is at least 0.78, checked with the exported strength function.
 - `scripts/bot-stats.ts`: the cast plus one extra seat play N seeded hands with `decide` for every seat and print per-profile VPIP, PFR, preflop all-in rate and showdown rate. This is the tuning tool; its absolute numbers are read, not asserted.

@@ -62,7 +62,7 @@ Uncalled bet portions return to the bettor before pot construction and are logge
 
 `PlayerView` holds only: own hole cards, board, street, public seat data (stack, committed, status), button, big blind, pot, current bet, legal actions. No deck, no other hole cards. It is only produced for the seat to act; the caller is responsible for handing it to that seat's owner. The live `HandState` and its event log hold every seat's cards, so the presentation layer must redact before showing state to a player.
 
-This phase ships a random bot (uniform over legal actions, biased toward all-in and min-raise to exercise side pots) and a baseline bot with `looseness` and `aggression`. Character tuning, tilt, timing profiles, and equity calculation come later.
+This phase ships a random bot (uniform over legal actions, biased toward all-in and min-raise to exercise side pots) and the baseline bot. The bot brain itself, its five profile knobs, the bar it decides against and the constants behind it live in `docs/bots-design.md`.
 
 ## Testing
 

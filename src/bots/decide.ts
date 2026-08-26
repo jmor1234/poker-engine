@@ -1,7 +1,7 @@
-import { rank, suit } from "../cards";
+import { type Card, rank, suit } from "../cards";
 import { evaluate } from "../evaluate";
 import type { Rng } from "../rng";
-import type { Action, LegalActions, PlayerView } from "../types";
+import type { Action, LegalActions, PlayerView, PublicSeat } from "../types";
 import type { Profile } from "./profile";
 
 export interface Decision {
@@ -9,27 +9,56 @@ export interface Decision {
   thinkMs: number;
 }
 
+/** Bar constants. Tuned against the spot tests in test/bots.test.ts; see docs/bots-design.md. */
+const BASE = 0.5;
+const BASE_LOOSENESS = 0.35;
+const PRICE_WEIGHT = 0.3;
+const COMMIT_WEIGHT = 0.22;
+const RAISE_MARGIN = 0.15;
+/** Preflop, a bot with this much may not put more than STACK_CAP of its stack in. */
+const DEEP_STACK_BB = 20;
+const STACK_CAP = 0.4;
+const STACK_CAP_EXEMPT = 0.78;
+const MARGINAL = 0.08;
+const SHOVE_FRACTION = 0.8;
+
 /**
- * Baseline decision: a crude strength estimate against a looseness threshold, aggression deciding
- * whether to bet or raise. Deliberately simple; character tuning is a later pass. Always legal.
+ * One decision: grade the hand, price the call, and answer to both. The bar rises with the price of
+ * continuing and with how much of the stack the call costs, which is what keeps a medium hand out of
+ * a big pot. Always legal.
  */
 export function decide(profile: Profile, view: PlayerView, rng: Rng): Decision {
-  const strength = handStrength(view);
-  const threshold = 0.55 - 0.45 * profile.looseness;
   const legal = view.legal;
-  const marginal = Math.abs(strength - threshold) < 0.1;
-  const thinkMs = 300 + rng.int(700) + (marginal ? rng.int(2500) : 0);
+  const me = view.seats[view.seat] as PublicSeat;
+  const toCall = legal.call ? legal.call.to - me.streetCommitted : 0;
+  const s = strength(view);
 
-  if (strength < threshold) {
-    return { action: legal.check ? { type: "check" } : { type: "fold" }, thinkMs };
+  const price = toCall > 0 ? toCall / (view.pot + toCall) : 0;
+  const commit = toCall > 0 ? toCall / me.stack : 0;
+  const bar = BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit;
+  const raiseBar = bar + RAISE_MARGIN;
+
+  const marginal = Math.abs(s - bar) < MARGINAL || Math.abs(s - raiseBar) < MARGINAL;
+  const thinkMs = Math.round(400 + 1200 * profile.pace + rng.int(300) + (marginal ? rng.int(3000 * profile.pace) : 0));
+  const decision = (action: Action): Decision => ({ action, thinkMs });
+
+  if (s < bar) {
+    if (toCall === 0 && legal.bet && canBluff(view) && rng.next() < profile.bluff) {
+      return decision({ type: "bet", to: size(view, me, target(view), legal.bet) });
+    }
+    return decision(legal.check ? { type: "check" } : { type: "fold" });
   }
-  if (rng.next() < profile.aggression) {
-    if (legal.bet) return { action: { type: "bet", to: clamp(Math.round((view.pot * 2) / 3), legal.bet) }, thinkMs };
-    if (legal.raise) return { action: { type: "raise", to: clamp(view.currentBet * 3, legal.raise) }, thinkMs };
+
+  if (s >= raiseBar && rng.next() < profile.aggression) {
+    const raise = legal.bet ?? legal.raise;
+    if (raise) {
+      const to = size(view, me, target(view), raise);
+      if (!breaksStackCap(view, me, s, to)) return decision({ type: legal.bet ? "bet" : "raise", to });
+    }
   }
-  if (legal.check) return { action: { type: "check" }, thinkMs };
-  if (legal.call) return { action: { type: "call" }, thinkMs };
-  return { action: { type: "fold" }, thinkMs };
+  if (legal.check) return decision({ type: "check" });
+  if (legal.call && !breaksStackCap(view, me, s, legal.call.to)) return decision({ type: "call" });
+  return decision({ type: "fold" });
 }
 
 /** Uniform over legal action types, biased toward min and max sizes to exercise side pots. Test driver. */
@@ -46,25 +75,71 @@ export function randomAction(legal: LegalActions, rng: Rng): Action {
   return options[rng.int(options.length)] as Action;
 }
 
-function clamp(to: number, r: { min: number; max: number }): number {
-  return Math.max(r.min, Math.min(r.max, to));
+/** Bill Chen's published starting hand score, before scaling. Rounded half up, so 7-2o is -1. */
+export function chen(a: Card, b: Card): number {
+  const hi = Math.max(rank(a), rank(b));
+  const lo = Math.min(rank(a), rank(b));
+  const high = ({ 14: 10, 13: 8, 12: 7, 11: 6 } as Record<number, number>)[hi] ?? hi / 2;
+  let s = hi === lo ? Math.max(5, high * 2) : high;
+  if (suit(a) === suit(b)) s += 2;
+  if (hi !== lo) {
+    const gap = hi - lo - 1;
+    s -= [0, 1, 2, 4][gap] ?? 5;
+    if (gap <= 1 && hi < 12) s += 1;
+  }
+  return Math.round(s);
 }
 
-/** Rough 0..1 strength. Preflop from hole card shape; postflop from made-hand category. */
-function handStrength(view: PlayerView): number {
+/**
+ * 0..1. Preflop the Chen score over 20. Postflop the made-hand category, with pairs graded against
+ * the board because that is where the bar lives, plus a kicker tie-break.
+ */
+export function strength(view: PlayerView): number {
   const [a, b] = view.holeCards;
-  if (view.board.length === 0) {
-    const hi = Math.max(rank(a), rank(b)), lo = Math.min(rank(a), rank(b));
-    if (hi === lo) return 0.6 + (hi / 14) * 0.4;
-    let s = ((hi + lo) / 28) * 0.7;
-    if (suit(a) === suit(b)) s += 0.06;
-    if (hi - lo === 1) s += 0.06;
-    return s;
-  }
+  if (view.board.length === 0) return Math.max(0, chen(a, b) / 20);
+
   const r = evaluate([a, b, ...view.board]);
   const cat = r >> 20;
-  const top = (r >> 16) & 0xf;
-  // high card .. straight flush; a pair clears the tightest threshold (0.55) only with a strong top card
-  const base = [0.2, 0.45, 0.65, 0.75, 0.85, 0.9, 0.95, 1, 1][cat] as number;
-  return Math.min(1, base + (top / 14) * 0.12);
+  if (cat === 0) return 0.15;
+  if (cat > 1) return [0.75, 0.82, 0.88, 0.92, 0.97, 0.98, 0.99][cat - 2] as number;
+
+  const paired = (r >> 16) & 0xf;
+  const kicker = (r >> 12) & 0xf;
+  const board = [...new Set(view.board.map(rank))].sort((x, y) => y - x);
+  const base = paired >= (board[0] as number) ? 0.65 : paired === board[1] ? 0.5 : 0.4;
+  return base + ((kicker - 2) / 12) * 0.05;
+}
+
+/** Postflop, checked to, at most two opponents still in the hand. A bluff never fires into a bet. */
+function canBluff(view: PlayerView): boolean {
+  if (view.board.length === 0) return false;
+  return view.seats.filter((s) => s.index !== view.seat && s.status !== "folded").length <= 2;
+}
+
+/** The unsnapped street total the bot wants to make it. */
+function target(view: PlayerView): number {
+  if (view.board.length === 0) {
+    if (view.currentBet > view.bigBlind) return view.currentBet * 3;
+    const limpers = view.seats.filter((s) => s.index !== view.seat && s.streetCommitted === view.bigBlind).length;
+    return view.bigBlind * (3 + Math.max(0, limpers - (view.legal.check ? 0 : 1)));
+  }
+  if (view.currentBet === 0) return Math.round((view.pot * 2) / 3);
+  return Math.round(view.currentBet * 2.5);
+}
+
+/** Snap to the nearest half blind, shove rather than leave crumbs, then clamp to what is legal. */
+function size(view: PlayerView, me: PublicSeat, to: number, r: { min: number; max: number }): number {
+  const step = view.bigBlind / 2;
+  const snapped = Math.round(Math.round(to / step) * step);
+  const allIn = me.streetCommitted + me.stack;
+  const chosen = snapped > SHOVE_FRACTION * allIn ? r.max : snapped;
+  return Math.max(r.min, Math.min(r.max, chosen));
+}
+
+/** Preflop, a deep bot may not put more than 40% of its stack in without a hand that wants the stack. */
+function breaksStackCap(view: PlayerView, me: PublicSeat, s: number, to: number): boolean {
+  if (view.board.length > 0 || s >= STACK_CAP_EXEMPT) return false;
+  if (me.stack < DEEP_STACK_BB * view.bigBlind) return false;
+  const startingStack = me.stack + me.handCommitted;
+  return me.handCommitted + (to - me.streetCommitted) > STACK_CAP * startingStack;
 }
