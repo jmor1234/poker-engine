@@ -4,9 +4,11 @@ Last updated 2026-08-26; `git log -1 -- docs/status.md` names the commit. Update
 
 ## Where we are
 
-Everything exists end to end and has been played twice: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a table screen, and bots that play poker. 196 tests green, 26 of them against the live database.
+Everything exists end to end and has been played twice: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a table screen, and bots that play poker, read the seat, and tilt. 206 tests green, 26 of them against the live database.
 
-The second walk (2026-08-26, seven hands, records and ledger in the `app` schema matching the screen to the cent): Sam opened and folded to Yuki's three-bet at exactly 3x; Rita three-bet to $15 over a $5 open and took a $41 pot; Mel limped and showed a full house; Rita bet two thirds of the pot on the turn; limped pots were checked down; nobody committed more than 40% of a stack; leave-after-hand cashed out $140 to a $540 bankroll. The five regulars play like their blurbs. `docs/bots-design.md` holds the brain, the cast, the constants and the stats table; `npm run bots:stats -- 2000 1` reprints it.
+The second walk (2026-08-26, seven hands, records and ledger in the `app` schema matching the screen to the cent): Sam opened and folded to Yuki's three-bet at exactly 3x; Rita three-bet to $15 over a $5 open and took a $41 pot; Mel limped and showed a full house; Rita bet two thirds of the pot on the turn; limped pots were checked down; nobody committed more than 40% of a stack; leave-after-hand cashed out $140 to a $540 bankroll. The five regulars play like their blurbs.
+
+Third walk (2026-08-26, after position and tilt): sit, three hands, leave-after-hand; Doyle value-bet aces up into a passive hero for a $106.50 pot, Sam took a small one, cash-out landed at $483.00 to the cent. Position and tilt are statistical and did not show in three hands through a throttled background tab; `npm run bots:stats -- 2000 1` shows them (Yuki hot 29% of hands, Mel 1.4%; the tight three a Chen point tighter early). Whether a tilted bot reads as tilted at the table is still an open question for the next walk with the tab in front. `docs/bots-design.md` holds the brain, the cast, the constants and the stats table; `npm run bots:stats -- 2000 1` reprints it.
 
 The question is no longer whether the poker is correct or whether the table is playable. It is which missing piece of the product the next person at the table will miss first.
 
@@ -33,14 +35,14 @@ The question is no longer whether the poker is correct or whether the table is p
 
 ## Spec gaps (overview.md vs code)
 
-- Section 5, bots as characters: the baseline plays real poker and the five regulars have names, blurbs and timing (`docs/bots-design.md`). Tapping a bot's name shows its blurb under the table. Still missing: tilt, positional awareness, draws and multiway adjustment, the other seven tiers, and art.
+- Section 5, bots as characters: the baseline plays real poker and the five regulars have names, blurbs and timing (`docs/bots-design.md`). Tapping a bot's name shows its blurb under the table. Position and tilt are in (`docs/bots-design.md` G and H); no visible tilt cue yet. Still missing: draws and multiway adjustment, the other seven tiers, and art.
 - Section 6, the table experience: one screen, text-glyph cards, no avatars, no lobby, no top-up, no session stats, no bot profiles beyond the blurb tap.
 - Section 7.3, review surface: the store reads exist; no screens.
 - Section 8, accounts: sign-in only, no sign-up, no settings.
 
 ## Next increment
 
-Finish the characters: tilt (a bot that just lost a big pot plays looser and faster for a few hands) and positional awareness (the bar moves with seats left to act), each designed in `docs/bots-design.md`, judged with `npm run bots:stats` beside a walk. Then the lobby: the ladder, table choice, buy-in choice, top-up (which also means `resume` learning to fold `:add:` entries and the ledger recording the table). Then the review surface with replay and per-bot pages.
+The lobby: the ladder, table choice, buy-in choice, top-up. That means the ledger recording which table a sitting is at (today `currentSession` takes the table from the caller and only the Kitchen Table exists) and `resume` learning to fold `:add:` entries. Then the review surface with replay and per-bot pages. A tilt cue on the seat waits for a walk that says one is needed.
 
 ## Practicalities
 
