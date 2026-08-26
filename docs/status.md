@@ -1,12 +1,12 @@
 # Status
 
-Last updated at commit `efbc29c` (2026-08-26). Update this file whenever an increment lands.
+Last updated at commit `665aa2c` (2026-08-26). Update this file whenever an increment lands.
 
 ## Where we are
 
-Everything exists end to end: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 160 tests green, 25 of them against the live database. The app has been built, typechecked, and verified by review, and not yet walked in a browser: the Supabase user and the two `NEXT_PUBLIC_` values are still to be added to `.env.local`, then a person sits down and plays. That walk is the next thing that happens.
+Everything exists end to end and has been played: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 160 tests green, 25 of them against the live database. The first browser walk (2026-08-26) signed in, sat, played hands to showdown, raised through the size box, and left; the ledger and hand records matched the screen.
 
-The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?", and only a hand on a screen answers it.
+The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?", and the walk gave the first answer: the table works and moves at the right pace, and the baseline bots are maniacs. Three of them got 150 big blinds in preflop with 8-8, A-6 and T-2, they re-raise each other to $81 preflop, and they bet to the cent ($8.33). Bot play, not the table, is what stands between this and a game.
 
 ## What is proven
 
@@ -38,10 +38,11 @@ The question has moved from "is the poker correct?" (yes) to "is this a game any
 
 ## Next increment
 
-The walk. Add the Supabase user and the `NEXT_PUBLIC_` values, `npm run dev`, sign in, sit, play hands, leave, and judge pace and feel with fresh eyes. Everything found there is the next spec. After that: bot characters (timing, tilt, cast, profiles that agree with their blurbs), then lobby and top-up, session review with replay, per-bot pages.
+Bots that play poker. First the baseline: bet and raise to round amounts and sensible pot fractions, fold junk to raises, stop stacking off preflop with one pair. Then the characters from overview section 5: timing profiles (the `thinkMs` channel already exists), tilt, the cast, profiles that agree with their blurbs. Judge each change at the table. After that: lobby and top-up, session review with replay, per-bot pages.
 
 ## Practicalities
 
+- The app and the test suite currently share one database: `DATABASE_URL` and `TEST_DATABASE_URL` point at the same Supabase project, and the tests truncate every table. Running `npm test` during a walk wipes the sitting on the screen (it happened once; the account was recreated on the next load). Do not run the suite while walking, and give the app its own project or database before its data is worth keeping.
 - `.env.local` (gitignored) has `DATABASE_URL` and `TEST_DATABASE_URL`, both the session-mode pooler URL of the one Supabase project `poker-engine` (us-west-2), plus the two public Supabase values once added. That project is development-only and holds no user data; production will be a separate project whose URL never goes in `TEST_DATABASE_URL`.
 - `certs/supabase-ca.crt` is Supabase's public root CA, committed on purpose. The app reads it from `<cwd>/certs`.
 - `DATABASE_URL` must be the session-mode pooler URL, exactly like `TEST_DATABASE_URL`. The direct `db.<ref>.supabase.co` host is IPv6-only and fails with `ENOTFOUND` from this machine; the walk hit that first.
