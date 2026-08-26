@@ -44,7 +44,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
 
   // A refresh mid-hand abandons that hand: nothing was settled, so the sitting is exactly as it was at hand start.
   useEffect(() => {
-    if (!session || hand || busted || error) return;
+    if (!session || hand || busted || error || leaveAfterHand) return;
     const seed = Math.floor(Math.random() * 0x100000000);
     rngRef.current = seededRng(seed);
     try {
@@ -52,7 +52,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     } catch (e) {
       setError(messageOf(e));
     }
-  }, [session, hand, busted, error]);
+  }, [session, hand, busted, error, leaveAfterHand]);
 
   // One turn at a time: a bot's action lands after the think time the engine chose, the hero's waits on the pills.
   useEffect(() => {
@@ -105,8 +105,14 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       } catch (e) {
         setError(messageOf(e));
         setSettling(false);
+        clearLeaveAfterHand();
       }
     }
+  }
+
+  function clearLeaveAfterHand() {
+    leaveAfterHandRef.current = false;
+    setLeaveAfterHand(false);
   }
 
   const view = hand && hand.street !== "complete" && hand.toAct === HERO_SEAT ? playerView(hand, HERO_SEAT) : null;
@@ -130,9 +136,13 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     }
   }
 
-  /** Asked for during a hand, the leave waits: the flag is read by `settleOnce` once that hand's money has moved. */
+  /**
+   * Asked for while a hand exists (in play, or complete and not yet settled), the leave waits: the flag is read by
+   * `settleOnce` once that hand's money has moved. `hand` cannot go stale the way `settling` can between a hand
+   * completing and the settle effect arming.
+   */
   function onLeaveClick() {
-    if (inHand || settling) {
+    if (hand) {
       leaveAfterHandRef.current = true;
       setLeaveAfterHand(true);
       return;
@@ -152,8 +162,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     } catch (e) {
       setError(messageOf(e));
     } finally {
-      leaveAfterHandRef.current = false;
-      setLeaveAfterHand(false);
+      clearLeaveAfterHand();
       setBusy(false);
     }
   }
@@ -167,6 +176,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       settledRef.current = null;
       setHand(null);
       setError(null);
+      clearLeaveAfterHand();
     } catch (e) {
       setError(messageOf(e));
     } finally {

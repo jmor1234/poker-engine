@@ -4,7 +4,7 @@ Last updated at commit `665aa2c` (2026-08-26). Update this file whenever an incr
 
 ## Where we are
 
-Everything exists end to end and has been played: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 160 tests green, 25 of them against the live database. The first browser walk (2026-08-26) signed in, sat, played hands to showdown, raised through the size box, and left; the ledger and hand records matched the screen.
+Everything exists end to end and has been played: engine, table, account, store (memory and Supabase Postgres), the play loop, and a Next.js app with Supabase Auth, server actions, and a table screen. 160 tests green, 25 of them against the live database. The first browser walk (2026-08-26) signed in, sat, played hands to showdown, raised through the size box, and asked to leave mid-hand and was cashed out after it; the ledger and hand records matched the screen.
 
 The question has moved from "is the poker correct?" (yes) to "is this a game anyone wants to play?", and the walk gave the first answer: the table works and moves at the right pace, and the baseline bots are maniacs. Three of them got 150 big blinds in preflop with 8-8, A-6 and T-2, they re-raise each other to $81 preflop, and they bet to the cent ($8.33). Bot play, not the table, is what stands between this and a game.
 
