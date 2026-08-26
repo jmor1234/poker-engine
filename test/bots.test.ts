@@ -1,5 +1,6 @@
 import { CAST, type CastMember } from "../src/bots/cast";
 import { behind, chen, decide, randomAction, strength } from "../src/bots/decide";
+import { afterHand, inMood } from "../src/bots/mood";
 import { parseCards } from "../src/cards";
 import { PROFILE_KNOBS, type Profile, validateProfile } from "../src/bots/profile";
 import { apply } from "../src/reducer";
@@ -7,7 +8,7 @@ import { seededRng } from "../src/rng";
 import { isLegal } from "../src/rules";
 import { playerView } from "../src/view";
 import type { HandState, PlayerView } from "../src/types";
-import { play, start } from "./helpers";
+import { play, stacks, start } from "./helpers";
 
 const holes = ["Ah Kh", "Qc Qd", "7s 2c"];
 
@@ -378,6 +379,7 @@ test("every decision is legal, sized in whole cents, and respects the stack cap"
     validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0 }),
     validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 1, stickiness: 1, pace: 1, position: 0, tilt: 0 }),
     validateProfile({ id: "seat-aware", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0, position: 1, tilt: 0 }),
+    inMood(yuki, 1),
   ];
   for (const profile of profiles) {
     for (const stacks of [[1000, 700, 300, 1000], [15_000, 15_000, 15_000, 15_000], [15_000, 15_000, 2_500, 40_000]]) {
@@ -483,6 +485,103 @@ test("position folds a hand from the first seat that the same bot with no shift 
   const late = play(start(new Array(6).fill(15_000), kjo, "", 5), "f", "f", "f", "f");
   expect(late.toAct).toBe(0);
   expect(acts(late, doyle)).toBe("raise");
+});
+
+const moody = (tilt: number) =>
+  validateProfile({ id: `tilt-${tilt}`, looseness: 0.5, aggression: 0.5, bluff: 0, stickiness: 0.5, pace: 0.5, position: 0, tilt });
+
+/**
+ * Three handed, blinds 50/100. Seat 0 opens, seat 2 re-raises and seat 0 folds: seat 0 is out exactly
+ * 25 big blinds in `bigLoss` and one big blind short of it in `smallLoss`, seat 1 is out its small
+ * blind in both, and seat 2 wins.
+ */
+const bigLoss = play(start([15_000, 9_000, 22_000], holes), "r2500", "f", "r6000", "f");
+const smallLoss = play(start([15_000, 9_000, 22_000], holes), "r2400", "f", "r6000", "f");
+
+test("a loss short of the threshold counts a mood down, and a big one restarts it", () => {
+  const all = [moody(1), moody(1), moody(1)];
+  expect(stacks(bigLoss)).toEqual([12_500, 8_950, 24_550]);
+  expect(stacks(smallLoss)[0]).toBe(12_600);
+
+  expect(afterHand(all, [0, 0, 0], smallLoss)).toEqual([0, 0, 0]);
+  expect(afterHand(all, [2, 3, 1], smallLoss)).toEqual([1, 2, 0]);
+  // 25 big blinds exactly is the threshold, and only the seat that lost them is hot
+  expect(afterHand(all, [0, 0, 0], bigLoss)).toEqual([6, 0, 0]);
+  // a second big loss while hot restarts the count instead of adding to it
+  expect(afterHand([moody(0.5), moody(1), moody(1)], [1, 0, 0], bigLoss)).toEqual([3, 0, 0]);
+});
+
+test("the threshold is in big blinds: 48 blinds of 100 tilts, 24 blinds of 200 does not", () => {
+  const all = [moody(1), moody(1), moody(1)];
+  const at100 = play(start([15_000, 9_000, 22_000], holes), "r4800", "f", "r12000", "f");
+  const at200 = play(start([15_000, 9_000, 22_000], holes, "", 0, 100, 200), "r4800", "f", "r12000", "f");
+  expect(stacks(at100)[0]).toBe(10_200);
+  expect(stacks(at200)[0]).toBe(10_200);
+  expect(afterHand(all, [0, 0, 0], at100)[0]).toBe(6);
+  expect(afterHand(all, [0, 0, 0], at200)[0]).toBe(0);
+});
+
+test("the tilt knob buys the hands of tilt a big loss is worth", () => {
+  for (const [tilt, hands] of [[1, 6], [0.6, 4], [0.5, 3], [0.4, 2], [0.3, 2], [0.1, 1], [0, 0]] as const) {
+    expect(afterHand([moody(tilt), moody(1), moody(1)], [0, 0, 0], bigLoss)[0]).toBe(hands);
+  }
+});
+
+test("a winner is never on tilt, and a seat with no profile never tilts at all", () => {
+  const all = [moody(1), moody(1), moody(1)];
+  expect(afterHand(all, [0, 0, 0], bigLoss)[2]).toBe(0);
+  expect(afterHand(all, [0, 0, 5], bigLoss)[2]).toBe(4);
+  // the hero sits in seat 0 with no profile, so the biggest loss at the table leaves him cold
+  expect(afterHand([undefined, moody(1), moody(1)], [0, 0, 0], bigLoss)[0]).toBe(0);
+});
+
+test("inMood is the profile itself when cold, and looser, angrier and faster when hot", () => {
+  expect(inMood(mel, 0)).toBe(mel);
+
+  // tilt 1: both knobs up 0.25 and clamped at one, pace down half of that
+  const hot = inMood(yuki, 1);
+  expect(hot.looseness).toBe(1);
+  expect(hot.aggression).toBe(1);
+  expect(hot.pace).toBeCloseTo(0.075, 10);
+
+  // tilt 0.5: up 0.125, pace down 0.0625, and the knobs tilt does not touch are untouched
+  const half = inMood(moody(0.5), 3);
+  expect(half.looseness).toBeCloseTo(0.625, 10);
+  expect(half.aggression).toBeCloseTo(0.625, 10);
+  expect(half.pace).toBeCloseTo(0.4375, 10);
+  expect(half.bluff).toBe(0);
+  expect(half.stickiness).toBe(0.5);
+  expect(half.position).toBe(0);
+});
+
+test("a hot profile is still a valid profile at the edges of every knob", () => {
+  for (const looseness of [0, 0.5, 1]) {
+    for (const aggression of [0, 0.5, 1]) {
+      for (const pace of [0, 0.5, 1]) {
+        for (const tilt of [0, 0.5, 1]) {
+          const p = validateProfile({ id: "grid", looseness, aggression, bluff: 0.5, stickiness: 0.5, pace, position: 0.5, tilt });
+          const hot = inMood(p, 1);
+          expect(validateProfile(hot)).toBe(hot);
+        }
+      }
+    }
+  }
+});
+
+test("a hot Mel plays a hand the cold Mel folds", () => {
+  // Six handed with the button on seat 5, so Mel is the small blind and four limpers are in. Position
+  // is zeroed: the seat is not the point here, and Mel's shift from it is worth more than her tilt.
+  const cold = { ...mel, position: 0 };
+  const kjo = ["Kh Jd", "Ah Ks", "9s 9h", "7c 2d", "5h 4h", "Ts Td"];
+  const limped = play(start(new Array(6).fill(15_000), kjo, "", 5), "c", "c", "c", "c");
+  expect(limped.toAct).toBe(0);
+
+  // K-Jo is seven Chen points, strength 0.3503. Cold Mel's bar here is 0.3842 and hot it is 0.3422:
+  // her looseness goes 0.1 -> 0.25, worth 0.042 of bar, and 50 into a pot of 550 is the cheapest
+  // price a fold is ever offered at.
+  const acts = (p: Profile) => decide(p, playerView(limped, 0), seededRng(3)).action.type;
+  expect(acts(cold)).toBe("fold");
+  expect(acts(inMood(cold, 1))).toBe("call");
 });
 
 test("every profile knob is validated", () => {

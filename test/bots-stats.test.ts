@@ -55,3 +55,8 @@ test("nobody stacks off preflop at 150 big blinds", () => {
 test("Sam goes to showdown more than anyone else at the table", () => {
   for (const m of CAST) if (m.name !== "Sam") expect(of("Sam").showdown).toBeGreaterThan(of(m.name).showdown);
 });
+
+test("tilt is live at the table: Yuki plays hot hands, Mel almost never does", () => {
+  expect(of("Yuki").tilted).toBeGreaterThan(0.1);
+  expect(of("Mel").tilted).toBeLessThan(0.05);
+});

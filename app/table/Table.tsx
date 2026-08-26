@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Account } from "../../src/account";
 import { CAST } from "../../src/bots/cast";
+import { afterHand, inMood, type Mood } from "../../src/bots/mood";
 import { type Card, RANKS, rank, suit } from "../../src/cards";
 import { category } from "../../src/evaluate";
 import { buyInRange, LADDER } from "../../src/ladder";
@@ -15,6 +16,8 @@ import { leave, open, settle, sit } from "../actions";
 import { step } from "./driver";
 
 const TABLE = LADDER[0] as (typeof LADDER)[number];
+/** Seat order, so a mood lines up with the seat it belongs to. Seat 0 is the hero, who has no profile. */
+const SEATED = [undefined, ...CAST];
 const NEXT_HAND_PAUSE_MS = 2200;
 const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"];
 const SUIT_NAMES = ["clubs", "diamonds", "hearts", "spades"];
@@ -37,6 +40,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const leaveAfterHandRef = useRef(false);
   const rngRef = useRef<Rng | null>(null);
   const settledRef = useRef<string | null>(null);
+  const moodsRef = useRef<Mood[]>([]);
   const pauseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const busted = session !== undefined && seatStack(session) === 0;
@@ -46,6 +50,12 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   useEffect(() => {
     if (!session) setBlurbSeat(null);
   }, [session]);
+
+  // Tilt belongs to the sitting too, so a bust-and-re-sit starts everyone cold. A refresh forgets it: nothing about a
+  // mood is money.
+  useEffect(() => {
+    moodsRef.current = [];
+  }, [session?.sessionId]);
 
   // A refresh mid-hand abandons that hand: nothing was settled, so the sitting is exactly as it was at hand start.
   useEffect(() => {
@@ -63,7 +73,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   useEffect(() => {
     const rng = rngRef.current;
     if (!hand || hand.street === "complete" || !rng) return;
-    const next = step(hand, CAST, rng);
+    const next = step(hand, CAST.map((m, i) => inMood(m, moodsRef.current[i + 1] ?? 0)), rng);
     if (next.kind !== "bot") return;
     const timer = setTimeout(() => setHand((h) => (h === hand ? apply(h, next.action, next.thinkMs) : h)), next.thinkMs);
     return () => clearTimeout(timer);
@@ -75,6 +85,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     if (!hand || hand.street !== "complete" || settledRef.current === handIdOf(hand)) return;
     settledRef.current = handIdOf(hand);
     void settleOnce(hand);
+    moodsRef.current = afterHand(SEATED, moodsRef.current, hand);
   }, [hand]);
 
   useEffect(

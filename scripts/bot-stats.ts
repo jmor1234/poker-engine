@@ -18,5 +18,6 @@ console.table(
     PFR: pct(s.pfr),
     "preflop all-in": pct(s.preflopAllIn),
     showdown: pct(s.showdown),
+    tilted: pct(s.tilted),
   })),
 );

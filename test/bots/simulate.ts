@@ -1,4 +1,5 @@
 import { decide } from "../../src/bots/decide.ts";
+import { afterHand, inMood, type Mood } from "../../src/bots/mood.ts";
 import type { Profile } from "../../src/bots/profile.ts";
 import { apply, startHand } from "../../src/reducer.ts";
 import { seededRng } from "../../src/rng.ts";
@@ -24,6 +25,8 @@ export interface SeatStats {
   pfr: number;
   preflopAllIn: number;
   showdown: number;
+  /** Fraction of hands played on tilt. */
+  tilted: number;
 }
 
 /**
@@ -36,9 +39,11 @@ export function simulate(profiles: readonly Profile[], hands: number, seed: numb
   const deal = seededRng(seed);
   const brain = seededRng(seed + 0x9e3779b9);
   const n = profiles.length;
-  const count = { vpip: new Array(n).fill(0), pfr: new Array(n).fill(0), allIn: new Array(n).fill(0), showdown: new Array(n).fill(0) };
+  const count = { vpip: new Array(n).fill(0), pfr: new Array(n).fill(0), allIn: new Array(n).fill(0), showdown: new Array(n).fill(0), tilted: new Array(n).fill(0) };
+  let moods: Mood[] = new Array<Mood>(n).fill(0);
 
   for (let h = 0; h < hands; h++) {
+    const hot = profiles.map((p, i) => inMood(p, moods[i] ?? 0));
     const voluntary = new Array(n).fill(false);
     const raised = new Array(n).fill(false);
     const allIn = new Array(n).fill(false);
@@ -50,7 +55,7 @@ export function simulate(profiles: readonly Profile[], hands: number, seed: numb
     while (s.street !== "complete") {
       const preflop = s.street === "preflop";
       const seat = s.toAct;
-      const d = decide(profiles[seat] as Profile, playerView(s, seat), brain);
+      const d = decide(hot[seat] as Profile, playerView(s, seat), brain);
       if (preflop && d.action.type !== "fold" && d.action.type !== "check") {
         voluntary[seat] = true;
         if (d.action.type !== "call") raised[seat] = true;
@@ -59,12 +64,16 @@ export function simulate(profiles: readonly Profile[], hands: number, seed: numb
       if (preflop && s.seats[seat]?.status === "allIn") allIn[seat] = true;
     }
 
+    moods = afterHand(profiles, moods, s);
+
     const shown = s.events.flatMap((e) => (e.type === "showdown" ? e.hands.map((x) => x.seat) : []));
     for (let i = 0; i < n; i++) {
       if (voluntary[i]) count.vpip[i]++;
       if (raised[i]) count.pfr[i]++;
       if (allIn[i]) count.allIn[i]++;
       if (shown.includes(i)) count.showdown[i]++;
+      // inMood hands back the profile itself when the mood is cold, so this is "played this hand hot"
+      if (hot[i] !== profiles[i]) count.tilted[i]++;
     }
   }
 
@@ -75,5 +84,6 @@ export function simulate(profiles: readonly Profile[], hands: number, seed: numb
     pfr: count.pfr[i] / hands,
     preflopAllIn: count.allIn[i] / hands,
     showdown: count.showdown[i] / hands,
+    tilted: count.tilted[i] / hands,
   }));
 }
