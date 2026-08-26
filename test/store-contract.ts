@@ -223,8 +223,13 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       const reseated = hand("u1", "s1", 0);
       reseated.setup.seats[1]!.playerId = "someone-else";
       await expect(store.saveHand("u1", reseated)).rejects.toThrow(/different record/);
-      // and a byte-identical record built fresh (object key order is irrelevant) is still a no-op
-      await store.saveHand("u1", hand("u1", "s1", 0));
+      // the same record with object keys in a different order (what jsonb hands back) is still a no-op
+      const reordered = hand("u1", "s1", 0);
+      reordered.setup = Object.fromEntries(Object.entries(reordered.setup).reverse()) as typeof reordered.setup;
+      reordered.events = reordered.events.map((e) => Object.fromEntries(Object.entries(e).reverse()) as typeof e);
+      await store.saveHand("u1", reordered);
+      // a different table is a different record
+      await expect(store.saveHand("u1", { ...hand("u1", "s1", 0), tableId: "vault" })).rejects.toThrow(/different record/);
       expect((await store.handsBySession("u1", "s1")).length).toBe(1);
     });
 

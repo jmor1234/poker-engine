@@ -45,6 +45,8 @@ export async function topUp(store: Store, account: Account, session: Session, am
  */
 export async function leaveTable(store: Store, account: Account, session: Session, now: number): Promise<Account> {
   const move = leave(session);
+  const ledger = await store.entries(account.userId);
+  if (!ledger.some((e) => e.key === `${session.sessionId}:join`)) throw new Error(`session ${session.sessionId} was never joined`);
   return store.postEntry(account, applyTableMove(account, move.bankrollDelta, session.sessionId, move.key, now));
 }
 
@@ -60,7 +62,8 @@ export async function settleHand(store: Store, account: Account, session: Sessio
  * the client for that session (stale or not, replayed or new) can fund it again.
  */
 async function postMove(store: Store, account: Account, sessionId: string, posting: Posting): Promise<Account> {
-  const left = (await store.entries(account.userId)).some((e) => e.key === `${sessionId}:leave`);
-  if (left) throw new Error(`session ${sessionId} has already ended`);
+  // Once the sitting is closed no funding call may return a session, an exact replay included: the sentinel wins.
+  const ledger = await store.entries(account.userId);
+  if (ledger.some((e) => e.key === `${sessionId}:leave`)) throw new Error(`session ${sessionId} has already ended`);
   return store.postEntry(account, posting);
 }

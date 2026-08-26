@@ -42,6 +42,7 @@ export function join(
   bankroll: Cents,
 ): MoneyMove {
   const { min, max } = buyInRange(table);
+  assertSessionId(sessionId);
   assertAmount(buyIn, bankroll);
   if (buyIn < min || buyIn > max) throw new Error(`buy-in ${buyIn} outside ${min}..${max}`);
   if (botIds.length !== SEATS - 1) throw new Error(`need ${SEATS - 1} bots, got ${botIds.length}`);
@@ -173,6 +174,11 @@ function heroSeat(session: Session): SeatSetup {
   const hero = session.seats[HERO_SEAT];
   if (!hero) throw new Error("no hero seat");
   return hero;
+}
+
+/** Session ids become ledger key prefixes, so their shape is bounded here: every derived key then fits by construction. */
+export function assertSessionId(sessionId: unknown): asserts sessionId is string {
+  if (typeof sessionId !== "string" || !/^[\w.-]{1,64}$/.test(sessionId)) throw new Error("sessionId must be 1..64 characters of letters, digits, _ . -");
 }
 
 function assertAmount(amount: Cents, bankroll: Cents) {

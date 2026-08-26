@@ -85,7 +85,12 @@ export function assertHandOwner(userId: string, record: SessionHandRecord): void
 
 /** Same key, same hand: nothing to do. Same key, a different deal or a different play: the client re-dealt a settled hand. */
 export function assertSameHand(stored: SessionHandRecord, incoming: SessionHandRecord): void {
-  if (stored.seed !== incoming.seed || canonical(stored.setup) !== canonical(incoming.setup) || canonical(stored.events) !== canonical(incoming.events)) {
+  if (
+    stored.seed !== incoming.seed ||
+    stored.tableId !== incoming.tableId ||
+    canonical(stored.setup) !== canonical(incoming.setup) ||
+    canonical(stored.events) !== canonical(incoming.events)
+  ) {
     throw new Error(`hand ${incoming.sessionId}#${incoming.handIndex} already stored with a different record`);
   }
 }

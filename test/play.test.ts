@@ -61,9 +61,9 @@ test("a scripted sitting: the ledger holds exactly the moves made, hands are sav
     }
     const state = playOut(session, 1000 + hand);
     const result = await settleHand(store, account, session, state);
-    // saving twice is a no-op: the store holds one record per index (asserted below), and the retry returns the same result
+    // saving twice is a no-op: the stored row is the first record, and the retry's record matches it
     const again = await settleHand(store, account, session, state);
-    expect(again.session).toStrictEqual(result.session);
+    expect((await store.handsBySession("u1", "s1")).at(-1)).toStrictEqual(again.record);
     session = result.session;
     expect((await store.handsBySession("u1", "s1")).length).toBe(hand + 1);
   }
@@ -120,6 +120,15 @@ test("a reused key with a different amount, and a session that already ended, ar
   const left = await leaveTable(store, t1.account, t1.session, T0 + 5);
   await expect(sitDown(store, left, kitchen, "s1", bots, 10_000, T0 + 6)).rejects.toThrow(/already ended/);
   await expect(topUp(store, left, first.session, 500, T0 + 7)).rejects.toThrow(/already ended/);
+  // even an exact replay of a move that landed before the session closed is refused: no funding call returns a session for a closed sitting
+  await expect(topUp(store, first.account, first.session, 500, T0 + 3)).rejects.toThrow(/already ended/);
+  // a second leave with a different stack is a reused key, not a no-op
+  await expect(leaveTable(store, left, { ...t1.session, seats: t1.session.seats.map((s, i) => (i === 0 ? { ...s, stack: 1 } : s)) }, T0 + 8)).rejects.toThrow(/different posting/);
+  // a leave for a session that was never joined is refused
+  await expect(leaveTable(store, left, { ...t1.session, sessionId: "ghost" }, T0 + 9)).rejects.toThrow(/never joined/);
+  // a sessionId that could overflow a ledger key is refused before any money moves
+  await expect(sitDown(store, left, kitchen, "x".repeat(65), bots, 6_000, T0 + 10)).rejects.toThrow(/sessionId/);
+  await expect(sitDown(store, left, kitchen, "has space", bots, 6_000, T0 + 10)).rejects.toThrow(/sessionId/);
   expect((await store.entries("u1")).map((e) => e.kind)).toEqual(["welcome", "buyIn", "buyIn", "cashOut"]);
   expect(left).toStrictEqual(await store.getAccount("u1"));
 });
@@ -135,7 +144,7 @@ test("a busted hero's leave posts a zero cash-out that closes the session; a re-
   expect((await store.entries("u1")).at(-1)).toMatchObject({ kind: "cashOut", amount: 0, key: "s1:leave" });
   // the busted sitting cannot be resurrected for free under the same sessionId
   await expect(sitDown(store, left, kitchen, "s1", bots, 6_000, T0 + 3)).rejects.toThrow(/already ended/);
-  // nor topped up from a stale session value with a never-used move key
+  // nor topped up from a stale session value with a never-used move key: this is the case only a pre-check catches
   await expect(topUp(store, left, { ...session, moves: 7 }, 500, T0 + 4)).rejects.toThrow(/already ended/);
   expect((await store.entries("u1")).length).toBe(3);
 
