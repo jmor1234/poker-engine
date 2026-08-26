@@ -21,7 +21,7 @@ The bankroll and everything that moves it. Pure, like the layers below: the cloc
 
 ## Storage requirements carried forward
 
-Named here so the persistence design inherits them: unique `userId` on account creation (welcome exactly once); a conditional write on `lastBonusAt` or a unique `(userId, day)` for bonus entries (once per day under concurrency); a dedup key for entries decided when the store's shape is known. The entry shape is deliberately minimal and expected to be revisited then.
+Named here so the persistence design inherits them: unique `userId` on account creation (welcome exactly once); a conditional write on `lastBonusAt` or a unique `(userId, day)` for bonus entries (once per day under concurrency); the entry idempotency key is `LedgerEntry.key`, derived from inputs the client already holds (`welcome`, `bonus:<day>`, `<sessionId>:join`, `<sessionId>:add:<n>`, `<sessionId>:leave`), unique per user. The entry shape is deliberately minimal and expected to be revisited then.
 
 ## Layout
 
