@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyTableMove, createAccount } from "../src/account";
 import { connect } from "../src/db/connect";
@@ -18,6 +18,7 @@ if (!url) {
   });
 } else {
   const sql = connect(url, 10, undefined, "public");
+  const SCHEMA = readFileSync(join(import.meta.dirname, "..", "src", "db", "schema.sql"), "utf8");
 
   beforeAll(async () => {
     // The marker and the tables must be the same schema's, and it must be the suite's own. Otherwise a truncate
@@ -27,6 +28,9 @@ if (!url) {
     const [row] = await sql`select to_regclass('test_database_marker') as m, to_regclass('accounts') as a`;
     expect(row?.m).toBeTruthy();
     expect(row?.a).toBeTruthy();
+    // The schema file is idempotent, so applying it here costs nothing and means a test schema stamped before a
+    // column existed never fails the contract suite on a column the code now writes.
+    await sql.unsafe(SCHEMA);
   });
 
   afterAll(async () => {
@@ -41,6 +45,31 @@ if (!url) {
   describe("postgres specifics", () => {
     beforeEach(async () => {
       await sql`truncate hands, ledger, accounts`;
+    });
+
+    test("the schema file re-applies to an existing schema: the column add and the join backfill are idempotent", async () => {
+      // A schema as it really was before table_id existed, so the column add is exercised rather than assumed.
+      await sql.unsafe("alter table ledger drop column if exists table_id");
+      await sql`insert into accounts (user_id, bankroll, version) values ('legacy', 40000, 1)`;
+      await sql`insert into ledger (user_id, version, kind, amount, at, key, session_id) values
+        ('legacy', 0, 'welcome', 50000, ${T0}, 'welcome', null),
+        ('legacy', 1, 'buyIn', -10000, ${T0 + 1}, 'old:join', 'old')`;
+
+      await sql.unsafe(SCHEMA);
+      // written by the new code against the re-added column: the second apply must not touch it
+      await sql`insert into ledger (user_id, version, kind, amount, at, key, session_id, table_id)
+        values ('legacy', 2, 'buyIn', -12000, ${T0 + 2}, 'new:join', 'new', 'backroom')`;
+      await sql.unsafe(SCHEMA);
+
+      const [col] = await sql`select data_type from information_schema.columns
+        where table_schema = 'public' and table_name = 'ledger' and column_name = 'table_id'`;
+      expect(col?.data_type).toBe("text");
+      const rows = await sql`select key, table_id from ledger where user_id = 'legacy' order by version`;
+      expect(rows.map((r) => [r.key, r.table_id])).toEqual([
+        ["welcome", null],
+        ["old:join", "kitchen"],
+        ["new:join", "backroom"],
+      ]);
     });
 
     test("TLS is verified: a wrong CA is rejected, the pinned one connects", async () => {

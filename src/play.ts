@@ -1,5 +1,5 @@
 import { type Account, applyTableMove, claimDailyBonus, createAccount, type LedgerEntry, type Posting } from "./account.ts";
-import type { TableConfig } from "./ladder.ts";
+import { LADDER, type TableConfig } from "./ladder.ts";
 import type { Store } from "./store.ts";
 import { addChips, assertSessionId, finishHand, type HandResult, join, leave, resume, type Session } from "./table.ts";
 import type { Cents, HandState } from "./types.ts";
@@ -44,21 +44,38 @@ export async function sitDown(
     // as nothing has happened in the sitting: no hand saved, no top-up, no leave. Then, and only then, hand it back.
     const untouched = !ledger.some((e) => e.key.startsWith(`${sessionId}:`) && e.key !== move.key);
     if (untouched && (await store.handsBySession(account.userId, sessionId)).length === 0) {
-      return { account: await store.postEntry(account, applyTableMove(account, move.bankrollDelta, sessionId, move.key, now)), session: move.session };
+      return {
+        account: await store.postEntry(account, applyTableMove(account, move.bankrollDelta, sessionId, move.key, now, table.id)),
+        session: move.session,
+      };
     }
     throw new AlreadyAppliedError(`${move.key} was already applied and the sitting has moved on`);
   }
-  const posted = await postMove(store, account, ledger, sessionId, applyTableMove(account, move.bankrollDelta, sessionId, move.key, now));
+  const posted = await postMove(store, account, ledger, sessionId, applyTableMove(account, move.bankrollDelta, sessionId, move.key, now, table.id));
   return { account: posted, session: move.session };
 }
 
-export async function topUp(store: Store, account: Account, session: Session, amount: Cents, now: number): Promise<{ account: Account; session: Session }> {
+/**
+ * Add chips to the sitting. `move` is the caller's count of the money moves this sitting has made, and it is what
+ * makes a retry safe: it must be the next one, so the same call twice derives the same `<sid>:add:<move>` key. The
+ * store then reports the key already applied and `postMove` throws `AlreadyAppliedError` rather than funding a second
+ * top-up. A `move` that is not the next one is refused before the ledger is read, so nothing is written.
+ */
+export async function topUp(
+  store: Store,
+  account: Account,
+  session: Session,
+  move: number,
+  amount: Cents,
+  now: number,
+): Promise<{ account: Account; session: Session }> {
   assertSessionId(session.sessionId);
-  const move = addChips(session, amount, account.bankroll);
+  if (move !== session.moves) throw new Error(`top-up ${move} is not the next move; the sitting has moved on`);
+  const chips = addChips(session, amount, account.bankroll);
   const ledger = await store.entries(account.userId);
   if (!ledger.some((e) => e.key === `${session.sessionId}:join`)) throw new Error(`session ${session.sessionId} was never joined`);
-  const posted = await postMove(store, account, ledger, session.sessionId, applyTableMove(account, move.bankrollDelta, session.sessionId, move.key, now));
-  return { account: posted, session: move.session };
+  const posted = await postMove(store, account, ledger, session.sessionId, applyTableMove(account, chips.bankrollDelta, session.sessionId, chips.key, now));
+  return { account: posted, session: chips.session };
 }
 
 /**
@@ -76,12 +93,13 @@ export async function leaveTable(store: Store, account: Account, session: Sessio
 const JOIN_SUFFIX = ":join";
 
 /**
- * The sitting that is open, rebuilt from stored state alone: the ledger names it (a `<sid>:join` with no `<sid>:leave`)
- * and gives its buy-in, and the saved records carry it forward. Undefined when none is open. More than one open sitting
- * cannot happen (`sitDown` refuses to fund a session that has been left, and callers sit only when none is open), but
- * the invariant is checked here because this is where it is relied on.
+ * The sitting that is open, rebuilt from stored state alone: the ledger names it (a `<sid>:join` with no `<sid>:leave`),
+ * names its table and gives its buy-in, the `<sid>:add:<n>` entries give the top-ups, and the saved records carry it
+ * forward. Undefined when none is open. More than one open sitting cannot happen (`sitDown` refuses to fund a session
+ * that has been left, and callers sit only when none is open), but the invariant is checked here because this is where
+ * it is relied on.
  */
-export async function currentSession(store: Store, account: Account, table: TableConfig, botIds: string[]): Promise<Session | undefined> {
+export async function currentSession(store: Store, account: Account, botIds: string[]): Promise<Session | undefined> {
   const ledger = await store.entries(account.userId);
   const open = ledger.filter(
     (e) => e.kind === "buyIn" && e.key.endsWith(JOIN_SUFFIX) && !ledger.some((other) => other.key === `${e.key.slice(0, -JOIN_SUFFIX.length)}:leave`),
@@ -90,9 +108,32 @@ export async function currentSession(store: Store, account: Account, table: Tabl
   if (open.length > 1) throw new Error(`${open.length} open sittings for ${account.userId}: ${open.map((e) => e.key).join(", ")}`);
   const entry = open[0] as LedgerEntry;
   const sessionId = entry.key.slice(0, -JOIN_SUFFIX.length);
-  // The rebuild folds the join buy-in through the saved hands; a top-up is chips it cannot see.
-  if (ledger.some((e) => e.key.startsWith(`${sessionId}:add:`))) throw new Error(`sitting ${sessionId} was topped up; resume does not support top-ups yet`);
-  return resume(table, sessionId, account.userId, botIds, -entry.amount, await store.handsBySession(account.userId, sessionId));
+  if (entry.tableId === undefined) throw new Error(`sitting ${sessionId} names no table`);
+  const table = LADDER.find((t) => t.id === entry.tableId);
+  if (!table) throw new Error(`sitting ${sessionId} names unknown table ${entry.tableId}`);
+  return resume(table, sessionId, account.userId, botIds, -entry.amount, topUps(ledger, sessionId), await store.handsBySession(account.userId, sessionId));
+}
+
+/**
+ * The top-ups posted for this sitting, in ledger order, as positive amounts. The keys were derived from a session value
+ * the client once held, so every one is checked here: the exact prefix, an index shape that cannot alias, the buy-in
+ * kind, a negative amount, and the whole set exactly `0..k-1`. Anything else throws rather than rebuilding a stack.
+ * Two entries cannot share an index: the ledger key is unique per user, so a repeat is the same entry.
+ */
+function topUps(ledger: LedgerEntry[], sessionId: string): Cents[] {
+  const prefix = `${sessionId}:add:`;
+  const adds = ledger.filter((e) => e.key.startsWith(prefix));
+  const indexes = new Set<number>();
+  for (const e of adds) {
+    const suffix = e.key.slice(prefix.length);
+    if (!/^(0|[1-9][0-9]*)$/.test(suffix)) throw new Error(`top-up key ${e.key} has a malformed index`);
+    if (e.kind !== "buyIn" || e.amount >= 0) throw new Error(`top-up ${e.key} is not a chips-to-table posting`);
+    indexes.add(Number(suffix));
+  }
+  for (let n = 0; n < adds.length; n++) {
+    if (!indexes.has(n)) throw new Error(`sitting ${sessionId} is missing top-up ${n}`);
+  }
+  return adds.map((e) => -e.amount);
 }
 
 /** Finish the hand and save its record under the authenticated user. The client must not deal again until this returns. */

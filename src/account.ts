@@ -26,6 +26,8 @@ export interface LedgerEntry {
   /** Idempotency key, derived from the inputs so a retry regenerates it. Unique per user in the store. */
   key: string;
   sessionId?: string;
+  /** The table a buy-in was made at. Set on the join entry, so the sitting can be named from the ledger alone. */
+  tableId?: string;
 }
 
 export interface Posting {
@@ -65,7 +67,7 @@ export function claimDailyBonus(account: Account, now: number): Posting {
 }
 
 /** Negative delta: chips to the table (buy-in, top-up). Non-negative: chips back (cash-out; zero when busted). */
-export function applyTableMove(account: Account, bankrollDelta: Cents, sessionId: string, key: string, now: number): Posting {
+export function applyTableMove(account: Account, bankrollDelta: Cents, sessionId: string, key: string, now: number, tableId?: string): Posting {
   assertEpochMs(now);
   if (!sessionId) throw new Error("sessionId required");
   if (!key) throw new Error("key required");
@@ -73,6 +75,7 @@ export function applyTableMove(account: Account, bankrollDelta: Cents, sessionId
   if (-bankrollDelta > account.bankroll) throw new Error(`delta ${bankrollDelta} exceeds bankroll`);
   const posted = post(account, bankrollDelta < 0 ? "buyIn" : "cashOut", bankrollDelta, now, key);
   posted.entry.sessionId = sessionId;
+  if (tableId !== undefined) posted.entry.tableId = tableId;
   return posted;
 }
 

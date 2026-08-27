@@ -46,13 +46,13 @@ interface Store {
 Cents fit a JS safe integer, so columns are plain `integer`/`bigint` read back as numbers, never as strings or BigInt.
 
 - `accounts(user_id pk, bankroll, last_bonus_at null, version)`.
-- `ledger(user_id, version, kind, amount, at, session_id null, primary key (user_id, version))`.
+- `ledger(user_id, version, kind, amount, at, session_id null, table_id null, primary key (user_id, version))`. `table_id` is set on the join entry alone, so the ledger names the table a sitting is at; `assertSameEntry` compares it, `copyEntry` copies it, and the shape check accepts a non-empty string or absence.
 - `hands(user_id, session_id, hand_index, table_id, seed, saved_seq bigserial, setup jsonb, events jsonb, primary key (user_id, session_id, hand_index))`. The per-bot query needs an index; chosen when it is built and measured.
 - `postEntry` is one transaction: `update accounts set ... where user_id = ? and version = ?`, zero rows updated is the conflict, then the entry insert. Creation is an insert whose unique violation is the conflict.
 
 ## Testing
 
-The contract suite, as a function of a factory: create then duplicate create conflicts; a stale `expected` conflicts and writes no entry; `Promise.all` of N bonus claims from the same read yields exactly one success, N-1 conflicts, one entry; the same for N cash-outs; a same-day bonus from a fresh read is rejected; wrong arithmetic and cross-user postings are rejected; `sum(entries) === bankroll` after every write; `saveHand` twice stores once; two users under the same (session, index) both store and each reads only their own; `handsBySession` in index order across interleaved sessions; `handsByBot` only where that bot was seated and only that user's; inputs mutated after a write and outputs mutated after a read leave stored data unchanged.
+The contract suite, as a function of a factory: create then duplicate create conflicts; a stale `expected` conflicts and writes no entry; `Promise.all` of N bonus claims from the same read yields exactly one success, N-1 conflicts, one entry; the same for N cash-outs; a same-day bonus from a fresh read is rejected; wrong arithmetic and cross-user postings are rejected; `sum(entries) === bankroll` after every write; `saveHand` twice stores once; a join round-trips with its `table_id` while a non-join comes back without one, and re-posting a join key naming another table throws; two users under the same (session, index) both store and each reads only their own; `handsBySession` in index order across interleaved sessions; `handsByBot` only where that bot was seated and only that user's; inputs mutated after a write and outputs mutated after a read leave stored data unchanged.
 
 ## Out of scope
 

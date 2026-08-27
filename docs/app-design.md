@@ -16,7 +16,7 @@ The server authenticates the user and owns the sitting; it does not verify a han
 
 ## One source of truth for the sitting
 
-The `Session` (the hero's stack, the button, the hand count) is never stored by the client. The server rebuilds it on every action from what is already stored: the ledger names the open sitting (a `<sid>:join` entry with no `<sid>:leave`) and its buy-in; the saved hand records give the stacks after each hand, the button, and the count. `src/table.ts` gains `resume(table, sessionId, heroId, botIds, buyIn, records)`: the join session advanced through the records in order, using the same post-hand step `finishHand` uses (final stacks from `handComplete`, busted bots refilled, button advanced), refusing records that are not that session's contiguous `0..n-1`. `src/play.ts` gains `currentSession(store, account, table, botIds)`: undefined when no sitting is open; the resumed session otherwise; an error if the ledger holds more than one open sitting (it cannot, since `sit` refuses while one is open, but the invariant is checked where it is relied on).
+The `Session` (the hero's stack, the button, the hand count) is never stored by the client. The server rebuilds it on every action from what is already stored: the ledger names the open sitting (a `<sid>:join` entry with no `<sid>:leave`) and its buy-in; the saved hand records give the stacks after each hand, the button, and the count. `src/table.ts` gains `resume(table, sessionId, heroId, botIds, buyIn, adds, records)`: the join session advanced through the records in order, using the same post-hand step `finishHand` uses (final stacks from `handComplete`, busted bots refilled, button advanced), refusing records that are not that session's contiguous `0..n-1`. `src/play.ts` gains `currentSession(store, account, botIds)`, which takes the table from the join entry's `tableId`: undefined when no sitting is open; the resumed session otherwise; an error if the ledger holds more than one open sitting (it cannot, since `sit` refuses while one is open, but the invariant is checked where it is relied on).
 
 Consequences, all of them the point:
 - A lost response is nothing. Sit again returns the sitting that opened; leave again is a keyed no-op; a settle sent twice is refused by `finishHand`'s handId check, and the client resolves it by re-reading with `open()`, which answers with the sitting the settle already advanced. A refresh re-reads the truth.
@@ -35,7 +35,7 @@ app/
   page.tsx        server component: signed out renders the sign-in form, signed in renders <Table>
   auth.ts         server-side Supabase client from cookies; requireUserId(); signIn/signOut server actions
   store.ts        "server-only": one lazy PostgresStore over connect(DATABASE_URL, 2, <cwd>/certs/supabase-ca.crt)
-  actions.ts      "use server": open, sit, leave, settle
+  actions.ts      "use server": open, sit, addChips, leave, settle
   table/
     driver.ts     pure step(): who acts next, or the bot's decision
     Table.tsx     "use client": the hand loop, the screen, the action pills
@@ -50,16 +50,17 @@ Supabase Auth, email + password, sign-in only. The one account is created by han
 
 ### Server actions (`app/actions.ts`)
 
-Four actions, each thin: `requireUserId()`, read the account, rebuild the sitting, call one play function. Every posting gets a server `Date.now()`. The client never supplies a clock, a user, or a session.
+Five actions, each thin: `requireUserId()`, read the account, rebuild the sitting, call one play function. Every posting gets a server `Date.now()`. The client never supplies a clock, a user, or a session.
 
 | Action | Does | Returns |
 |---|---|---|
 | `open()` | `openAccount`, then `claimBonus` if `canClaimDailyBonus` (a `ConflictError` from two tabs claiming at once is swallowed by re-reading); `currentSession` | `{account, session?}` |
-| `sit()` | the open sitting if there is one; else `sitDown` at `LADDER[0]` with a server-minted `randomUUID()` id, the five bot ids, buy-in `min(bankroll, max)`; refuses when the bankroll is below the minimum | `{account, session}` |
+| `sit(tableId, buyIn)` | the open sitting if there is one, whatever table it is at; else the `LADDER` lookup, a `buyInRange` check on `buyIn` (validated, never clamped), then `sitDown` with a server-minted `randomUUID()` id and the five bot ids | `{account, session}` |
+| `addChips(sessionId, move, amount)` | refuses unless `sessionId` is the open sitting, then `topUp` with `move`; the table layer enforces the maximum and the re-buy minimum | `{account, session}` |
 | `leave()` | `leaveTable` on the open sitting | `Account` |
 | `settle(state)` | `settleHand` on the open sitting | `HandResult` |
 
-No top-up in this increment: a busted hero leaves, and sitting again is a new session. Errors propagate as thrown errors and the client shows the message with a Reload that calls `open()` again.
+Errors propagate as thrown errors and the client shows the message with a Reload that calls `open()` again.
 
 `open()` runs during the page render; its writes are idempotent by key (welcome, `bonus:<day>`), which is what makes a GET safe to do them in.
 

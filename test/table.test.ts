@@ -287,20 +287,93 @@ test("resume: folding the saved records over the joined session reproduces every
   expect(refills).toBeGreaterThan(0);
   expect(sessions[6]!.button).toBe(0);
   for (let n = 0; n <= records.length; n++) {
-    expect(resume(kitchen, "s1", "hero", bots, 10_000, records.slice(0, n))).toStrictEqual(sessions[n]);
+    expect(resume(kitchen, "s1", "hero", bots, 10_000, [], records.slice(0, n))).toStrictEqual(sessions[n]);
   }
 });
 
 test("resume: refuses a foreign record, a gap, a swap, and a mislabelled hand", () => {
   const { records } = playedSitting(1_016, 3);
   const [a, b, c] = records;
-  const fold = (list: SessionHandRecord[]) => () => resume(kitchen, "s1", "hero", bots, 10_000, list);
+  const fold = (list: SessionHandRecord[]) => () => resume(kitchen, "s1", "hero", bots, 10_000, [], list);
   expect(fold([{ ...a!, sessionId: "other" }])).toThrow(/belongs to session/);
   expect(fold([{ ...a!, tableId: "elsewhere" }])).toThrow(/belongs to table/);
   expect(fold([a!, c!])).toThrow(/hand index 2/);
   expect(fold([b!, a!])).toThrow(/hand index 1/);
   expect(fold([{ ...b!, handIndex: 0 }])).toThrow(/handId s1#1/);
   expect(fold([{ ...a!, events: a!.events.filter((e) => e.type !== "handComplete") }])).toThrow(/no handComplete/);
+});
+
+/** Hero folds every hand, so the hero stack only drifts down by blinds and a top-up can never breach the maximum. */
+const heroFolds = () => ({ type: "fold" }) as const;
+/** Hero pushes every hand, so a bust and a re-buy actually happen. */
+const heroPushes = (s: HandState) => {
+  const legal = legalActions(s);
+  if (legal.raise) return { type: "raise", to: legal.raise.max } as const;
+  if (legal.bet) return { type: "bet", to: legal.bet.max } as const;
+  if (legal.call) return { type: "call" } as const;
+  return { type: "check" } as const;
+};
+
+/** Play a sitting taking the given top-ups before the named hands, keeping exactly what a store would hold. */
+function toppedUpSitting(base: number, hands: number, topUps: [number, number][], hero: (s: HandState) => ReturnType<typeof randomAction>) {
+  let session = sit().session;
+  const records: SessionHandRecord[] = [];
+  const adds: number[] = [];
+  for (let i = 0; i <= hands; i++) {
+    for (const [before, amount] of topUps.filter(([before]) => before === i)) {
+      session = addChips(session, amount, 50_000).session;
+      adds.push(amount);
+    }
+    if (i === hands) break;
+    const done = finishHand(session, playHand(session, base + i, hero));
+    records.push(done.record);
+    session = done.session;
+  }
+  return { session, records, adds };
+}
+
+test("resume: top-ups are seated whatever hand they landed before, and moves counts them", () => {
+  // before the first hand, mid-sitting, and after the last: the three placements a top-up can have
+  const { session, records, adds } = toppedUpSitting(3_101, 6, [[0, 2_000], [3, 1_000], [6, 500]], heroFolds);
+  expect(adds).toEqual([2_000, 1_000, 500]);
+  expect(records.length).toBe(6);
+  expect(resume(kitchen, "s1", "hero", bots, 10_000, adds, records)).toStrictEqual(session);
+  expect(session.moves).toBe(3);
+});
+
+test("resume: a bust and a re-buy rebuild to the same session", () => {
+  let session = sit().session;
+  const records: SessionHandRecord[] = [];
+  let i = 0;
+  for (; session.seats[HERO_SEAT]!.stack > 0 && i < 40; i++) {
+    const done = finishHand(session, playHand(session, 3_201 + i, heroPushes));
+    records.push(done.record);
+    session = done.session;
+  }
+  expect(session.seats[HERO_SEAT]!.stack).toBe(0);
+  session = addChips(session, 6_000, 50_000).session;
+  const after = finishHand(session, playHand(session, 3_300, heroFolds));
+  records.push(after.record);
+  expect(resume(kitchen, "s1", "hero", bots, 10_000, [6_000], records)).toStrictEqual(after.session);
+});
+
+test("resume: a record reflecting more chips than the adds fund is refused by the existing guard", () => {
+  const { records, adds } = toppedUpSitting(3_101, 4, [[1, 2_000]], heroFolds);
+  expect(() => resume(kitchen, "s1", "hero", bots, 10_000, [], records)).toThrow(/started the hand with more than the session holds/);
+  expect(() => resume(kitchen, "s1", "hero", bots, 10_000, adds.map((a) => a - 1), records)).toThrow(/started the hand with more than the session holds/);
+});
+
+test("a top-up that lands mid-hand is folded into the result, not lost, and resume rebuilds the same stack", () => {
+  const { session } = sit();
+  const state = playHand(session, 3_401, heroRandom(3_401));
+  const topped = addChips(session, 2_000, 50_000);
+  expect(topped.bankrollDelta).toBe(-2_000);
+  const done = finishHand(topped.session, state);
+  const delta = state.seats[HERO_SEAT]!.stack - 10_000;
+  expect(done.session.seats[HERO_SEAT]!.stack).toBe(12_000 + delta);
+  // bankroll + stack still moved only by the hand: 50_000 paid 10_000 for the seat and 2_000 for the top-up
+  expect(38_000 + done.session.seats[HERO_SEAT]!.stack).toBe(50_000 + delta);
+  expect(resume(kitchen, "s1", "hero", bots, 10_000, [2_000], [done.record])).toStrictEqual(done.session);
 });
 
 test("finishHand refuses a handComplete whose stacks disagree with the seats, even conserving chips", () => {

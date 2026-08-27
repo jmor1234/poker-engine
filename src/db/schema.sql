@@ -15,8 +15,13 @@ create table if not exists ledger (
   at         bigint not null,
   key        text   not null,
   session_id text,
+  table_id   text,
   primary key (user_id, version)
 );
+-- For a ledger created before the column existed. Every row written then was a Kitchen Table join, the only table the
+-- app ever sat at, so the data is made true once rather than guessed at on every read. A no-op on every later run.
+alter table ledger add column if not exists table_id text;
+update ledger set table_id = 'kitchen' where table_id is null and key like '%:join';
 -- Idempotency: a repeated key is an already-applied posting, never a second one.
 create unique index if not exists ledger_user_key on ledger (user_id, key);
 

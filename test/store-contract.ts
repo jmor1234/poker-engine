@@ -262,6 +262,35 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       expect(await store.getAccount("u1")).toStrictEqual({ userId: "u1", bankroll: 51_000, version: 2 });
     });
 
+    test("a join entry carries its table id through the store, and a replay naming another table is a reused key", async () => {
+      const a = await created("u1");
+      await store.postEntry(a, applyTableMove(a, -6_000, "s1", "s1:join", T0 + 1, "backroom"));
+      const b = (await store.getAccount("u1")) as Account;
+      await store.postEntry(b, applyTableMove(b, -500, "s1", "s1:add:0", T0 + 2));
+      expect(await store.entries("u1")).toEqual([
+        { userId: "u1", kind: "welcome", amount: 50_000, at: T0, key: "welcome" },
+        { userId: "u1", kind: "buyIn", amount: -6_000, at: T0 + 1, key: "s1:join", sessionId: "s1", tableId: "backroom" },
+        { userId: "u1", kind: "buyIn", amount: -500, at: T0 + 2, key: "s1:add:0", sessionId: "s1" },
+      ]);
+      const c = (await store.getAccount("u1")) as Account;
+      await expect(store.postEntry(c, applyTableMove(c, -6_000, "s1", "s1:join", T0 + 3, "kitchen"))).rejects.toThrow(/different posting/);
+      await expect(store.postEntry(c, applyTableMove(c, -6_000, "s1", "s1:join", T0 + 3))).rejects.toThrow(/different posting/);
+      // the same join again, table and all, is the ordinary already-applied replay
+      expect(await store.postEntry(c, applyTableMove(c, -6_000, "s1", "s1:join", T0 + 3, "backroom"))).toStrictEqual(c);
+      expect((await store.entries("u1")).length).toBe(3);
+      await ledgerMatches(store, "u1");
+    });
+
+    test("a table id outside the bounded shape is refused before anything is looked up", async () => {
+      const a = await created("u1");
+      for (const bad of ["", "back room", "x".repeat(65)]) {
+        const posting = applyTableMove(a, -6_000, "s1", "s1:join", T0 + 1);
+        posting.entry.tableId = bad;
+        await expect(store.postEntry(a, posting)).rejects.toThrow(/tableId/);
+      }
+      expect((await store.entries("u1")).length).toBe(1);
+    });
+
     test("concurrent creation of the same account: one account, one entry", async () => {
       const results = await Promise.all(Array.from({ length: 6 }, (_, i) => store.postEntry(undefined, createAccount("u1", T0 + i))));
       for (const r of results) expect(r).toStrictEqual(results[0]);

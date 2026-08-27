@@ -138,7 +138,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     setBusy(true);
     setError(null);
     try {
-      const result = await sit();
+      const result = await sit(TABLE.id, Math.min(account.bankroll, range.max));
       setAccount(result.account);
       setSession(result.session);
     } catch (e) {

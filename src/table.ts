@@ -169,10 +169,13 @@ function advance(session: Session, setup: Setup, finalStacks: readonly Cents[]):
 }
 
 /**
- * The sitting as it stands, rebuilt from the join and the hands already saved: the joined session advanced through the
- * records in order with the same step `finishHand` uses. The records must be exactly this session's contiguous
- * `0..n-1`; anything else is refused rather than folded into a stack. A sitting that was topped up cannot be resumed;
- * `currentSession` refuses one before it gets here.
+ * The sitting as it stands, rebuilt from the join, the top-ups posted since, and the hands already saved: the joined
+ * session with every top-up seated, advanced through the records in order with the same step `finishHand` uses. The
+ * records must be exactly this session's contiguous `0..n-1`; anything else is refused rather than folded into a
+ * stack. A top-up is additive whatever hand it landed before, so seating them all and folding the hands' deltas gives
+ * the right stack. `advance`'s guard (a record starting with more than the session holds) catches a record funded by
+ * more chips than the ledger holds, exact to within the top-ups; it does not catch an `adds` array that overstates
+ * the ledger, which is why `currentSession` validates the entries it builds one from.
  */
 export function resume(
   table: TableConfig,
@@ -180,9 +183,15 @@ export function resume(
   heroId: string,
   botIds: string[],
   buyIn: Cents,
+  adds: Cents[],
   records: SessionHandRecord[],
 ): Session {
   let session = seatSession(table, sessionId, heroId, botIds, buyIn);
+  for (const amount of adds) {
+    if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error(`top-up amount must be a positive integer, got ${amount}`);
+  }
+  heroSeat(session).stack += adds.reduce((total, amount) => total + amount, 0);
+  session.moves = adds.length;
   records.forEach((record, index) => {
     if (record.sessionId !== sessionId) throw new Error(`record ${index} belongs to session ${record.sessionId}`);
     if (record.tableId !== table.id) throw new Error(`record ${index} belongs to table ${record.tableId}`);

@@ -69,8 +69,8 @@ test("every server action authenticates, and none takes a user id or a session f
       expect(`${name}: ${body}`).toMatch(/await requireUserId\(\)/);
     }
   }
-  expect(checked).toBe(6);
-  expect(exportedFunctions(readFileSync(join(APP, "actions.ts"), "utf8")).map((f) => f.name)).toEqual(["open", "sit", "leave", "settle"]);
+  expect(checked).toBe(7);
+  expect(exportedFunctions(readFileSync(join(APP, "actions.ts"), "utf8")).map((f) => f.name)).toEqual(["open", "sit", "addChips", "leave", "settle"]);
 });
 
 test("auth reads a verified token", () => {

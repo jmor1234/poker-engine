@@ -34,11 +34,15 @@ export function assertPostingShape(expected: Account | undefined, posting: Posti
   if (typeof entry.key !== "string" || entry.key.length === 0 || entry.key.length > 200) throw new Error("entry key required");
   if (!ENTRY_KINDS.includes(entry.kind)) throw new Error(`unknown entry kind ${String(entry.kind)}`);
   if (!Number.isSafeInteger(entry.amount)) throw new Error("entry amount must be a safe integer");
+  // Bounded like a session id, and for the same reason: it is an identifier a stored row carries, not free text.
+  if (entry.tableId !== undefined && (typeof entry.tableId !== "string" || !/^[\w.-]{1,64}$/.test(entry.tableId))) {
+    throw new Error("entry tableId must be 1..64 characters of letters, digits, _ . -");
+  }
 }
 
 /** A key hit must be the same posting. Anything else is a reused key, which retrying can never make right. */
 export function assertSameEntry(stored: LedgerEntry, incoming: LedgerEntry): void {
-  if (stored.kind !== incoming.kind || stored.amount !== incoming.amount || stored.sessionId !== incoming.sessionId) {
+  if (stored.kind !== incoming.kind || stored.amount !== incoming.amount || stored.sessionId !== incoming.sessionId || stored.tableId !== incoming.tableId) {
     throw new Error(`entry key ${incoming.key} was already used for a different posting`);
   }
 }
@@ -107,6 +111,7 @@ export function canonical(value: unknown): string {
 export function copyEntry(entry: LedgerEntry): LedgerEntry {
   const copy: LedgerEntry = { userId: entry.userId, kind: entry.kind, amount: entry.amount, at: entry.at, key: entry.key };
   if (entry.sessionId !== undefined) copy.sessionId = entry.sessionId;
+  if (entry.tableId !== undefined) copy.tableId = entry.tableId;
   return copy;
 }
 

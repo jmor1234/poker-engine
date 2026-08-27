@@ -38,13 +38,13 @@ test/ladder.test.ts, test/table.test.ts
 - `leave(session) -> bankrollDelta`: the whole hero stack. The caller discards the session.
 - `startNextHand(session, seed) -> HandState`.
 - `finishHand(session, state) -> { session, record, refills }`.
-- `resume(table, sessionId, heroId, botIds, buyIn, records) -> Session`.
+- `resume(table, sessionId, heroId, botIds, buyIn, adds, records) -> Session`.
 - `SessionHandRecord`: `{ tableId, sessionId, handIndex, setup, seed, events }`.
 - `replay(record) -> HandState`: rebuilds the used deck prefix from the events (the unused tail is arbitrary, which is what proves the record is sufficient), deals, re-applies the recorded actions. Used by tests as the oracle and by the product for review.
 
 ### Resuming a sitting
 
-`resume` rebuilds a sitting from what a caller already stores: the join, and the hands saved since. It starts from `join(...).session` and folds the records in order through the same post-hand step `finishHand` uses (each seat's delta against the setup that played, busted bots refilled to that setup's table maximum, button and hand count advanced), so a resumed session and a session carried in memory across the same hands are the same value. The records must be exactly this session's contiguous `0..n-1`: a record naming another session or table, a position that is not its `handIndex`, a `setup.handId` that is not `sessionId#index`, or events without a `handComplete` are all refused rather than folded into a stack. The session's `moves` counter resumes at zero, so a sitting that was topped up cannot be resumed today (a seat would start a record with more than the rebuilt session holds, and the fold throws); there is no top-up above this layer yet.
+`resume` rebuilds a sitting from what a caller already stores: the join, the top-ups posted since, and the hands saved. It starts from `join(...).session`, seats the hero with `sum(adds)` and sets `moves` to `adds.length`, then folds the records in order through the same post-hand step `finishHand` uses (each seat's delta against the setup that played, busted bots refilled to that setup's table maximum, button and hand count advanced), so a resumed session and a session carried in memory across the same hands are the same value. The records must be exactly this session's contiguous `0..n-1`: a record naming another session or table, a position that is not its `handIndex`, a `setup.handId` that is not `sessionId#index`, or events without a `handComplete` are all refused rather than folded into a stack. A top-up is additive whatever hand it landed before, so seating them all up front is right, and `advance`'s existing guard (a seat cannot start a hand with more than the session holds) becomes the consistency check for free: a record reflecting more chips than the adds fund throws. `currentSession` validates the top-up keys before they get here.
 
 The in-hand loop (apply hero actions, decide and apply bot actions, wait on think time) belongs to the client. This layer has no loop because a loop would need to wait on the hero.
 
@@ -52,7 +52,7 @@ The in-hand loop (apply hero actions, decide and apply bot actions, wait on thin
 
 - ladder: the eight rows against the spec table in `../overview.md`, dollar figures converted to cents by hand.
 - table: buy-in bounds inclusive at both ends, affordability, positive-integer validation, distinct ids, top-up to exactly the max allowed and past it thrown, add-from-zero must reach the min, leave returns the full stack, input sessions unchanged by every operation, setup mismatch thrown, zero-stack start thrown, refills returned and conserved, button advances by one per hand, hero bankroll + stack across a sitting equals the sum of the hero's deltas read from `handComplete` events, and `replay(record)` reproduces the record's events exactly.
-- resume: over hands actually played, the fold of the records equals every session `finishHand` produced step by step (including a bot bust and refill, and the button wrapping past seat 5), and a foreign, gapped, swapped or mislabelled record list is refused.
+- resume: over hands actually played, the fold of the records equals every session `finishHand` produced step by step (including a bot bust and refill, and the button wrapping past seat 5), and a foreign, gapped, swapped or mislabelled record list is refused. With top-ups: taken before the first hand, mid-sitting and after the last, and as a re-buy from a bust, the fold equals the live session and `moves` equals the count; records the adds do not fund are refused. A top-up applied mid-hand is folded into the result rather than lost, which is the bound on the client's between-hands rule.
 
 ## Out of scope
 

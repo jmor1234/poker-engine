@@ -28,7 +28,7 @@ export class PostgresStore implements Store {
   /** The stored account if this posting's key is already in the ledger with the same entry; throws if with a different one. */
   private async appliedAccount(sql: Sql, posting: Posting): Promise<Account | undefined> {
     const userId = posting.account.userId;
-    const prior = await sql<LedgerRow[]>`select user_id, kind, amount, at, key, session_id from ledger where user_id = ${userId} and key = ${posting.entry.key}`;
+    const prior = await sql<LedgerRow[]>`select user_id, kind, amount, at, key, session_id, table_id from ledger where user_id = ${userId} and key = ${posting.entry.key}`;
     if (!prior[0]) return undefined;
     assertSameEntry(toEntry(prior[0]), posting.entry);
     const rows = await sql<AccountRow[]>`select user_id, bankroll, last_bonus_at, version from accounts where user_id = ${userId}`;
@@ -58,8 +58,8 @@ export class PostgresStore implements Store {
       }
       const e = posting.entry;
       try {
-        await tx`insert into ledger (user_id, version, kind, amount, at, key, session_id)
-          values (${next.userId}, ${next.version}, ${e.kind}, ${e.amount}, ${e.at}, ${e.key}, ${e.sessionId ?? null})`;
+        await tx`insert into ledger (user_id, version, kind, amount, at, key, session_id, table_id)
+          values (${next.userId}, ${next.version}, ${e.kind}, ${e.amount}, ${e.at}, ${e.key}, ${e.sessionId ?? null}, ${e.tableId ?? null})`;
       } catch (err) {
         // Not a ConflictError: the account row was updated by version, so a ledger row at this version means the
         // ledger was written outside the protocol. Retrying cannot fix it; a caller must not treat it as a lost race.
@@ -74,7 +74,7 @@ export class PostgresStore implements Store {
   }
 
   async entries(userId: string): Promise<LedgerEntry[]> {
-    const rows = await this.sql<LedgerRow[]>`select user_id, kind, amount, at, key, session_id from ledger where user_id = ${userId} order by version`;
+    const rows = await this.sql<LedgerRow[]>`select user_id, kind, amount, at, key, session_id, table_id from ledger where user_id = ${userId} order by version`;
     return rows.map(toEntry);
   }
 
@@ -118,6 +118,7 @@ interface LedgerRow {
   at: string | number;
   key: string;
   session_id: string | null;
+  table_id: string | null;
 }
 interface HandRow {
   record: SessionHandRecord;
@@ -139,6 +140,7 @@ function toAccount(r: AccountRow): Account {
 function toEntry(r: LedgerRow): LedgerEntry {
   const e: LedgerEntry = { userId: r.user_id, kind: r.kind, amount: int(r.amount), at: int(r.at), key: r.key };
   if (r.session_id !== null) e.sessionId = r.session_id;
+  if (r.table_id !== null) e.tableId = r.table_id;
   return e;
 }
 
