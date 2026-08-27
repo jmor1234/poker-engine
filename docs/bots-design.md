@@ -1,4 +1,4 @@
-# Bots design: one brain, five regulars
+# Bots design: one brain, forty regulars
 
 ## Purpose
 
@@ -92,7 +92,7 @@ All seven in `[0, 1]`, all required; `validateProfile` iterates every knob (fini
 
 ## The Kitchen Table cast
 
-`src/bots/cast.ts`: the five regulars with a name, a one-line blurb, and a profile that agrees with it. The app imports it directly.
+`src/bots/cast.ts`: the five regulars with a name, a one-line blurb, and a profile that agrees with it. It later grew a cast per rung; see "The ladder's casts".
 
 Bot ids are persisted identity: they sit in every saved hand record and `resume` refuses a record whose seat ids differ. They stay exactly `bot-mel`, `bot-doyle`, `bot-rita`, `bot-sam`, `bot-yuki`, and a test pins the list. Changing one is a migration, not an edit.
 
@@ -180,9 +180,165 @@ Both knobs are required, so every `Profile` literal (the cast, the harness guest
 - The random legality loop runs with a `position` 1 profile and a hot cast member among its profiles, so the shifted bar and the mood branch carry the same structural assertions as everything else.
 - The harness carries moods, so the cast table describes the bots as they play, and prints a `tilted` column (fraction of hands played hot), read and not asserted. The bands in `test/bots-stats.test.ts` must not break: they do not prove position or tilt works, the spots do, but if either breaks a band or the ordering, `POSITION_WEIGHT`, the tilt constants or the cast values move first; a band moves only with a written reason, as the position floors did. Stats are read after position lands and again after tilt.
 
+## The ladder's casts
+
+The lobby made the ladder real and left every rung seating the same five regulars, so climbing was plumbing, not yet a climb. Overview 5.2 and 5.3: each tier is its own room with its own faces, and difficulty is the subtraction of flaws from the one brain. This increment gives every table its own cast of five. Overview asks for eight per tier with five drawn per sitting; five fixed per table is the smallest thing that makes each room a different room, and rotation is a later increment that adds members, not mechanism. Sections A to H above are shipped and untouched here: the brain never learned about tables.
+
+### What matters
+
+1. Walking into Back Room must feel like meeting new people who play differently, and the casts must get tighter and more aggressive up the rungs. The knobs prove the second deterministically; the blurbs and a walk prove the first. Room strength as EV is not measured: the brain has no equity oracle, and that is noted under "Not yet".
+2. One mechanism: `castFor(tableId)` returns the table's five, in seat order 1..5. The brain is untouched; the knobs already exist.
+3. Ids are persisted identity across every rung: `bot-<name>` with lowercase names, unique across the whole ladder, pinned by a test, never reused. Kitchen keeps its five exactly.
+
+### The curve
+
+Flaws shrink up the ladder and the spread inside a cast shrinks with them, but never to zero: every room has a looser and a tighter member than the rest so a read exists to form. Bands per rung are hard: every knob of every member sits inside them, and the two outliers sit at the band's looseness edges. Preflop is quantized by Chen: the opening step is `20 x base = 7.9 - 5.6 x looseness` under section C's placement rule, so looseness below 0.339 opens at Chen 7, 0.339 to 0.518 at Chen 6, 0.518 to 0.696 at Chen 5, 0.696 to 0.875 at Chen 4, above at Chen 3. A cast whose five all land in one step is one preflop bot five times; every cast spans at least two steps, and the tight rungs' bands reach down to 0.25 so that is possible without hugging an edge.
+
+| Rung | looseness | aggression | bluff | stickiness | position | tilt | The room |
+|---|---|---|---|---|---|---|---|
+| 1 Kitchen | as shipped | | | | | | Regulars with big, readable flaws |
+| 2 Back Room | 0.2..0.85 | 0.2..0.8 | 0..0.25 | 0.3..0.8 | 0.1..0.8 | 0.2..0.9 | Still flawed, a little less obviously |
+| 3 Grind | 0.25..0.75 | 0.3..0.8 | 0.05..0.25 | 0.3..0.7 | 0.3..0.9 | 0.1..0.7 | Grinders: fewer calling stations |
+| 4 Club | 0.3..0.7 | 0.4..0.85 | 0.05..0.2 | 0.25..0.6 | 0.5..0.95 | 0.1..0.6 | Competent, one gambler |
+| 5 Society | 0.3..0.65 | 0.45..0.9 | 0.08..0.2 | 0.2..0.5 | 0.6..1 | 0.05..0.5 | Polished, one who tilts |
+| 6 Vault | 0.25..0.6 | 0.5..0.9 | 0.1..0.2 | 0.2..0.45 | 0.7..1 | 0..0.4 | Tight, aggressive, patient |
+| 7 Whale | 0.25..0.55 | 0.55..0.9 | 0.1..0.22 | 0.15..0.4 | 0.8..1 | 0..0.3 | Pros with one whale among them |
+| 8 Nosebleeds | 0.25..0.5 | 0.6..0.95 | 0.12..0.22 | 0.1..0.3 | 0.9..1 | 0..0.2 | The fewest flaws this brain allows, each in a style |
+
+`pace` is free at every rung: it is character, not skill. The brain's ceiling is the brain: no draws, no multiway, no equity. The ladder's top will get sharper as the brain does, without touching the casts.
+
+### What the rungs play like
+
+Cast means from `npm run bots:stats -- 2000 1 <tableId>`, at Kitchen stakes and 150 big blinds for every rung, so the difference between two rows is the players and not the blinds. Read at authoring time, not asserted: the deterministic knob assertions are what a retune has to keep, and these numbers move whenever a constant in sections A to H does.
+
+| Rung | VPIP | PFR | showdown | tilted |
+|---|---|---|---|---|
+| 1 Kitchen | 25.4% | 13.9% | 8.8% | 7.9% |
+| 2 Back Room | 25.9% | 13.0% | 10.6% | 8.9% |
+| 3 Grind | 20.8% | 11.4% | 6.6% | 6.1% |
+| 4 Club | 16.5% | 10.8% | 4.1% | 4.0% |
+| 5 Society | 14.5% | 9.8% | 3.5% | 1.9% |
+| 6 Vault | 13.1% | 8.8% | 3.0% | 1.6% |
+| 7 Whale | 10.9% | 7.7% | 2.3% | 1.0% |
+| 8 Nosebleeds | 9.8% | 7.5% | 2.1% | 0.6% |
+
+Back Room is looser than Kitchen and reaches showdown more, which is the point of rung 2: it is not a step up in discipline, it is the same flaws worn slightly better. From rung 3 every column falls, and the showdown rate falls fastest, because what the top rooms mostly stop doing is paying people off.
+
+### The casts
+
+`src/bots/cast.ts` holds `CASTS`, one entry per `LADDER` id; `CAST` is the Kitchen entry under its old name so everything written before the ladder still reads. `castFor(tableId)` checks `Object.hasOwn` and throws its own error, so `constructor` is an unknown table and not a function. Knobs were authored first and the stats above read against them; names and blurbs were written last, against the settled numbers. A blurb names the flaw (low rungs) or the style (high rungs) the knobs make true, in the voice of a regular describing them to a newcomer, and never names a knob.
+
+Columns are looseness, aggression, bluff, stickiness, pace, position, tilt.
+
+#### 1 Kitchen: the regulars
+
+| Name | Blurb | L | A | B | S | Pa | Po | T |
+|---|---|---|---|---|---|---|---|---|
+| Mel | Folds all night and shows you aces when she finally plays. | 0.1 | 0.3 | 0 | 0.2 | 0.35 | 0.8 | 0.6 |
+| Doyle | Raises when he plays and plays only what he can raise. | 0.4 | 0.8 | 0.1 | 0.4 | 0.45 | 0.7 | 0.3 |
+| Rita | Solid, patient, hard to read. | 0.55 | 0.5 | 0.08 | 0.5 | 0.6 | 0.9 | 0.1 |
+| Sam | Will call you down with anything that touched the board. | 0.7 | 0.15 | 0.03 | 0.75 | 0.15 | 0.1 | 0.4 |
+| Yuki | Bets, bets again, and sometimes has it. | 0.95 | 0.85 | 0.25 | 0.4 | 0.2 | 0.3 | 1 |
+
+#### 2 Back Room: still flawed, a little less obviously
+
+| Name | Blurb | L | A | B | S | Pa | Po | T |
+|---|---|---|---|---|---|---|---|---|
+| Bruno | Bruno has never seen a hand he did not like, and losing one only makes it worse. | 0.85 | 0.75 | 0.25 | 0.35 | 0.25 | 0.2 | 0.9 |
+| Faye | Faye calls. What it costs her does not really come into it. | 0.7 | 0.2 | 0.02 | 0.8 | 0.15 | 0.1 | 0.7 |
+| Otto | Otto is a perfectly sensible player right up until a pot goes wrong. | 0.55 | 0.45 | 0.1 | 0.55 | 0.5 | 0.35 | 0.55 |
+| Cleo | Cleo actually notices where she is sitting, which puts her ahead of most of this table. | 0.35 | 0.5 | 0.08 | 0.45 | 0.6 | 0.6 | 0.35 |
+| Hank | Hank folds for an hour, loses one pot, and spends the next one playing like Bruno. | 0.2 | 0.35 | 0 | 0.3 | 0.4 | 0.45 | 0.9 |
+
+#### 3 The Grind: fewer calling stations
+
+| Name | Blurb | L | A | B | S | Pa | Po | T |
+|---|---|---|---|---|---|---|---|---|
+| Vance | Vance is the reason the rest of us still drive out here on a Tuesday. | 0.75 | 0.35 | 0.06 | 0.7 | 0.2 | 0.3 | 0.7 |
+| Tess | Tess bets whether or not the flop helped her, and good luck telling which. | 0.6 | 0.7 | 0.2 | 0.45 | 0.35 | 0.5 | 0.5 |
+| Junie | Junie grinds. No hands you will remember, and no mistakes either. | 0.5 | 0.55 | 0.12 | 0.5 | 0.55 | 0.6 | 0.35 |
+| Pike | Pike opens from the good seats and folds from the bad ones, and takes his time over both. | 0.4 | 0.6 | 0.1 | 0.4 | 0.65 | 0.75 | 0.25 |
+| Aldo | Aldo plays nothing for an hour and then everything for twenty minutes. | 0.25 | 0.4 | 0.05 | 0.35 | 0.45 | 0.45 | 0.6 |
+
+#### 4 Club Level: competent, one gambler
+
+| Name | Blurb | L | A | B | S | Pa | Po | T |
+|---|---|---|---|---|---|---|---|---|
+| Delia | Delia is the gamble in this game, and she is quick about it. | 0.7 | 0.85 | 0.2 | 0.45 | 0.2 | 0.5 | 0.6 |
+| Rourke | Rourke pays off more than he should and still wins the pots that matter. | 0.55 | 0.6 | 0.12 | 0.55 | 0.5 | 0.7 | 0.35 |
+| Kit | Kit is quiet, reads the seat before the cards, and is rarely in the wrong pot. | 0.45 | 0.55 | 0.08 | 0.4 | 0.6 | 0.8 | 0.2 |
+| Nils | Nils folds most of it and raises the rest, and there is very little in between. | 0.35 | 0.7 | 0.15 | 0.3 | 0.3 | 0.65 | 0.45 |
+| Beatrix | Beatrix will not pay you off, and she is never out of position for long. | 0.3 | 0.45 | 0.05 | 0.25 | 0.7 | 0.95 | 0.15 |
+
+#### 5 High Society: polished, one who tilts
+
+| Name | Blurb | L | A | B | S | Pa | Po | T |
+|---|---|---|---|---|---|---|---|---|
+| Ingrid | Ingrid plays the widest range in the room and takes a beat personally. | 0.65 | 0.6 | 0.18 | 0.45 | 0.3 | 0.6 | 0.5 |
+| Casper | Casper leans on you from the good seats and is nowhere to be found from the bad ones. | 0.5 | 0.75 | 0.15 | 0.3 | 0.45 | 0.85 | 0.2 |
+| Odile | Odile raises. If you want a cheap flop, wait for the hands she throws away. | 0.45 | 0.9 | 0.2 | 0.25 | 0.15 | 0.75 | 0.1 |
+| Marek | Marek is the patient one, and he will follow you one street further than you wanted. | 0.4 | 0.55 | 0.08 | 0.5 | 0.65 | 0.7 | 0.3 |
+| Thane | Thane plays the seat as hard as the cards and lets go the moment the price turns. | 0.3 | 0.65 | 0.12 | 0.2 | 0.55 | 1 | 0.05 |
+
+#### 6 The Vault: tight, aggressive, patient
+
+| Name | Blurb | L | A | B | S | Pa | Po | T |
+|---|---|---|---|---|---|---|---|---|
+| Solveig | Solveig sees more flops than anyone here and still leaves ahead most nights. | 0.6 | 0.55 | 0.12 | 0.45 | 0.5 | 0.7 | 0.4 |
+| Emil | Emil is fast, wide and relentless, and the pressure is the entire idea. | 0.5 | 0.8 | 0.18 | 0.3 | 0.2 | 0.9 | 0.1 |
+| Petra | Petra bets every street she is allowed to and makes you prove it each time. | 0.42 | 0.9 | 0.2 | 0.25 | 0.35 | 0.85 | 0.25 |
+| Auguste | Auguste never rattles and never hurries, and you will not bluff him off a hand he likes. | 0.35 | 0.65 | 0.1 | 0.35 | 0.7 | 0.8 | 0 |
+| Wren | Wren folds all the way round to the button and then owns the pot. | 0.25 | 0.75 | 0.15 | 0.2 | 0.6 | 1 | 0.15 |
+
+#### 7 Whale Waters: pros, and one whale
+
+| Name | Blurb | L | A | B | S | Pa | Po | T |
+|---|---|---|---|---|---|---|---|---|
+| Bram | Bram is a rich man enjoying himself, and everyone here is very polite to him. | 0.55 | 0.6 | 0.22 | 0.4 | 0.15 | 0.8 | 0.3 |
+| Nikita | Nikita picks her seat, picks her spot, and there is no talking her out of either. | 0.45 | 0.85 | 0.2 | 0.2 | 0.4 | 0.95 | 0.05 |
+| Hollis | Hollis plays a narrow game very hard and drops it the second it stops being cheap. | 0.38 | 0.75 | 0.14 | 0.3 | 0.55 | 0.9 | 0.15 |
+| Zaid | Zaid raises or he folds, from the seat he wants, and nothing at the table changes that. | 0.32 | 0.9 | 0.18 | 0.15 | 0.25 | 1 | 0 |
+| Lucia | Lucia waits out the whole table and then takes exactly one pot off you. | 0.25 | 0.7 | 0.1 | 0.25 | 0.65 | 0.85 | 0.1 |
+
+#### 8 Nosebleeds: the fewest flaws this brain allows
+
+| Name | Blurb | L | A | B | S | Pa | Po | T |
+|---|---|---|---|---|---|---|---|---|
+| Adair | Adair plays the widest game up here and is quick enough to get away with it. | 0.5 | 0.7 | 0.15 | 0.3 | 0.25 | 0.9 | 0.2 |
+| Roshan | Roshan raises nearly everything he plays and has done it before you finish sitting down. | 0.42 | 0.95 | 0.22 | 0.15 | 0.1 | 1 | 0.05 |
+| Yvette | Yvette is the even one, which in this room is the hardest way to play. | 0.36 | 0.8 | 0.18 | 0.25 | 0.5 | 0.95 | 0.1 |
+| Colm | Colm folds anything the price argues against and puts the rest straight in your face. | 0.3 | 0.85 | 0.12 | 0.1 | 0.35 | 1 | 0 |
+| Ines | Ines turns up in a hand maybe twice an hour, and it costs you both times. | 0.25 | 0.75 | 0.2 | 0.2 | 0.7 | 0.95 | 0.15 |
+
+### Wiring
+
+- A resumed sitting's bots are whoever its records say sat: `currentSession` takes the seat ids from the first saved record when there is one, and from `botsAt(table)` only for a sitting with no hand yet. `resume` still refuses records that disagree with each other. This is what makes the change safe for any sitting already open at a non-Kitchen table with Kitchen's faces, and it is the truthful source anyway. `currentSession(store, account, botsAt)` is the one signature change; the play tests pass a `() => ids` adapter. `sitDown` stays array-shaped, and `sit` seats `castFor(table.id)`.
+- `app/table/Table.tsx`: `const members = session.seats.slice(1).map((s) => memberOf(s.playerId))` once, used for profiles, moods, names and blurbs alike. The screen resolves the sitting's own stored seat ids rather than the current table's cast, for the same reason `currentSession` does: a resumed sitting seats whoever its records say sat, and the screen must show those faces. `memberOf(id)` is a lookup across every cast (ids are unique ladder-wide) and throws its own error on an unknown id.
+- `scripts/bot-stats.ts`: usage `npm run bots:stats -- [hands] [seed] [tableId]`, default `kitchen`. The harness plays every rung at Kitchen stakes and 150 BB, which is exactly why a difference there is the players and not the blinds. Its numbers are read, not asserted.
+
+### Tests
+
+`test/casts.test.ts`, one file, deterministic throughout. The oracles it asserts against are transcribed from this doc rather than imported: the bands from the curve table, and the Chen step as the arithmetic those looseness boundaries came from (`ceil(7.9 - 5.6 * looseness)`, checked against the boundaries the curve section lists).
+
+- Ids: forty unique, each `bot-` plus the lowercase name, Kitchen's five exactly the pinned list and `CAST` that same array, every `LADDER` id has a cast of five, no member in two casts, `castFor` and `memberOf` both throw on an unknown id and on `constructor`.
+- Names: one word each, unique across all forty, no two in a room sharing a first letter.
+- The shape of the ladder: every knob inside its rung's band; each room's looseness outliers exactly at the band's edges and at least 0.15 apart; every cast spanning at least two Chen steps; and across rungs 2..8, mean looseness non-increasing, mean aggression and mean position non-decreasing, mean tilt non-increasing.
+- Seating, in `test/play.test.ts`: `join` seats `castFor(table.id)` in order for every table; a sitting with a hand behind it resumes with the ids its records name even when the table's cast says otherwise; and a sitting whose second record seats a different five is refused by `currentSession` (`seat identity changed`), never folded into a stack.
+- One behavioural case, at 500 hands seed 1 through `test/bots/simulate.ts`: no member of Back Room or Nosebleeds goes all in preflop in as much as 1% of hands, and Nosebleeds' mean VPIP is at least 0.08 below Back Room's (measured 9.8% against 25.9%, so the margin is deliberate slack, not a tolerance).
+- The Kitchen contract test (`test/bots-stats.test.ts`) is unchanged and still green: the bands there are Kitchen's, and Kitchen did not move.
+- The walk: Back Room's faces and blurbs on the screen, one hand that reads like a blurb, then the lobby again.
+
+### Decisions
+
+- Five fixed per table rather than eight with rotation: rotation is content plus a draw; the room being different is the thing to test first.
+- The records name a sitting's bots, the cast names a fresh sitting's: one truth for a persisted fact, and no migration.
+- Deterministic knob assertions rather than a stochastic climb assertion: a single-seed strict inequality on four means is a coin flip dressed as protection; the knobs are what the design controls. The stats table above is the read that catches an authoring mistake the bands cannot.
+- The play layer takes a function for the bot ids rather than importing the cast: it stays a layer below the bots, and the app is where tables meet casts.
+
+
 ## Not yet
 
-A visible tilt cue; server-side verification would need the bots' inputs, mood included. Draws and multiway adjustment, the other seven tiers, art, equity calculation, opponent modelling, per-bot history.
+Cast rotation (eight per room, five drawn); room strength as EV, which needs an equity oracle the brain lacks; a visible tilt cue; server-side verification would need the bots' inputs, mood included. Draws and multiway adjustment, art, equity calculation, opponent modelling, per-bot history.
 
 ## Decisions
 

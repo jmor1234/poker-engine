@@ -24,7 +24,7 @@ One TypeScript package, pure below the store, tested exhaustively. Layers, botto
 - `npm test`: everything; the Postgres suite runs when `TEST_DATABASE_URL` is set in `.env.local`, else skips with a printed reason.
 - `npm run test:db`: the Postgres suite only, fails instead of skipping.
 - `npm run typecheck`.
-- `npm run bots:stats [-- hands seed]`: play seeded hands with the cast and print per-profile VPIP, PFR, preflop all-in and showdown rates. The bot tuning tool; harness in `test/bots/simulate.ts`.
+- `npm run bots:stats [-- hands seed tableId]`: play seeded hands with a table's cast (default `kitchen`) and print per-profile VPIP, PFR, preflop all-in, showdown and tilted rates. Every rung plays at Kitchen stakes, so a difference between rooms is the players. The bot tuning tool; harness in `test/bots/simulate.ts`.
 - `npm run dev` / `npm run build` / `npm run start`: the Next.js app. `next build` and `next dev` rewrite `tsconfig.json`; revert that and delete `.next/` before committing.
 - `npm run db:schema`: apply `src/db/schema.sql` to the test database's `public` schema and stamp the `test_database_marker`. `npm run db:schema:app -- --schema app` targets `DATABASE_URL` and the app's own schema, and prints host and schema first.
 

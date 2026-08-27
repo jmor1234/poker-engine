@@ -1,12 +1,13 @@
 import { randomAction } from "../src/bots/decide";
 import { applyTableMove } from "../src/account";
-import { LADDER } from "../src/ladder";
+import { buyInRange, LADDER } from "../src/ladder";
 import { AlreadyAppliedError, claimBonus, currentSession, leaveTable, openAccount, settleHand, sitDown, topUp } from "../src/play";
 import { apply } from "../src/reducer";
 import { seededRng } from "../src/rng";
 import { legalActions } from "../src/rules";
 import { ConflictError, MemoryStore } from "../src/store";
-import { HERO_SEAT, startNextHand, type Session } from "../src/table";
+import { castFor } from "../src/bots/cast";
+import { HERO_SEAT, join, startNextHand, type Session } from "../src/table";
 import type { HandState } from "../src/types";
 
 const T0 = 1_756_000_000_000;
@@ -183,21 +184,21 @@ test("settleHand writes under the authenticated account, not the session's own s
 test("currentSession rebuilds the open sitting from the ledger and the saved hands, and is empty once it is left", async () => {
   const store = new MemoryStore();
   let account = await openAccount(store, "u1", T0);
-  expect(await currentSession(store, account, bots)).toBeUndefined();
+  expect(await currentSession(store, account, () => bots)).toBeUndefined();
 
   let session: Session;
   ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
-  expect(await currentSession(store, account, bots)).toStrictEqual(session);
+  expect(await currentSession(store, account, () => bots)).toStrictEqual(session);
 
   let hands = 0;
   for (let seed = 500; seed < 512 && session.seats[HERO_SEAT]!.stack > 0; seed++, hands++) {
     session = (await settleHand(store, account, session, playOut(session, seed))).session;
-    expect(await currentSession(store, account, bots)).toStrictEqual(session);
+    expect(await currentSession(store, account, () => bots)).toStrictEqual(session);
   }
   expect(hands).toBeGreaterThan(2);
 
   account = await leaveTable(store, account, session, T0 + 100);
-  expect(await currentSession(store, account, bots)).toBeUndefined();
+  expect(await currentSession(store, account, () => bots)).toBeUndefined();
 });
 
 test("currentSession refuses to guess between two open sittings", async () => {
@@ -205,7 +206,7 @@ test("currentSession refuses to guess between two open sittings", async () => {
   let account = await openAccount(store, "u1", T0);
   ({ account } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
   ({ account } = await sitDown(store, account, kitchen, "s2", bots, 10_000, T0 + 2));
-  await expect(currentSession(store, account, bots)).rejects.toThrow(/2 open sittings/);
+  await expect(currentSession(store, account, () => bots)).rejects.toThrow(/2 open sittings/);
 });
 
 test("a sitting at Back Room: the ledger names the table, holds both top-ups, and rebuilds to the same session", async () => {
@@ -213,7 +214,7 @@ test("a sitting at Back Room: the ledger names the table, holds both top-ups, an
   let account = await openAccount(store, "u1", T0);
   let session: Session;
   ({ account, session } = await sitDown(store, account, backroom, "s1", bots, 12_000, T0 + 1));
-  const open = await currentSession(store, account, bots);
+  const open = await currentSession(store, account, () => bots);
   expect(open).toStrictEqual(session);
   expect(open?.table).toStrictEqual(backroom);
 
@@ -221,10 +222,10 @@ test("a sitting at Back Room: the ledger names the table, holds both top-ups, an
   ({ account, session } = await topUp(store, account, session, session.moves, 5_000, T0 + 3));
   expect(session.seats[HERO_SEAT]!.stack).toBe(20_000);
   expect(session.moves).toBe(2);
-  expect(await currentSession(store, account, bots)).toStrictEqual(session);
+  expect(await currentSession(store, account, () => bots)).toStrictEqual(session);
 
   account = await leaveTable(store, account, session, T0 + 4);
-  expect(await currentSession(store, account, bots)).toBeUndefined();
+  expect(await currentSession(store, account, () => bots)).toBeUndefined();
   expect((await store.entries("u1")).map((e) => [e.key, e.tableId])).toEqual([
     ["welcome", undefined],
     ["s1:join", "backroom"],
@@ -244,19 +245,19 @@ test("currentSession rebuilds a sitting topped up between hands", async () => {
   const before = session.seats[HERO_SEAT]!.stack;
   ({ account, session } = await topUp(store, account, session, session.moves, 500, T0 + 2));
   expect(session.seats[HERO_SEAT]!.stack).toBe(before + 500);
-  expect(await currentSession(store, account, bots)).toStrictEqual(session);
+  expect(await currentSession(store, account, () => bots)).toStrictEqual(session);
   session = (await settleHand(store, account, session, playOut(session, 702))).session;
-  expect(await currentSession(store, account, bots)).toStrictEqual(session);
+  expect(await currentSession(store, account, () => bots)).toStrictEqual(session);
 });
 
 test("currentSession refuses a join that names no table and one that names an unknown table", async () => {
   const store = new MemoryStore();
   const account = await openAccount(store, "u1", T0);
   const nameless = await store.postEntry(account, applyTableMove(account, -10_000, "s1", "s1:join", T0 + 1));
-  await expect(currentSession(store, nameless, bots)).rejects.toThrow(/names no table/);
+  await expect(currentSession(store, nameless, () => bots)).rejects.toThrow(/names no table/);
   const closed = await store.postEntry(nameless, applyTableMove(nameless, 10_000, "s1", "s1:leave", T0 + 2));
   const unknown = await store.postEntry(closed, applyTableMove(closed, -10_000, "s2", "s2:join", T0 + 3, "penthouse"));
-  await expect(currentSession(store, unknown, bots)).rejects.toThrow(/unknown table penthouse/);
+  await expect(currentSession(store, unknown, () => bots)).rejects.toThrow(/unknown table penthouse/);
 });
 
 test("currentSession refuses malformed, gapped and wrong-way top-up entries", async () => {
@@ -275,13 +276,13 @@ test("currentSession refuses malformed, gapped and wrong-way top-up entries", as
     ["s1:add:1", /missing top-up 0/],
   ] as const) {
     const { store, account } = await seeded(key, -500);
-    await expect(currentSession(store, account, bots)).rejects.toThrow(message);
+    await expect(currentSession(store, account, () => bots)).rejects.toThrow(message);
   }
   // both clauses of the chips-to-table check, each proven alone: the wrong kind with the right sign, then the reverse
   const wrongKind = await seeded("s1:add:0", -500, "cashOut");
-  await expect(currentSession(wrongKind.store, wrongKind.account, bots)).rejects.toThrow(/not a chips-to-table posting/);
+  await expect(currentSession(wrongKind.store, wrongKind.account, () => bots)).rejects.toThrow(/not a chips-to-table posting/);
   const wrongWay = await seeded("s1:add:0", 500, "buyIn");
-  await expect(currentSession(wrongWay.store, wrongWay.account, bots)).rejects.toThrow(/not a chips-to-table posting/);
+  await expect(currentSession(wrongWay.store, wrongWay.account, () => bots)).rejects.toThrow(/not a chips-to-table posting/);
 });
 
 test("a top-up retried with the same move posts once; a move that is not the next one writes nothing", async () => {
@@ -301,7 +302,7 @@ test("a top-up retried with the same move posts once; a move that is not the nex
   await expect(topUp(store, t1.account, first.session, 0, 500, T0 + 2)).rejects.toBeInstanceOf(AlreadyAppliedError);
   expect((await store.entries("u1")).filter((e) => e.key === "s1:add:0").length).toBe(1);
   expect(await store.getAccount("u1")).toStrictEqual(t1.account);
-  const open = await currentSession(store, t1.account, bots);
+  const open = await currentSession(store, t1.account, () => bots);
   expect(open?.moves).toBe(1);
   expect(open?.seats[HERO_SEAT]?.stack).toBe(10_500);
 });
@@ -317,7 +318,7 @@ test("two sits at two tables from one read: one is funded, the other conflicts",
   expect(results.find((r) => r.status === "rejected")?.reason).toBeInstanceOf(ConflictError);
   expect((await store.entries("u1")).filter((e) => e.key.endsWith(":join")).length).toBe(1);
   const fresh = (await store.getAccount("u1")) as Awaited<ReturnType<typeof openAccount>>;
-  expect(await currentSession(store, fresh, bots)).toBeDefined();
+  expect(await currentSession(store, fresh, () => bots)).toBeDefined();
 });
 
 test("currentSession returns the sitting that is open now, not the one that closed", async () => {
@@ -327,8 +328,47 @@ test("currentSession returns the sitting that is open now, not the one that clos
   ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
   account = await leaveTable(store, account, session, T0 + 2);
   ({ account, session } = await sitDown(store, account, kitchen, "s2", bots, 6_000, T0 + 3));
-  const open = await currentSession(store, account, bots);
+  const open = await currentSession(store, account, () => bots);
   expect(open).toStrictEqual(session);
   expect(open?.sessionId).toBe("s2");
   expect(open?.seats[HERO_SEAT]?.stack).toBe(6_000);
+});
+
+test("every table seats its own cast, in cast order", () => {
+  for (const table of LADDER) {
+    const ids = castFor(table.id).map((m) => m.id);
+    const { session } = join(table, "s1", "hero", ids, buyInRange(table).min, 100_000_000_000);
+    expect(session.seats.map((s) => s.playerId)).toEqual(["hero", ...ids]);
+  }
+});
+
+test("a sitting with a hand behind it seats the ids its records name, not the table's cast", async () => {
+  const store = new MemoryStore();
+  let account = await openAccount(store, "u1", T0);
+  let session: Session;
+  ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
+  const cast = () => castFor(kitchen.id).map((m) => m.id);
+  expect(cast()).not.toEqual(bots);
+
+  // Nothing played yet, so the cast is the only source there is.
+  expect((await currentSession(store, account, cast))?.seats.map((s) => s.playerId)).toEqual(["u1", ...cast()]);
+
+  session = (await settleHand(store, account, session, playOut(session, 900))).session;
+  const open = await currentSession(store, account, cast);
+  expect(open?.seats.map((s) => s.playerId)).toEqual(["u1", ...bots]);
+  expect(open).toStrictEqual(session);
+});
+
+test("a sitting whose records disagree about who sat is refused, not rebuilt", async () => {
+  const store = new MemoryStore();
+  let account = await openAccount(store, "u1", T0);
+  let session: Session;
+  ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
+  session = (await settleHand(store, account, session, playOut(session, 910))).session;
+
+  // The second hand is dealt to a different five. The rebuild seats the first record's ids, so this one cannot fold in.
+  const swapped: Session = { ...session, seats: session.seats.map((s, i) => (i === 0 ? s : { ...s, playerId: `other-${i}` })) };
+  await settleHand(store, account, swapped, playOut(swapped, 911));
+  expect((await store.handsBySession("u1", "s1")).length).toBe(2);
+  await expect(currentSession(store, account, () => bots)).rejects.toThrow(/seat identity changed/);
 });

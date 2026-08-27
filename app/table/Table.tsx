@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Account } from "../../src/account";
-import { CAST } from "../../src/bots/cast";
+import { type CastMember, memberOf } from "../../src/bots/cast";
 import { afterHand, inMood, type Mood } from "../../src/bots/mood";
 import { type Card, RANKS, rank, suit } from "../../src/cards";
 import { category } from "../../src/evaluate";
@@ -17,8 +17,6 @@ import { addChips, leave, open, settle } from "../actions";
 import { cents, dollars, messageOf } from "../format";
 import { step } from "./driver";
 
-/** Seat order, so a mood lines up with the seat it belongs to. Seat 0 is the hero, who has no profile. */
-const SEATED = [undefined, ...CAST];
 const NEXT_HAND_PAUSE_MS = 2200;
 const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"];
 const SUIT_NAMES = ["clubs", "diamonds", "hearts", "spades"];
@@ -48,7 +46,11 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const pauseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const busted = session !== undefined && seatStack(session) === 0;
-  const blurb = blurbSeat === null ? undefined : CAST[blurbSeat - 1]?.blurb;
+  // A resumed sitting seats whoever its records say sat, and the screen must show those faces.
+  // A member's index is its seat minus one. The seats cannot change without the sitting being left, so the opening
+  // answer still names them once the state's session has gone.
+  const members = (session ?? seated).seats.slice(1).map((s) => memberOf(s.playerId));
+  const blurb = blurbSeat === null ? undefined : members[blurbSeat - 1]?.blurb;
 
   // The blurb belongs to the sitting: leaving or busting out closes it.
   useEffect(() => {
@@ -77,7 +79,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   useEffect(() => {
     const rng = rngRef.current;
     if (!hand || hand.street === "complete" || !rng) return;
-    const next = step(hand, CAST.map((m, i) => inMood(m, moodsRef.current[i + 1] ?? 0)), rng);
+    const next = step(hand, members.map((m, i) => inMood(m, moodsRef.current[i + 1] ?? 0)), rng);
     if (next.kind !== "bot") return;
     const timer = setTimeout(() => setHand((h) => (h === hand ? apply(h, next.action, next.thinkMs) : h)), next.thinkMs);
     return () => clearTimeout(timer);
@@ -89,7 +91,8 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     if (!hand || hand.street !== "complete" || settledRef.current === handIdOf(hand)) return;
     settledRef.current = handIdOf(hand);
     void settleOnce(hand);
-    moodsRef.current = afterHand(SEATED, moodsRef.current, hand);
+    // Seat 0 is the hero, who has no profile and never tilts.
+    moodsRef.current = afterHand([undefined, ...members], moodsRef.current, hand);
   }, [hand]);
 
   useEffect(
@@ -300,7 +303,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
         </section>
       ) : null}
 
-      <Felt hand={hand} session={session} blurbSeat={blurbSeat} onName={(seat) => setBlurbSeat((s) => (s === seat ? null : seat))} />
+      <Felt hand={hand} session={session} members={members} blurbSeat={blurbSeat} onName={(seat) => setBlurbSeat((s) => (s === seat ? null : seat))} />
 
       <section className="controls">
         <HoleCards hand={hand} />
@@ -309,7 +312,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
             {canAdd ? "You are out of chips. Add chips or leave." : `You are out of chips, and a re-buy here is ${dollars(range.min)}.`}
           </p>
         ) : hand && hand.street === "complete" ? (
-          <p className="notice">{resultLine(hand.events)}</p>
+          <p className="notice">{resultLine(hand.events, members)}</p>
         ) : view ? (
           <div className="pills">
             <button type="button" onClick={() => act({ type: "fold" })}>
@@ -352,11 +355,13 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
 function Felt({
   hand,
   session,
+  members,
   blurbSeat,
   onName,
 }: {
   hand: HandState | null;
   session: Session;
+  members: readonly CastMember[];
   blurbSeat: number | null;
   onName: (seat: number) => void;
 }) {
@@ -384,7 +389,7 @@ function Felt({
                 "You"
               ) : (
                 <button type="button" className="who" aria-expanded={blurbSeat === i} onClick={() => onName(i)}>
-                  {CAST[i - 1]?.name ?? setup.playerId}
+                  {members[i - 1]?.name ?? setup.playerId}
                 </button>
               )}
               {button === i ? <span className="button-chip">D</span> : null}
@@ -434,12 +439,12 @@ function revealed(events: readonly Event[]): Map<number, readonly Card[]> {
   return shown;
 }
 
-function resultLine(events: readonly Event[]): string {
+function resultLine(events: readonly Event[], members: readonly CastMember[]): string {
   const won = new Map<number, Cents>();
   for (const e of events) if (e.type === "potAwarded") won.set(e.seat, (won.get(e.seat) ?? 0) + e.amount);
   const shown = revealed(events);
   const parts = [...won].map(([seat, amount]) => {
-    const who = seat === HERO_SEAT ? "You win" : `${CAST[seat - 1]?.name ?? `Seat ${seat}`} wins`;
+    const who = seat === HERO_SEAT ? "You win" : `${members[seat - 1]?.name ?? `Seat ${seat}`} wins`;
     const hand = shown.size > 1 ? events.flatMap((e) => (e.type === "showdown" ? e.hands.filter((h) => h.seat === seat) : []))[0] : undefined;
     return `${who} ${dollars(amount)}${hand ? ` with ${category(hand.rank)}` : ""}`;
   });

@@ -1,7 +1,7 @@
 import { type Account, applyTableMove, claimDailyBonus, createAccount, type LedgerEntry, type Posting } from "./account.ts";
 import { LADDER, type TableConfig } from "./ladder.ts";
 import type { Store } from "./store.ts";
-import { addChips, assertSessionId, finishHand, type HandResult, join, leave, resume, type Session } from "./table.ts";
+import { addChips, assertSessionId, finishHand, type HandResult, join, leave, resume, type Session, type SessionHandRecord } from "./table.ts";
 import type { Cents, HandState } from "./types.ts";
 
 /**
@@ -99,7 +99,11 @@ const JOIN_SUFFIX = ":join";
  * that has been left, and callers sit only when none is open), but the invariant is checked here because this is where
  * it is relied on.
  */
-export async function currentSession(store: Store, account: Account, botIds: string[]): Promise<Session | undefined> {
+export async function currentSession(
+  store: Store,
+  account: Account,
+  botsAt: (table: TableConfig) => string[],
+): Promise<Session | undefined> {
   const ledger = await store.entries(account.userId);
   const open = ledger.filter(
     (e) => e.kind === "buyIn" && e.key.endsWith(JOIN_SUFFIX) && !ledger.some((other) => other.key === `${e.key.slice(0, -JOIN_SUFFIX.length)}:leave`),
@@ -111,7 +115,18 @@ export async function currentSession(store: Store, account: Account, botIds: str
   if (entry.tableId === undefined) throw new Error(`sitting ${sessionId} names no table`);
   const table = LADDER.find((t) => t.id === entry.tableId);
   if (!table) throw new Error(`sitting ${sessionId} names unknown table ${entry.tableId}`);
-  return resume(table, sessionId, account.userId, botIds, -entry.amount, topUps(ledger, sessionId), await store.handsBySession(account.userId, sessionId));
+  const records = await store.handsBySession(account.userId, sessionId);
+  return resume(table, sessionId, account.userId, botsFor(table, records, botsAt), -entry.amount, topUps(ledger, sessionId), records);
+}
+
+/**
+ * Who sat. A sitting that has played a hand is answered by its own records, so a table whose cast has since changed
+ * still resumes with the faces it was dealt; `resume` refuses records that then disagree with each other. Only a
+ * sitting with no hand yet asks the caller, which is where a table meets its cast.
+ */
+function botsFor(table: TableConfig, records: SessionHandRecord[], botsAt: (table: TableConfig) => string[]): string[] {
+  const first = records[0];
+  return first ? first.setup.seats.slice(1).map((s) => s.playerId) : botsAt(table);
 }
 
 /**

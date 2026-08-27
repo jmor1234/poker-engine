@@ -4,13 +4,15 @@ Last updated 2026-08-26; `git log -1 -- docs/status.md` names the commit. Update
 
 ## Where we are
 
-Everything exists end to end and has been played twice: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a lobby that is the ladder, a table screen with top-up and re-buy, and bots that play poker, read the seat, and tilt. 222 tests green, 26 of them against the live database.
+Everything exists end to end and has been played twice: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a lobby that is the ladder, a table screen with top-up and re-buy, and forty bots across the eight rooms that play poker, read the seat, and tilt. 234 tests green, 26 of them against the live database.
 
 The second walk (2026-08-26, seven hands, records and ledger in the `app` schema matching the screen to the cent): Sam opened and folded to Yuki's three-bet at exactly 3x; Rita three-bet to $15 over a $5 open and took a $41 pot; Mel limped and showed a full house; Rita bet two thirds of the pot on the turn; limped pots were checked down; nobody committed more than 40% of a stack; leave-after-hand cashed out $140 to a $540 bankroll. The five regulars play like their blurbs.
 
 Third walk (2026-08-26, after position and tilt): sit, three hands, leave-after-hand; Doyle value-bet aces up into a passive hero for a $106.50 pot, Sam took a small one, cash-out landed at $483.00 to the cent. Position and tilt are statistical and did not show in three hands through a throttled background tab; `npm run bots:stats -- 2000 1` shows them (Yuki hot 29% of hands, Mel 1.4%; the tight three a Chen point tighter early). Whether a tilted bot reads as tilted at the table is still an open question for the next walk with the tab in front.
 
-Fourth walk (2026-08-27, the lobby): the ladder shows three rungs live at $533 and five dimmed with their minimum; sat at Back Room for a chosen $200 (bankroll $333, bots at $300); Yuki won a $140 pot from Sam; Add chips between hands offered $100 to the max, took $50 (stack $250, bankroll $283) and the next hand dealt; leave-after-hand cashed out to $533.00 exactly. `docs/lobby-design.md`. `docs/bots-design.md` holds the brain, the cast, the constants and the stats table; `npm run bots:stats -- 2000 1` reprints it.
+Fourth walk (2026-08-27, the lobby): the ladder shows three rungs live at $533 and five dimmed with their minimum; sat at Back Room for a chosen $200 (bankroll $333, bots at $300); Yuki won a $140 pot from Sam; Add chips between hands offered $100 to the max, took $50 (stack $250, bankroll $283) and the next hand dealt; leave-after-hand cashed out to $533.00 exactly. `docs/lobby-design.md`.
+
+Fifth walk (2026-08-27, the casts): Back Room seats Bruno, Faye, Otto, Cleo and Hank; Faye called down with six-seven on a paired board, which is her blurb; leave cashed out to $536.00 exactly. The per-rung stats table in `docs/bots-design.md` shows the climb: cast VPIP 25% in the two low rooms, 21% at The Grind, down to 10% at Nosebleeds. `docs/bots-design.md` holds the brain, the cast, the constants and the stats table; `npm run bots:stats -- 2000 1` reprints it.
 
 The question is no longer whether the poker is correct or whether the table is playable. It is which missing piece of the product the next person at the table will miss first.
 
@@ -29,6 +31,7 @@ The question is no longer whether the poker is correct or whether the table is p
 - The server owns the sitting. The ledger names the open sitting and its buy-in; saved records give stacks, button, and count. A lost response is nothing; a refresh mid-hand abandons that hand at its start stack. `resume` refuses a topped-up sitting, and nothing tops up yet.
 - One tab per sitting. Two tabs deal the same hand index; the second settle is refused and that tab re-reads.
 - The client supplies each hand's seed. The server supplies the clock.
+- A resumed sitting seats whoever its first record says sat; only a sitting with no hand yet takes its cast from the table. Casts can change without a migration.
 - The join entry names the table (`ledger.table_id`); `currentSession` reads it from there and refuses a join with none. The schema script backfilled the pre-column joins to `kitchen` once. Deploy order is schema first, code second; a join written by old code after the backfill would strand that sitting until an operator sets its `table_id`, a one-user dev residual.
 - Top-ups are keyed `<sid>:add:<move>` with the move index supplied by the client; a retry is refused as not the next move, a stale tab cannot fund a sitting it is not looking at, and `resume` seats every top-up before folding the hands.
 - Every action re-reads the whole ledger and refolds the sitting's records. Fine at v1 sizes; a stored session row is the fix when it is not.
@@ -38,14 +41,14 @@ The question is no longer whether the poker is correct or whether the table is p
 
 ## Spec gaps (overview.md vs code)
 
-- Section 5, bots as characters: the baseline plays real poker and the five regulars have names, blurbs and timing (`docs/bots-design.md`). Tapping a bot's name shows its blurb under the table. Position and tilt are in (`docs/bots-design.md` G and H); no visible tilt cue yet. Still missing: draws and multiway adjustment, the other seven tiers, and art.
+- Section 5, bots as characters: one brain, forty regulars in eight rooms, five fixed per table (`docs/bots-design.md`). Tapping a bot's name shows its blurb. Still missing: rotation (eight per room, five drawn), a visible tilt cue, draws and multiway adjustment, and art.
 - Section 6, the table experience: lobby and table, text-glyph cards, top-up and re-buy, no avatars, no chip-colour art, no session stats, no bot profiles beyond the blurb tap.
 - Section 7.3, review surface: the store reads exist; no screens.
 - Section 8, accounts: sign-in only, no sign-up, no settings.
 
 ## Next increment
 
-Every rung seats the same five regulars, so the ladder is plumbing, not yet a climb. Next: casts per table, designed in `docs/bots-design.md` (overview 5.2: difficulty is subtraction of flaws; the profile system already makes this config). Then the review surface with replay and per-bot pages. A tilt cue waits for a walk that says one is needed.
+The loop is closed: ladder, rooms, money. What is unproven is whether it is fun, and only playing up the ladder with the tab in front answers that. The next build is the review surface (overview 7.3: sessions with replay, per-bot pages), which is the store reads with screens on them. Before that, a real session or two at the low rooms, noting what a player misses first.
 
 ## Practicalities
 

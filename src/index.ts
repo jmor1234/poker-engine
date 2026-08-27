@@ -12,5 +12,5 @@ export * from "./store.ts";
 export * from "./table.ts";
 export { decide, randomAction, type Decision } from "./bots/decide.ts";
 export { validateProfile, type Profile } from "./bots/profile.ts";
-export { CAST, type CastMember } from "./bots/cast.ts";
+export { CAST, CASTS, castFor, memberOf, type CastMember } from "./bots/cast.ts";
 export { afterHand, inMood, type Mood } from "./bots/mood.ts";

@@ -16,7 +16,7 @@ The server authenticates the user and owns the sitting; it does not verify a han
 
 ## One source of truth for the sitting
 
-The `Session` (the hero's stack, the button, the hand count) is never stored by the client. The server rebuilds it on every action from what is already stored: the ledger names the open sitting (a `<sid>:join` entry with no `<sid>:leave`) and its buy-in; the saved hand records give the stacks after each hand, the button, and the count. `src/table.ts` gains `resume(table, sessionId, heroId, botIds, buyIn, adds, records)`: the join session advanced through the records in order, using the same post-hand step `finishHand` uses (final stacks from `handComplete`, busted bots refilled, button advanced), refusing records that are not that session's contiguous `0..n-1`. `src/play.ts` gains `currentSession(store, account, botIds)`, which takes the table from the join entry's `tableId`: undefined when no sitting is open; the resumed session otherwise; an error if the ledger holds more than one open sitting (it cannot, since `sit` refuses while one is open, but the invariant is checked where it is relied on).
+The `Session` (the hero's stack, the button, the hand count) is never stored by the client. The server rebuilds it on every action from what is already stored: the ledger names the open sitting (a `<sid>:join` entry with no `<sid>:leave`) and its buy-in; the saved hand records give the stacks after each hand, the button, and the count. `src/table.ts` gains `resume(table, sessionId, heroId, botIds, buyIn, adds, records)`: the join session advanced through the records in order, using the same post-hand step `finishHand` uses (final stacks from `handComplete`, busted bots refilled, button advanced), refusing records that are not that session's contiguous `0..n-1`. `src/play.ts` gains `currentSession(store, account, botsAt)`, which takes the table from the join entry's `tableId` and the bot ids from the first saved record, falling back to `botsAt(table)` only when no hand has been played: undefined when no sitting is open; the resumed session otherwise; an error if the ledger holds more than one open sitting (it cannot, since `sit` refuses while one is open, but the invariant is checked where it is relied on).
 
 Consequences, all of them the point:
 - A lost response is nothing. Sit again returns the sitting that opened; leave again is a keyed no-op; a settle sent twice is refused by `finishHand`'s handId check, and the client resolves it by re-reading with `open()`, which answers with the sitting the settle already advanced. A refresh re-reads the truth.
@@ -59,7 +59,7 @@ Five actions, each thin: `requireUserId()`, read the account, rebuild the sittin
 | Action | Does | Returns |
 |---|---|---|
 | `open()` | `openAccount`, then `claimBonus` if `canClaimDailyBonus` (a `ConflictError` from two tabs claiming at once is swallowed by re-reading); `currentSession` | `{account, session?}` |
-| `sit(tableId, buyIn)` | the open sitting if there is one, whatever table it is at; else the `LADDER` lookup, a `buyInRange` check on `buyIn` (validated, never clamped), then `sitDown` with a server-minted `randomUUID()` id and the five bot ids | `{account, session}` |
+| `sit(tableId, buyIn)` | the open sitting if there is one, whatever table it is at; else the `LADDER` lookup, a `buyInRange` check on `buyIn` (validated, never clamped), then `sitDown` with a server-minted `randomUUID()` id and `castFor(table.id)`'s five ids | `{account, session}` |
 | `addChips(sessionId, move, amount)` | refuses unless `sessionId` is the open sitting, then `topUp` with `move`; the table layer enforces the maximum and the re-buy minimum | `{account, session}` |
 | `leave()` | `leaveTable` on the open sitting | `Account` |
 | `settle(state)` | `settleHand` on the open sitting | `HandResult` |
@@ -70,7 +70,7 @@ Errors propagate as thrown errors and the client shows the message with a Reload
 
 ### The five bots
 
-The cast is `src/bots/cast.ts`, imported directly by `app/actions.ts` (for the seat ids) and `app/table/Table.tsx` (for the profiles, names and blurbs). The app holds no bot constants of its own. `docs/bots-design.md` is the source of truth for who they are.
+Every table has its own five. `app/actions.ts` seats a new sitting with `castFor(table.id)` and passes that lookup to `currentSession` as its `botsAt`. `app/table/Table.tsx` does not look the cast up at all: it resolves the sitting's own seat ids with `memberOf` once (`session.seats.slice(1).map((s) => memberOf(s.playerId))`) and reads profiles, moods, names and blurbs off that. A resumed sitting seats whoever its records say sat, and the screen must show those faces. The app holds no bot constants of its own. `docs/bots-design.md` is the source of truth for who they are.
 
 ### Hand driver
 
@@ -136,4 +136,4 @@ Cards are text glyphs with suit colors; no images. One CSS file, a handful of cl
 
 ## Not in this increment
 
-Per-table casts and tiers, review and replay screens, per-bot pages, settings, session stats, avatar art, Playwright, a second tab of the same sitting, server-verified settlement (server-dealt hands, server-chosen seeds, replay-and-compare).
+Review and replay screens, per-bot pages, settings, session stats, avatar art, Playwright, a second tab of the same sitting, server-verified settlement (server-dealt hands, server-chosen seeds, replay-and-compare).
