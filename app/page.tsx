@@ -1,5 +1,6 @@
 import { open } from "./actions";
 import { currentUserId, signIn, signOut } from "./auth";
+import { Lobby } from "./lobby/Lobby";
 import { Table } from "./table/Table";
 
 /** Error codes the sign-in redirect can carry. The URL never supplies text, only a key into this table. */
@@ -12,7 +13,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   if (!userId) return <SignIn code={(await searchParams).error} />;
   try {
     const { account, session } = await open();
-    return <Table account={account} session={session} signOut={signOut} />;
+    // The one place the two screens meet: a sitting or the ladder, decided on the server from stored state.
+    return session ? <Table account={account} session={session} signOut={signOut} /> : <Lobby account={account} signOut={signOut} />;
   } catch (e) {
     // The store or the rebuilt sitting refused. Say so on the page; signing out is the one move that always works.
     return (

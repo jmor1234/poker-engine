@@ -15,7 +15,7 @@ One TypeScript package, pure below the store, tested exhaustively. Layers, botto
 | Store: interface, memory store, shared validation | `src/store.ts` | `docs/store-design.md` |
 | Postgres store on Supabase | `src/db/` `scripts/apply-schema.ts` `certs/supabase-ca.crt` | `docs/postgres-store-design.md` |
 | Play: the loop a client runs, the sitting rebuilt from stored state | `src/play.ts` | `docs/play-design.md` |
-| App: Next.js, Supabase Auth, server actions, the table screen | `app/` (`app/store.ts` is the only file that touches `src/db`) | `docs/app-design.md` |
+| App: Next.js, Supabase Auth, server actions, the lobby and the table | `app/` (`app/store.ts` is the only file that touches `src/db`) | `docs/app-design.md`, `docs/lobby-design.md` |
 
 `src/index.ts` is the public barrel and never exports `src/db` (a test enforces it). Nothing under `src/` except `src/db` does I/O. Client code under `app/` imports engine modules directly, never the barrel; `test/app/boundary.test.ts` greps the boundary.
 

@@ -82,6 +82,11 @@ main {
   gap: 0.6rem;
 }
 
+.bar-right {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .bar-left {
   flex-direction: column;
   align-items: flex-start;
@@ -117,13 +122,17 @@ main {
   font-size: 0.9rem;
 }
 
-.lobby {
-  text-align: center;
-  padding: 3rem 0;
+/* Add chips: the same row for a top-up and a re-buy, under the header that opened it. */
+
+.topup {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
 }
 
-.lobby p {
-  color: var(--dim);
+.topup .primary {
+  flex: 1;
 }
 
 /* Felt */

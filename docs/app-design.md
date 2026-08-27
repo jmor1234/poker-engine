@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Put a signed-in person at the Kitchen Table against five baseline bots so pace and feel can be judged for the first time. Nothing here is the product's final shape; everything here is the least that lets a hand be played and felt. No lobby, no review screens, no cast, no art.
+Put a signed-in person at a table against five bots so pace and feel can be judged. Nothing here is the product's final shape; everything here is the least that lets a hand be chosen, played and felt. The ladder screen landed with the lobby increment (`docs/lobby-design.md`); no review screens, no per-table cast, no art.
 
 ## What matters
 
@@ -32,10 +32,14 @@ One package, one deploy. Next.js 16 (App Router) lives in `app/` beside `src/`. 
 ```
 app/
   layout.tsx      html/body, one global stylesheet
-  page.tsx        server component: signed out renders the sign-in form, signed in renders <Table>
+  page.tsx        server component: signed out renders the sign-in form; signed in, open() decides <Table> or <Lobby>
   auth.ts         server-side Supabase client from cookies; requireUserId(); signIn/signOut server actions
   store.ts        "server-only": one lazy PostgresStore over connect(DATABASE_URL, 2, <cwd>/certs/supabase-ca.crt)
   actions.ts      "use server": open, sit, addChips, leave, settle
+  format.ts       dollars <-> cents for both screens: one rounding, clamped to the range that was offered
+  lobby/
+    Lobby.tsx     "use client": the bankroll and the eight rungs, each with its buy-in
+    lobby.css
   table/
     driver.ts     pure step(): who acts next, or the bot's decision
     Table.tsx     "use client": the hand loop, the screen, the action pills
@@ -84,12 +88,13 @@ The cast is `src/bots/cast.ts`, imported directly by `app/actions.ts` (for the s
 
 Per overview section 6, stripped to what communicates state. One client component; split when a second screen needs the parts.
 
-- Header: table name and blinds, bankroll, Leave, which reads "Leaving after this hand" once asked for mid-hand and is disabled only while a sit or a leave is in flight.
+- Header: the sitting's table name and blinds (from `session.table`), bankroll, Add chips, and Leave, which reads "Leaving after this hand" once asked for mid-hand and is disabled while a settle or a leave is in flight.
 - Oval felt, hero bottom-center, five bot seats around it: name, stack, street bet as a pill, dealer button, folded seats dimmed, acting seat ringed. A bot's name is a button that toggles its blurb (`aria-expanded`) in a line under the table; the line keeps its height when empty so nothing shifts, and the toggle clears when the sitting ends.
 - Board and pot at center; the hero's two cards large at the bottom.
 - On the hero's turn only: Fold, Check/Call (labelled with the amount), Bet/Raise with a size input clamped to the legal range and a max shortcut. `to` is a street total and the UI shows it as such.
 - Showdown: revealed cards from the `showdown` event, then one line from `potAwarded` ("You win $4.90", or who won). Brief pause, next hand.
-- Busted hero: Leave.
+- Add chips, between hands only: the control appears when the addable range is non-empty, that is when `min(max - stack, bankroll)` reaches `busted ? min : 1` cents. It opens one number input defaulting to the top of that range and a confirm calling `addChips(sessionId, moves, cents)`; a failure is resolved by one `open()` re-read, since a stale move or session means the top-up landed. While the panel is open the next hand is held, which is what makes "between hands" a real window: the pause after a settle is otherwise followed straight by the next deal.
+- Busted hero: the same Add chips control plus Leave. When the bankroll cannot fund a re-buy the control is absent and the notice names the price.
 
 Cards are text glyphs with suit colors; no images. One CSS file, a handful of classes; no Tailwind, no component library. Portrait-first with a max width so it also sits on a desktop.
 
@@ -118,6 +123,7 @@ Cards are text glyphs with suit colors; no images. One CSS file, a handful of cl
 4. The table screen and the walk.
 5. Server owns the sitting: `resume`, `currentSession`, no session in the browser.
 6. Close the settle loop: one settle per completed hand keyed by handId, a settle failure resolved by re-reading, `finishHand` pinned to one source of final stacks.
+7. The ladder: the join entry names its table, `resume` folds top-ups, `sit`/`addChips` take a table and an amount, and the lobby screen replaces the fixed Kitchen Table (`docs/lobby-design.md`).
 
 ## Decisions
 
@@ -125,9 +131,9 @@ Cards are text glyphs with suit colors; no images. One CSS file, a handful of cl
 
 - Auth stays despite adding the most code: overview section 8 forbids auth shortcuts that need undoing, and an env user id is one. It is trimmed to sign-in only.
 - Server actions over route handlers: same trust boundary, less code, typed end to end.
-- Fixed table, clamped buy-in, no top-up: choice is lobby work; leave-then-sit already covers the busted case.
+- The screen split is a server decision, not client state: `page.tsx` renders `<Lobby>` or `<Table>` from what `open()` answers, and each screen calls `router.refresh()` when its answer changes which of the two applies (a sit, a leave). Neither screen holds the other's data and no client state has to be handed across.
 - Password sign-in over magic link: fewer steps per sign-in during tuning.
 
 ## Not in this increment
 
-Lobby and ladder, top-up, bot characters and timing profiles, review and replay screens, per-bot pages, settings, session stats, avatar art, Playwright, a second tab of the same sitting, server-verified settlement (server-dealt hands, server-chosen seeds, replay-and-compare).
+Per-table casts and tiers, review and replay screens, per-bot pages, settings, session stats, avatar art, Playwright, a second tab of the same sitting, server-verified settlement (server-dealt hands, server-chosen seeds, replay-and-compare).

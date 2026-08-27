@@ -1,21 +1,22 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Account } from "../../src/account";
 import { CAST } from "../../src/bots/cast";
 import { afterHand, inMood, type Mood } from "../../src/bots/mood";
 import { type Card, RANKS, rank, suit } from "../../src/cards";
 import { category } from "../../src/evaluate";
-import { buyInRange, LADDER } from "../../src/ladder";
+import { buyInRange } from "../../src/ladder";
 import { apply } from "../../src/reducer";
 import { type Rng, seededRng } from "../../src/rng";
 import { HERO_SEAT, type Session, startNextHand } from "../../src/table";
 import type { Action, Cents, Event, HandState } from "../../src/types";
 import { playerView } from "../../src/view";
-import { leave, open, settle, sit } from "../actions";
+import { addChips, leave, open, settle } from "../actions";
+import { cents, dollars, messageOf } from "../format";
 import { step } from "./driver";
 
-const TABLE = LADDER[0] as (typeof LADDER)[number];
 /** Seat order, so a mood lines up with the seat it belongs to. Seat 0 is the hero, who has no profile. */
 const SEATED = [undefined, ...CAST];
 const NEXT_HAND_PAUSE_MS = 2200;
@@ -27,7 +28,8 @@ const SUIT_NAMES = ["clubs", "diamonds", "hearts", "spades"];
  * to move money: `sit`, `settle`, `leave`. The sitting is never stored here; every action rebuilds it on the server
  * from the ledger and the saved hands, and the screen's copy is only what the last answer said.
  */
-export function Table({ account: opened, session: seated, signOut }: { account: Account; session: Session | undefined; signOut: () => Promise<void> }) {
+export function Table({ account: opened, session: seated, signOut }: { account: Account; session: Session; signOut: () => Promise<void> }) {
+  const router = useRouter();
   const [account, setAccount] = useState(opened);
   const [session, setSession] = useState<Session | undefined>(seated);
   const [hand, setHand] = useState<HandState | null>(null);
@@ -35,6 +37,8 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const [busy, setBusy] = useState(false);
   const [leaveAfterHand, setLeaveAfterHand] = useState(false);
   const [betInput, setBetInput] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addInput, setAddInput] = useState("");
   const [blurbSeat, setBlurbSeat] = useState<number | null>(null);
 
   const leaveAfterHandRef = useRef(false);
@@ -59,7 +63,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
 
   // A refresh mid-hand abandons that hand: nothing was settled, so the sitting is exactly as it was at hand start.
   useEffect(() => {
-    if (!session || hand || busted || error || leaveAfterHand) return;
+    if (!session || hand || busted || error || leaveAfterHand || adding) return;
     const seed = Math.floor(Math.random() * 0x100000000);
     rngRef.current = seededRng(seed);
     try {
@@ -67,7 +71,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     } catch (e) {
       setError(messageOf(e));
     }
-  }, [session, hand, busted, error, leaveAfterHand]);
+  }, [session, hand, busted, error, leaveAfterHand, adding]);
 
   // One turn at a time: a bot's action lands after the think time the engine chose, the hero's waits on the pills.
   useEffect(() => {
@@ -109,9 +113,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       pauseRef.current = setTimeout(() => setHand(null), NEXT_HAND_PAUSE_MS);
     } catch {
       try {
-        const result = await open();
-        setAccount(result.account);
-        setSession(result.session);
+        take(await open());
         settledRef.current = null;
         setHand(null);
         if (leaveAfterHandRef.current) void onLeave();
@@ -120,6 +122,13 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
         clearLeaveAfterHand();
       }
     }
+  }
+
+  /** Every answer that carries the sitting lands here. No sitting means the ladder, which the refreshed page renders. */
+  function take(result: { account: Account; session?: Session }) {
+    setAccount(result.account);
+    setSession(result.session);
+    if (!result.session) router.refresh();
   }
 
   function clearLeaveAfterHand() {
@@ -134,15 +143,24 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     setBetInput(sizing ? (sizing.min / 100).toFixed(2) : "");
   }, [hand]);
 
-  async function onSit() {
+  /**
+   * The top-up and the re-buy are one move. A lost success answer looks exactly like a failure here, so a failure is
+   * resolved the way a settle's is: re-read once and take that answer, since a stale move or session means it landed.
+   */
+  async function onAdd() {
+    if (!session) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await sit(TABLE.id, Math.min(account.bankroll, range.max));
-      setAccount(result.account);
-      setSession(result.session);
-    } catch (e) {
-      setError(messageOf(e));
+      take(await addChips(session.sessionId, session.moves, addCents));
+      setAdding(false);
+    } catch {
+      try {
+        take(await open());
+        setAdding(false);
+      } catch (e) {
+        setError(messageOf(e));
+      }
     } finally {
       setBusy(false);
     }
@@ -171,6 +189,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       settledRef.current = null;
       setHand(null);
       setSession(undefined);
+      router.refresh();
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -182,9 +201,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   async function onReload() {
     setBusy(true);
     try {
-      const result = await open();
-      setAccount(result.account);
-      setSession(result.session);
+      take(await open());
       settledRef.current = null;
       setHand(null);
       setError(null);
@@ -202,25 +219,50 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
 
   function onSize() {
     if (!sizing || !view) return;
-    const to = clamp(Math.round(Number(betInput) * 100), sizing.min, sizing.max);
+    const to = cents(betInput, sizing.min, sizing.max);
     act(view.legal.raise ? { type: "raise", to } : { type: "bet", to });
   }
 
-  const range = buyInRange(TABLE);
-  const shortOfBuyIn = account.bankroll < range.min;
+  // Add chips: from a busted stack it must reach the table minimum, otherwise any amount up to the maximum, and never
+  // more than the bankroll. An empty range is the one case with nothing to offer, so the control does not appear.
+  const range = session ? buyInRange(session.table) : { min: 0, max: 0 };
+  const addMin = busted ? range.min : 1;
+  const addMax = session ? Math.min(range.max - seatStack(session), account.bankroll) : 0;
+  const canAdd = addMax >= addMin;
+  const addCents = cents(addInput, addMin, addMax);
+  // Between hands: none dealt, or one finished and still being read. The control is disabled outright during a hand.
+  const betweenHands = !hand || hand.street === "complete";
+
+  function onAddClick() {
+    setAddInput((addMax / 100).toFixed(2));
+    setAdding((a) => !a);
+  }
+
+  // Left the table: the refresh already asked the server, which answers with the ladder.
+  if (!session)
+    return (
+      <main className="screen">
+        <p className="notice">Cashing out.</p>
+      </main>
+    );
 
   return (
     <main className="screen">
       <header className="bar">
         <div className="bar-left">
-          <span className="table-name">{TABLE.name}</span>
+          <span className="table-name">{session.table.name}</span>
           <span className="blinds">
-            {dollars(TABLE.smallBlind)} / {dollars(TABLE.bigBlind)}
+            {dollars(session.table.smallBlind)} / {dollars(session.table.bigBlind)}
           </span>
         </div>
         <div className="bar-right">
           <span className="bankroll">{dollars(account.bankroll)}</span>
-          <button type="button" onClick={onLeaveClick} disabled={busy || !session || leaveAfterHand}>
+          {canAdd ? (
+            <button type="button" aria-expanded={adding} onClick={onAddClick} disabled={busy || !betweenHands}>
+              Add chips
+            </button>
+          ) : null}
+          <button type="button" onClick={onLeaveClick} disabled={busy || leaveAfterHand}>
             {leaveAfterHand ? "Leaving after this hand" : "Leave"}
           </button>
           <form action={signOut}>
@@ -238,64 +280,71 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
         </p>
       ) : null}
 
-      {!session ? (
-        <section className="lobby">
-          <p>
-            {shortOfBuyIn
-              ? `A seat costs at least ${dollars(range.min)}. Come back tomorrow for the daily bonus.`
-              : `Buy in for ${dollars(Math.min(account.bankroll, range.max))} against five regulars.`}
-          </p>
-          <button type="button" className="primary" onClick={onSit} disabled={busy || shortOfBuyIn}>
-            Sit down
+      {adding ? (
+        <section className="topup">
+          <input
+            type="number"
+            step="0.01"
+            min={(addMin / 100).toFixed(2)}
+            max={(addMax / 100).toFixed(2)}
+            value={addInput}
+            aria-label="chips to add, in dollars"
+            onChange={(e) => setAddInput(e.target.value)}
+          />
+          <button type="button" className="primary" onClick={() => void onAdd()} disabled={busy}>
+            Add {dollars(addCents)}
+          </button>
+          <button type="button" onClick={() => setAdding(false)} disabled={busy}>
+            Cancel
           </button>
         </section>
-      ) : (
-        <Felt hand={hand} session={session} blurbSeat={blurbSeat} onName={(seat) => setBlurbSeat((s) => (s === seat ? null : seat))} />
-      )}
-
-      {session ? (
-        <section className="controls">
-          <HoleCards hand={hand} />
-          {busted ? (
-            <p className="notice">You are out of chips.</p>
-          ) : hand && hand.street === "complete" ? (
-            <p className="notice">{resultLine(hand.events)}</p>
-          ) : view ? (
-            <div className="pills">
-              <button type="button" onClick={() => act({ type: "fold" })}>
-                Fold
-              </button>
-              <button type="button" onClick={() => act(view.legal.check ? { type: "check" } : { type: "call" })}>
-                {view.legal.check ? "Check" : `Call ${dollars((view.legal.call?.to ?? 0) - heroCommitted(hand))}`}
-              </button>
-              {sizing ? (
-                <>
-                  <div className="size">
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={(sizing.min / 100).toFixed(2)}
-                      max={(sizing.max / 100).toFixed(2)}
-                      value={betInput}
-                      aria-label={view.legal.raise ? "raise to, in dollars" : "bet to, in dollars"}
-                      onChange={(e) => setBetInput(e.target.value)}
-                    />
-                    <button type="button" onClick={() => setBetInput((sizing.max / 100).toFixed(2))}>
-                      Max
-                    </button>
-                  </div>
-                  <button type="button" className="primary" onClick={onSize}>
-                    {view.legal.raise ? "Raise to" : "Bet"} {dollars(clamp(Math.round(Number(betInput) * 100), sizing.min, sizing.max))}
-                  </button>
-                </>
-              ) : null}
-            </div>
-          ) : (
-            <p className="notice">&nbsp;</p>
-          )}
-          <p className="blurb">{blurb ?? "\u00a0"}</p>
-        </section>
       ) : null}
+
+      <Felt hand={hand} session={session} blurbSeat={blurbSeat} onName={(seat) => setBlurbSeat((s) => (s === seat ? null : seat))} />
+
+      <section className="controls">
+        <HoleCards hand={hand} />
+        {busted ? (
+          <p className="notice">
+            {canAdd ? "You are out of chips. Add chips or leave." : `You are out of chips, and a re-buy here is ${dollars(range.min)}.`}
+          </p>
+        ) : hand && hand.street === "complete" ? (
+          <p className="notice">{resultLine(hand.events)}</p>
+        ) : view ? (
+          <div className="pills">
+            <button type="button" onClick={() => act({ type: "fold" })}>
+              Fold
+            </button>
+            <button type="button" onClick={() => act(view.legal.check ? { type: "check" } : { type: "call" })}>
+              {view.legal.check ? "Check" : `Call ${dollars((view.legal.call?.to ?? 0) - heroCommitted(hand))}`}
+            </button>
+            {sizing ? (
+              <>
+                <div className="size">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={(sizing.min / 100).toFixed(2)}
+                    max={(sizing.max / 100).toFixed(2)}
+                    value={betInput}
+                    aria-label={view.legal.raise ? "raise to, in dollars" : "bet to, in dollars"}
+                    onChange={(e) => setBetInput(e.target.value)}
+                  />
+                  <button type="button" onClick={() => setBetInput((sizing.max / 100).toFixed(2))}>
+                    Max
+                  </button>
+                </div>
+                <button type="button" className="primary" onClick={onSize}>
+                  {view.legal.raise ? "Raise to" : "Bet"} {dollars(cents(betInput, sizing.min, sizing.max))}
+                </button>
+              </>
+            ) : null}
+          </div>
+        ) : (
+          <p className="notice">&nbsp;</p>
+        )}
+        <p className="blurb">{blurb ?? "\u00a0"}</p>
+      </section>
     </main>
   );
 }
@@ -405,20 +454,8 @@ function seatStack(session: Session): Cents {
   return session.seats[HERO_SEAT]?.stack ?? 0;
 }
 
-function dollars(cents: Cents): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
-
-function clamp(n: number, min: number, max: number): number {
-  return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : min;
-}
-
 /** The engine's name for this hand: one string per (sitting, hand index), so it keys the settle that belongs to it. */
 function handIdOf(state: HandState): string {
   const started = state.events[0];
   return started?.type === "handStarted" ? (started.setup.handId ?? "") : "";
-}
-
-function messageOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }

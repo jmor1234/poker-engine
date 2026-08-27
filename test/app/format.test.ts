@@ -1,0 +1,24 @@
+import { cents, dollars } from "../../app/format";
+
+/**
+ * The one conversion between what a person types and what the server is asked to move. Expected values are hand-
+ * authored, not derived: a dollar string, a range, and the whole number of cents that may be sent.
+ */
+test("dollars a person typed become whole cents inside the offered range", () => {
+  expect(cents("150.00", 6000, 15000)).toBe(15000);
+  expect(cents("72.50", 6000, 15000)).toBe(7250);
+  // Rounded to the cent, never truncated, so a typed third digit cannot shave a cent off the ask.
+  expect(cents("72.505", 6000, 15000)).toBe(7251);
+  expect(cents("0.1", 1, 15000)).toBe(10);
+  // Clamped to the range that was shown, in both directions.
+  expect(cents("1000", 6000, 15000)).toBe(15000);
+  expect(cents("5", 6000, 15000)).toBe(6000);
+  // A blank or unparsable field is the floor, never NaN and never the top.
+  expect(cents("", 6000, 15000)).toBe(6000);
+  expect(cents("abc", 6000, 15000)).toBe(6000);
+});
+
+test("dollars groups thousands, which the top rungs need", () => {
+  expect(dollars(1_500_000)).toBe("$15,000.00");
+  expect(dollars(60_00)).toBe("$60.00");
+});
