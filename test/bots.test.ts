@@ -470,8 +470,10 @@ test("behind counts the opponents left to act, and counts nothing once a raise i
 });
 
 test("position folds a hand from the first seat that the same bot with no shift plays", () => {
-  const [, doyle] = CAST as [CastMember, CastMember];
-  const flat = { ...doyle, position: 0 };
+  // Doyle's own position is 0.1 since the ladder retune, so the contrast is his knobs at the full shift against none
+  const [, member] = CAST as [CastMember, CastMember];
+  const doyle = { ...member, position: 1 };
+  const flat = { ...member, position: 0 };
   const kjo = ["Kh Jd", "Ah Ks", "9s 9h", "7c 2d", "5h 4h", "Ts Td"];
   const acts = (state: HandState, p: Profile) => decide(p, playerView(state, 0), seededRng(3)).action.type;
 
@@ -540,8 +542,9 @@ test("inMood is the profile itself when cold, and looser, angrier and faster whe
 
   // tilt 1: both knobs up 0.25 and clamped at one, pace down half of that
   const hot = inMood(yuki, 1);
-  expect(hot.looseness).toBe(1);
-  expect(hot.aggression).toBe(1);
+  expect(hot.looseness).toBe(1); // 0.95 + 0.25, clamped
+  expect(hot.aggression).toBeCloseTo(yuki.aggression + 0.25, 10);
+  expect(inMood({ ...yuki, aggression: 0.9 }, 1).aggression).toBe(1);
   expect(hot.pace).toBeCloseTo(0.075, 10);
 
   // tilt 0.5: up 0.125, pace down 0.0625, and the knobs tilt does not touch are untouched

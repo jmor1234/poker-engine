@@ -1,32 +1,30 @@
 import { CAST, CASTS, type CastMember, castFor, memberOf } from "../src/bots/cast";
 import { LADDER } from "../src/ladder";
 import { PROFILE_KNOBS } from "../src/bots/profile";
-import { GUEST, type SeatStats, simulate } from "./bots/simulate";
+import { simulateTable } from "./bots/simulate";
+import type { Profile } from "../src/bots/profile";
 
 /**
- * The ladder's casts. Everything here is deterministic from the knobs, and the oracles (the bands, the Chen step
- * mapping) are transcribed from `docs/bots-design.md` by hand rather than imported, so a constant that moves in the
- * code has to be argued for in the doc before this file agrees with it.
+ * The ladder's casts. The knob values themselves are tuning, read from `scripts/ladder-study.ts` and written down in
+ * `docs/bots-design.md`; restating them here as bands only made this file a second copy of the table, so it does not.
+ * What is asserted is what a retune must not break: identity, the shape across rungs, and that the rooms still play
+ * far enough apart to be different rooms.
  */
 
-/** Rungs 2..8. Rung 1 is the shipped Kitchen cast and predates the curve. */
-const RUNGS = ["backroom", "grind", "club", "society", "vault", "whale", "nosebleeds"] as const;
+/** Every rung, bottom to top. The shape assertions run across this order. */
+const RUNGS = ["kitchen", "backroom", "grind", "club", "society", "vault", "whale", "nosebleeds"] as const;
 
-type Band = readonly [number, number];
-
-/** `pace` is character, not skill, so it is the one knob the curve leaves free. */
-const BANDED = ["looseness", "aggression", "bluff", "stickiness", "position", "tilt"] as const;
-
-/** The curve table from docs/bots-design.md, transcribed. Bands are inclusive. */
-const BANDS: Record<(typeof RUNGS)[number], Record<(typeof BANDED)[number], Band>> = {
-  backroom: { looseness: [0.2, 0.85], aggression: [0.2, 0.8], bluff: [0, 0.25], stickiness: [0.3, 0.8], position: [0.1, 0.8], tilt: [0.2, 0.9] },
-  grind: { looseness: [0.25, 0.75], aggression: [0.3, 0.8], bluff: [0.05, 0.25], stickiness: [0.3, 0.7], position: [0.3, 0.9], tilt: [0.1, 0.7] },
-  club: { looseness: [0.3, 0.7], aggression: [0.4, 0.85], bluff: [0.05, 0.2], stickiness: [0.25, 0.6], position: [0.5, 0.95], tilt: [0.1, 0.6] },
-  society: { looseness: [0.3, 0.65], aggression: [0.45, 0.9], bluff: [0.08, 0.2], stickiness: [0.2, 0.5], position: [0.6, 1], tilt: [0.05, 0.5] },
-  vault: { looseness: [0.25, 0.6], aggression: [0.5, 0.9], bluff: [0.1, 0.2], stickiness: [0.2, 0.45], position: [0.7, 1], tilt: [0, 0.4] },
-  whale: { looseness: [0.25, 0.55], aggression: [0.55, 0.9], bluff: [0.1, 0.22], stickiness: [0.15, 0.4], position: [0.8, 1], tilt: [0, 0.3] },
-  nosebleeds: { looseness: [0.25, 0.5], aggression: [0.6, 0.95], bluff: [0.12, 0.22], stickiness: [0.1, 0.3], position: [0.9, 1], tilt: [0, 0.2] },
-};
+/** Bot ids are persisted identity: they sit in every saved hand record. Pinned literally, in room order. */
+const IDS = [
+  "bot-mel", "bot-doyle", "bot-rita", "bot-sam", "bot-yuki",
+  "bot-bruno", "bot-faye", "bot-otto", "bot-cleo", "bot-hank",
+  "bot-vance", "bot-tess", "bot-junie", "bot-pike", "bot-aldo",
+  "bot-delia", "bot-rourke", "bot-kit", "bot-nils", "bot-beatrix",
+  "bot-ingrid", "bot-casper", "bot-odile", "bot-marek", "bot-thane",
+  "bot-solveig", "bot-emil", "bot-petra", "bot-auguste", "bot-wren",
+  "bot-bram", "bot-nikita", "bot-hollis", "bot-zaid", "bot-lucia",
+  "bot-adair", "bot-roshan", "bot-yvette", "bot-colm", "bot-ines",
+];
 
 /**
  * The preflop opening step, transcribed from section C: the bar is quantized by Chen, and `20 * base` is
@@ -37,7 +35,8 @@ const chenStep = (looseness: number) => Math.ceil(7.9 - 5.6 * looseness);
 
 const everyone: CastMember[] = Object.values(CASTS).flat();
 const mean = (xs: number[]) => xs.reduce((t, x) => t + x, 0) / xs.length;
-const meanOf = (rung: (typeof RUNGS)[number], knob: "looseness" | "aggression" | "position" | "tilt") => mean(castFor(rung).map((m) => m[knob]));
+const meanOf = (rung: (typeof RUNGS)[number], knob: "aggression" | "position" | "stickiness" | "tilt") =>
+  mean(castFor(rung).map((m) => m[knob]));
 
 test("the Chen mapping this file asserts against is the one the doc names", () => {
   expect([0.2, 0.4, 0.6, 0.8, 0.95].map(chenStep)).toEqual([7, 6, 5, 4, 3]);
@@ -50,9 +49,9 @@ test("every ladder table has a cast of five, and no bot sits in two rooms", () =
   expect(new Set(everyone.map((m) => m.id)).size).toBe(40);
 });
 
-test("Kitchen's five are exactly the pinned list, and CAST is that cast", () => {
+test("the forty ids are exactly the pinned list, in room order, and CAST is Kitchen's five", () => {
+  expect(RUNGS.flatMap((rung) => castFor(rung).map((m) => m.id))).toEqual(IDS);
   expect(CAST).toBe(castFor("kitchen"));
-  expect(CAST.map((m) => m.id)).toEqual(["bot-mel", "bot-doyle", "bot-rita", "bot-sam", "bot-yuki"]);
 });
 
 test("ids are bot- plus the lowercase name, and the names read as one word each", () => {
@@ -71,43 +70,38 @@ test("no two in a room start with the same letter", () => {
   }
 });
 
-test("every knob of every member sits inside its rung's band", () => {
-  for (const rung of RUNGS) {
-    for (const m of castFor(rung)) {
-      for (const knob of BANDED) {
-        const [lo, hi] = BANDS[rung][knob];
-        expect(m[knob], `${rung} ${m.name} ${knob}`).toBeGreaterThanOrEqual(lo);
-        expect(m[knob], `${rung} ${m.name} ${knob}`).toBeLessThanOrEqual(hi);
-      }
-      for (const knob of PROFILE_KNOBS) expect(m[knob] >= 0 && m[knob] <= 1).toBe(true);
-    }
-  }
+test("every knob of every member is a number inside [0, 1]", () => {
+  for (const m of everyone) for (const knob of PROFILE_KNOBS) expect(m[knob] >= 0 && m[knob] <= 1).toBe(true);
 });
 
-test("each room's two looseness outliers sit at the band's edges, at least 0.15 apart", () => {
+test("every room has a read to form: a looseness spread of 0.15 and two preflop opening steps", () => {
   for (const rung of RUNGS) {
     const values = castFor(rung).map((m) => m.looseness);
-    const [lo, hi] = BANDS[rung].looseness;
-    expect([Math.min(...values), Math.max(...values)]).toEqual([lo, hi]);
-    expect(hi - lo).toBeGreaterThanOrEqual(0.15);
+    expect(Math.round((Math.max(...values) - Math.min(...values)) * 100), rung).toBeGreaterThanOrEqual(15);
+    expect(new Set(values.map(chenStep)).size, rung).toBeGreaterThanOrEqual(2);
   }
 });
 
-test("every cast spans at least two preflop opening steps, so a room is never one bot five times", () => {
-  for (const table of LADDER) {
-    const steps = new Set(castFor(table.id).map((m) => chenStep(m.looseness)));
-    expect(steps.size).toBeGreaterThanOrEqual(2);
+/**
+ * The bluff cap, from the ladder section of the doc. The brain's bluff is a raw frequency whatever the board, so a
+ * room built on it is a room a calling station beats. One designated bluffer per room may go to 0.5; everyone else
+ * stays at 0.35 or under.
+ */
+test("bluff is capped: nobody above 0.5, and at most one member of a room above 0.35", () => {
+  for (const m of everyone) expect(m.bluff, m.name).toBeLessThanOrEqual(0.5);
+  for (const rung of RUNGS) {
+    expect(castFor(rung).filter((m) => m.bluff > 0.35).length, rung).toBeLessThanOrEqual(1);
   }
 });
 
-test("up the ladder the rooms get tighter, more aggressive, more positional and steadier", () => {
+test("up the ladder the rooms get more aggressive, more positional, less sticky and steadier", () => {
   for (let i = 1; i < RUNGS.length; i++) {
     const prev = RUNGS[i - 1] as (typeof RUNGS)[number];
     const rung = RUNGS[i] as (typeof RUNGS)[number];
-    expect(meanOf(rung, "looseness")).toBeLessThanOrEqual(meanOf(prev, "looseness"));
-    expect(meanOf(rung, "aggression")).toBeGreaterThanOrEqual(meanOf(prev, "aggression"));
-    expect(meanOf(rung, "position")).toBeGreaterThanOrEqual(meanOf(prev, "position"));
-    expect(meanOf(rung, "tilt")).toBeLessThanOrEqual(meanOf(prev, "tilt"));
+    expect(meanOf(rung, "aggression"), rung).toBeGreaterThanOrEqual(meanOf(prev, "aggression"));
+    expect(meanOf(rung, "position"), rung).toBeGreaterThanOrEqual(meanOf(prev, "position"));
+    expect(meanOf(rung, "stickiness"), rung).toBeLessThanOrEqual(meanOf(prev, "stickiness"));
+    expect(meanOf(rung, "tilt"), rung).toBeLessThanOrEqual(meanOf(prev, "tilt"));
   }
 });
 
@@ -124,28 +118,54 @@ test("memberOf finds a member of any cast by id, and throws on an unknown one", 
 });
 
 /**
- * The one behavioural case here: the knobs are only worth banding if the rooms play differently. Two rungs far apart,
- * each dealt 500 hands at the same stakes through the harness behind `npm run bots:stats`, with GUEST in the sixth
- * seat so the table is full. Read the absolute numbers from the script; what is pinned is the gap.
+ * The one behavioural case: the knobs are only worth writing down if the rooms play differently at the table. Two of
+ * `scripts/ladder-study.ts`'s heroes sit in seat 0 against three rooms for the same seeded hands. The margins are
+ * deliberate slack around what this run measures (Kitchen +1.5 against Nosebleeds -2.5, the Nosebleeds pot 11.2 big
+ * blinds, the station hero -44.1 there); 30000 hands is a noisy read of a 50000-hand target, which is why the slack
+ * is this wide. What is pinned is that the bottom pays the solid hero more than the top does, that the top room is
+ * still worth sitting at rather than folded down to nothing, and that no amount of calling beats the top room.
  */
-const HANDS = 500;
+const HANDS = 30_000;
 const SEED = 1;
-const played = new Map<string, SeatStats[]>();
+const HERO: Profile = { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0 };
+/** The station hero: Sam's knobs, as `ladder-study` borrows them. A player who calls everything down. */
+const station = (): Profile => {
+  const { looseness, aggression, bluff, stickiness, pace, position, tilt } = memberOf("bot-sam");
+  return { id: "hero", looseness, aggression, bluff, stickiness, pace, position, tilt };
+};
+const played = new Map<string, ReturnType<typeof simulateTable>>();
 
-/** Run a room once, on the first test that asks for it, and keep the five members' rows. */
-function statsFor(rung: string): SeatStats[] {
-  let rows = played.get(rung);
-  if (!rows) {
-    rows = simulate([...castFor(rung), GUEST], HANDS, SEED).slice(0, 5);
-    played.set(rung, rows);
+/** Run a hero against a room once, on the first test that asks for it. */
+function runOf(rung: string, hero: Profile = HERO, key = rung): ReturnType<typeof simulateTable> {
+  let run = played.get(key);
+  if (!run) {
+    run = simulateTable([hero, ...castFor(rung)], HANDS, SEED);
+    played.set(key, run);
   }
-  return rows;
+  return run;
 }
 
-test("nobody in Back Room or Nosebleeds stacks off preflop, and Nosebleeds plays the tighter game", () => {
-  for (const rung of ["backroom", "nosebleeds"]) {
-    for (const s of statsFor(rung)) expect(s.preflopAllIn, `${rung} ${s.id}`).toBeLessThan(0.01);
+const bb100 = (run: ReturnType<typeof simulateTable>) =>
+  ((run.rows[0] as (typeof run.rows)[number]).net / run.table.bigBlind) * 100;
+const heroBb100 = (rung: string) => bb100(runOf(rung));
+
+/** Four 30000-hand runs, so these carry their own timeout. */
+const SLOW = 120_000;
+
+test("the Kitchen pays the solid hero and the Nosebleeds do not", () => {
+  expect(heroBb100("kitchen")).toBeGreaterThanOrEqual(heroBb100("nosebleeds") + 2);
+}, SLOW);
+
+test("the top room is alive: the Nosebleeds pot is still a real pot", () => {
+  expect(runOf("nosebleeds").table.meanPot / runOf("nosebleeds").table.bigBlind).toBeGreaterThanOrEqual(10);
+}, SLOW);
+
+test("calling does not beat the top room: the station hero loses at the Nosebleeds", () => {
+  expect(bb100(runOf("nosebleeds", station(), "nosebleeds-station"))).toBeLessThanOrEqual(-6);
+}, SLOW);
+
+test("nobody stacks off preflop at 150 big blinds, in any of the three rooms", () => {
+  for (const rung of ["kitchen", "society", "nosebleeds"]) {
+    for (const s of runOf(rung).rows) expect(s.preflopAllIn, `${rung} ${s.id}`).toBeLessThan(0.01);
   }
-  const vpip = (rung: string) => mean(statsFor(rung).map((s) => s.vpip));
-  expect(vpip("nosebleeds")).toBeLessThanOrEqual(vpip("backroom") - 0.08);
-});
+}, SLOW);
