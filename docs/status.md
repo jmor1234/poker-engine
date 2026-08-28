@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-08-26; `git log -1 -- docs/status.md` names the commit. Update this file whenever an increment lands.
+Last updated 2026-08-28; `git log -1 -- docs/status.md` names the commit. Update this file whenever an increment lands.
 
 ## Where we are
 
@@ -14,7 +14,7 @@ Fourth walk (2026-08-27, the lobby): the ladder shows three rungs live at $533 a
 
 Fifth walk (2026-08-27, the casts): Back Room seats Bruno, Faye, Otto, Cleo and Hank; Faye called down with six-seven on a paired board, which is her blurb; leave cashed out to $536.00 exactly. The per-rung stats table in `docs/bots-design.md` shows the climb: cast VPIP 25% in the two low rooms, 21% at The Grind, down to 10% at Nosebleeds. `docs/bots-design.md` holds the brain, the cast, the constants and the stats table; `npm run bots:stats -- 2000 1` reprints it.
 
-The question is no longer whether the poker is correct or whether the table is playable. It is which missing piece of the product the next person at the table will miss first.
+Every sentence of overview section 2 is true in the app. The question left is not one a test or a scripted walk can answer: is this a game a person wants to keep playing? Only a real session at the low rooms, tab in front, produces that evidence.
 
 ## What is proven
 
@@ -48,7 +48,11 @@ The question is no longer whether the poker is correct or whether the table is p
 
 ## Next increment
 
-The loop is closed: ladder, rooms, money. What is unproven is whether it is fun, and only playing up the ladder with the tab in front answers that. The next build is the review surface (overview 7.3: sessions with replay, per-bot pages), which is the store reads with screens on them. Before that, a real session or two at the low rooms, noting what a player misses first.
+Not a build. Play first: twenty minutes at The Kitchen Table and Back Room with the tab in front, noting the first thing reached for that is not there. That note is the next spec. The likely candidates, in the order the loop suggests: the review surface (overview 7.3: sessions with replay, per-bot pages; the store reads exist, it is screens), or feel work at the table that only real play surfaces.
+
+Two things to keep honest while playing:
+- Kitchen and Back Room play the same width (cast VPIP 25% both). If the first step up feels like no step, Back Room's looseness band tightens in `docs/bots-design.md`.
+- Tilt has no visible cue; the bet is that faster, wider play reads on its own. Unverified.
 
 ## Practicalities
 
