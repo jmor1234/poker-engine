@@ -17,6 +17,19 @@ export const GUEST: Profile = {
   tilt: 0.5,
 };
 
+/** A pot this big, in big blinds, is a big pot. */
+export const BIG_POT_BB = 50;
+
+/** One seat's numbers over the hands it played hot, or the hands it played cold. */
+export interface MoodStats {
+  hands: number;
+  /** Fractions of those hands. 0 when the seat never played that way. */
+  vpip: number;
+  pfr: number;
+  /** Mean over the decisions taken in those hands. */
+  thinkMs: number;
+}
+
 export interface SeatStats {
   id: string;
   hands: number;
@@ -27,6 +40,27 @@ export interface SeatStats {
   showdown: number;
   /** Fraction of hands played on tilt. */
   tilted: number;
+  /** Mean cents won per hand: the handComplete stack less the stack the hand started with. */
+  net: number;
+  /** Fraction of hands where the seat, on its turn, faced a preflop bet above the big blind. */
+  facedRaise: number;
+  /** Mean thinkMs over every decision the seat took. */
+  thinkMs: number;
+  /** The same seat split by mood. Only meaningful when the profile tilts. */
+  hot: MoodStats;
+  cold: MoodStats;
+}
+
+/** What the table did, beside what the seats did. */
+export interface TableStats {
+  hands: number;
+  bigBlind: number;
+  /** Mean pot at handComplete, in cents: the awarded pots summed. */
+  meanPot: number;
+  /** Fraction of hands reaching showdown. */
+  showdown: number;
+  /** Fraction of hands whose pot reached BIG_POT_BB. */
+  bigPot: number;
 }
 
 /**
@@ -36,10 +70,34 @@ export interface SeatStats {
  * tool: read the absolute numbers, assert only the orderings.
  */
 export function simulate(profiles: readonly Profile[], hands: number, seed: number, stack = 15_000): SeatStats[] {
+  return simulateTable(profiles, hands, seed, stack).rows;
+}
+
+/** Counter arrays are dense and index-safe here; these two say so once instead of at every use. */
+const at = (a: readonly number[], i: number): number => a[i] as number;
+const add = (a: number[], i: number, x = 1) => {
+  a[i] = at(a, i) + x;
+};
+
+/** `simulate` plus the table-level numbers, which need the same run to produce. */
+export function simulateTable(
+  profiles: readonly Profile[],
+  hands: number,
+  seed: number,
+  stack = 15_000,
+): { rows: SeatStats[]; table: TableStats } {
   const deal = seededRng(seed);
   const brain = seededRng(seed + 0x9e3779b9);
   const n = profiles.length;
-  const count = { vpip: new Array(n).fill(0), pfr: new Array(n).fill(0), allIn: new Array(n).fill(0), showdown: new Array(n).fill(0), tilted: new Array(n).fill(0) };
+  const bigBlind = 100;
+  const zeros = () => new Array<number>(n).fill(0);
+  // hot counters are a subset of the totals; cold is the difference
+  const count = { vpip: zeros(), pfr: zeros(), allIn: zeros(), showdown: zeros(), tilted: zeros(), faced: zeros(), net: zeros() };
+  const think = { total: zeros(), decisions: zeros(), hotTotal: zeros(), hotDecisions: zeros() };
+  const hotCount = { vpip: zeros(), pfr: zeros() };
+  let potTotal = 0;
+  let showdownHands = 0;
+  let bigPots = 0;
   let moods: Mood[] = new Array<Mood>(n).fill(0);
 
   for (let h = 0; h < hands; h++) {
@@ -47,15 +105,21 @@ export function simulate(profiles: readonly Profile[], hands: number, seed: numb
     const voluntary = new Array(n).fill(false);
     const raised = new Array(n).fill(false);
     const allIn = new Array(n).fill(false);
+    const faced = new Array(n).fill(false);
+    const thought = zeros();
+    const decisions = zeros();
     let s = startHand(
-      { smallBlind: 50, bigBlind: 100, button: h % n, seats: profiles.map((p) => ({ playerId: p.id, stack })) },
+      { smallBlind: 50, bigBlind, button: h % n, seats: profiles.map((p) => ({ playerId: p.id, stack })) },
       deal,
     );
 
     while (s.street !== "complete") {
       const preflop = s.street === "preflop";
       const seat = s.toAct;
+      if (preflop && s.currentBet > bigBlind) faced[seat] = true;
       const d = decide(hot[seat] as Profile, playerView(s, seat), brain);
+      thought[seat] = (thought[seat] as number) + d.thinkMs;
+      decisions[seat] = (decisions[seat] as number) + 1;
       if (preflop && d.action.type !== "fold" && d.action.type !== "check") {
         voluntary[seat] = true;
         if (d.action.type !== "call") raised[seat] = true;
@@ -67,23 +131,74 @@ export function simulate(profiles: readonly Profile[], hands: number, seed: numb
     moods = afterHand(profiles, moods, s);
 
     const shown = s.events.flatMap((e) => (e.type === "showdown" ? e.hands.map((x) => x.seat) : []));
+    const pot = s.events.reduce((t, e) => (e.type === "potAwarded" ? t + e.amount : t), 0);
+    potTotal += pot;
+    if (shown.length > 0) showdownHands++;
+    if (pot >= BIG_POT_BB * bigBlind) bigPots++;
+
     for (let i = 0; i < n; i++) {
-      if (voluntary[i]) count.vpip[i]++;
-      if (raised[i]) count.pfr[i]++;
-      if (allIn[i]) count.allIn[i]++;
-      if (shown.includes(i)) count.showdown[i]++;
       // inMood hands back the profile itself when the mood is cold, so this is "played this hand hot"
-      if (hot[i] !== profiles[i]) count.tilted[i]++;
+      const wasHot = hot[i] !== profiles[i];
+      if (voluntary[i]) {
+        add(count.vpip, i);
+        if (wasHot) add(hotCount.vpip, i);
+      }
+      if (raised[i]) {
+        add(count.pfr, i);
+        if (wasHot) add(hotCount.pfr, i);
+      }
+      if (allIn[i]) add(count.allIn, i);
+      if (shown.includes(i)) add(count.showdown, i);
+      if (faced[i]) add(count.faced, i);
+      if (wasHot) add(count.tilted, i);
+      add(count.net, i, (s.seats[i]?.stack ?? stack) - stack);
+      add(think.total, i, at(thought, i));
+      add(think.decisions, i, at(decisions, i));
+      if (wasHot) {
+        add(think.hotTotal, i, at(thought, i));
+        add(think.hotDecisions, i, at(decisions, i));
+      }
     }
   }
 
-  return profiles.map((p, i) => ({
-    id: p.id,
-    hands,
-    vpip: count.vpip[i] / hands,
-    pfr: count.pfr[i] / hands,
-    preflopAllIn: count.allIn[i] / hands,
-    showdown: count.showdown[i] / hands,
-    tilted: count.tilted[i] / hands,
-  }));
+  const over = (x: number, by: number) => (by > 0 ? x / by : 0);
+  const rows = profiles.map((p, i) => {
+    const hotHands = at(count.tilted, i);
+    const coldHands = hands - hotHands;
+    return {
+      id: p.id,
+      hands,
+      vpip: at(count.vpip, i) / hands,
+      pfr: at(count.pfr, i) / hands,
+      preflopAllIn: at(count.allIn, i) / hands,
+      showdown: at(count.showdown, i) / hands,
+      tilted: hotHands / hands,
+      net: at(count.net, i) / hands,
+      facedRaise: at(count.faced, i) / hands,
+      thinkMs: over(at(think.total, i), at(think.decisions, i)),
+      hot: {
+        hands: hotHands,
+        vpip: over(at(hotCount.vpip, i), hotHands),
+        pfr: over(at(hotCount.pfr, i), hotHands),
+        thinkMs: over(at(think.hotTotal, i), at(think.hotDecisions, i)),
+      },
+      cold: {
+        hands: coldHands,
+        vpip: over(at(count.vpip, i) - at(hotCount.vpip, i), coldHands),
+        pfr: over(at(count.pfr, i) - at(hotCount.pfr, i), coldHands),
+        thinkMs: over(at(think.total, i) - at(think.hotTotal, i), at(think.decisions, i) - at(think.hotDecisions, i)),
+      },
+    };
+  });
+
+  return {
+    rows,
+    table: {
+      hands,
+      bigBlind,
+      meanPot: potTotal / hands,
+      showdown: showdownHands / hands,
+      bigPot: bigPots / hands,
+    },
+  };
 }
