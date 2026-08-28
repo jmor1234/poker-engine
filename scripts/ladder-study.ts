@@ -78,3 +78,21 @@ console.table(
     });
   }),
 );
+
+console.log("\nseats: every seat of every rung, from the solid hero's runs");
+console.table(
+  LADDER.flatMap((table) => {
+    const run = solidRuns.get(table.id);
+    if (!run) return [];
+    return run.rows.map((s, i) => ({
+      rung: table.name,
+      seat: i === 0 ? "hero" : memberOf(s.id).name,
+      "BB/100": ((s.net / run.table.bigBlind) * 100).toFixed(1),
+      VPIP: pct(s.vpip),
+      PFR: pct(s.pfr),
+      showdown: pct(s.showdown),
+      tilted: pct(s.tilted),
+      "mean pot (BB)": bb(run.table.meanPot),
+    }));
+  }),
+);
