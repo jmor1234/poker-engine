@@ -40,7 +40,11 @@ const OVERPAIR_TIE = 0.05;
 /** The board made trips, a house or quads by itself: the hand is worth the kicker the hole cards play. */
 const BOARD_MADE = 0.5;
 const BOARD_MADE_KICKER = 0.4;
-/** A straight or better has nothing to draw to on this scale, so the count is skipped at or above it. */
+/**
+ * A straight or better has nothing to draw to, and `outs` is only defined below it: on a hand that
+ * already holds a straight every unheld rank reads as a straight out. This gate is what makes the
+ * fifteen-out bound true, not a shortcut.
+ */
 const DRAW_SKIP = 0.88;
 
 /**
@@ -141,7 +145,8 @@ export function chen(a: Card, b: Card): number {
  * The hand's grade, 0..1. On the flop and the turn a straight or flush draw is graded as what it is
  * worth, its chance of getting there by the river, on the same scale as a made hand: that is what
  * makes the existing bar price a draw and the existing aggression branch bet it. The higher of the
- * two, never the sum, so a pair with a flush draw is graded as the flush draw.
+ * two, never the sum, so a small pair with a flush draw is graded as the flush draw and top pair
+ * with one is still top pair.
  */
 export function strength(view: PlayerView): number {
   const m = made(view);
@@ -164,7 +169,8 @@ function equity(count: number, board: number): number {
  * A flush out is a card of a suit the hand holds exactly four of with at least one in the hole. A
  * straight out is a rank that makes the hand a higher straight than the board would make with the
  * same card, and in the suit of a four-card board flush it makes that flush instead, so it is dead.
- * Cards that do both are counted once, so the count never passes fifteen.
+ * Cards that do both are counted once. Only meaningful for a hand under a straight (the one caller
+ * gates on DRAW_SKIP); under that precondition the count never passes fifteen.
  */
 export function outs(hole: readonly Card[], board: readonly Card[]): number {
   const cards = [...hole, ...board];

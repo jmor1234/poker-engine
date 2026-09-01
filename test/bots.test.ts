@@ -167,6 +167,8 @@ test("outs counts the cards that make a straight or a flush the hole cards are p
   expect(count("Jc 5d", "9h 8s 7c 2d")).toBe(8);
   expect(count("9h 8h", "7h 6s 2h")).toBe(15);
   expect(count("9h 8h", "7h 6s 2h Kd")).toBe(15);
+  // an open-ender on a four-suited turn board the hand has no card of: the two hearts make the board's flush
+  expect(count("9c 8d", "7h 6h 2h Kh")).toBe(6);
 
   // two of a suit in the hole and one on the board is three, not four
   expect(count("Ah Kh", "2h 7s 9c")).toBe(0);
@@ -219,7 +221,7 @@ test("a made straight or flush has nothing left to draw to, and a busted draw on
   expect(everyone(busted)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
 });
 
-test("a draw answers to the price like any other hand: Rita calls a half-pot bet she folds without it", () => {
+test("a draw answers to the price like any other hand: Rita no longer folds a half-pot bet with a flush draw", () => {
   const [, , rita] = CAST as [CastMember, CastMember, CastMember];
   const draw = playerView(flopped("Ah 4h", "Kh 9h 2c", ["Kc Qd", "Js Td"], "b150"), 0);
   const dry = playerView(flopped("Ah 4c", "Kh 9h 2c", ["Kc Qd", "Js Td"], "b150"), 0);

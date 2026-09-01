@@ -61,14 +61,16 @@ test("Sam goes to showdown more than anyone else at the table", () => {
 });
 
 /**
- * The one aggregate band draws brought. Betting and calling draws sends more hands to the river, so
- * the table's showdown rate is where a draw grade that ran away would show: it read 25.9% before
- * draws and 28.6% after. The band is wide enough to survive a knob retune and narrow enough that a
- * brain calling every draw down would fall out of it.
+ * The one aggregate band draws brought. Betting and calling draws puts more money in, and the mean
+ * pot rises monotonically with the draw grade where the showdown rate does not: it read 22.1 BB
+ * before draws, 25.0 after, and 33 with the draw floor lifted from 0.15 to 0.30. The band excludes
+ * the pre-draws value on one side and a grade that ran away on the other; it is pinned to this brain,
+ * and a retune that moves it is re-read, like the bands above.
  */
-test("draws send hands to showdown without flooding it", () => {
-  expect(run().table.showdown).toBeGreaterThan(0.2);
-  expect(run().table.showdown).toBeLessThan(0.38);
+test("draws build the pot without running away with it", () => {
+  const pot = run().table.meanPot / run().table.bigBlind;
+  expect(pot).toBeGreaterThan(23.5);
+  expect(pot).toBeLessThan(30);
 });
 
 test("tilt is live at the table: Yuki plays hot hands, Mel almost never does", () => {
