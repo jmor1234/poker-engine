@@ -222,9 +222,13 @@ this brain the solid hero's profile is close to the optimum, so no room of five 
 copies of him holds him to about -1.4 BB/100 and plays a 5 BB pot, and no room measured with a pot of 11 BB or more
 held him below 0. Rungs 6, 7 and 8 land at about +0.5, +2 and +2 against bands asking for -3 to +1, -5 to -1 and -8 to
 -3: only the Vault reaches its band, and it reaches it from above.
-The bands stay written as the design; the gap is the brain, and closing it needs draws and equity rather than another
-knob. Pot size at the top now comes from looseness between 0.55 and 0.75 crossed with aggression from 0.85 to 0.98, and
-from stickiness: a room that calls plays a bigger pot without paying the hero any more than a room that folds.
+The retune closes there. The design is the ordering of the rooms and what each one feels like, and both hold: the
+six-seed line falls from the Kitchen to the Vault, the sinks sit where the targets put them, a station is punished
+everywhere above the Club, and every pot clears its floor. The rung 7 and 8 bands stay in the table as a record of what
+was aimed at and why this brain cannot reach it: a hero with no flaw cannot be beaten by a brain that never bets a draw.
+Separating the top three is the draws increment's job, not another knob pass. Pot size at the top now comes from
+looseness between 0.55 and 0.75 crossed with aggression from 0.85 to 0.98, and from stickiness: a room that calls plays
+a bigger pot without paying the hero any more than a room that folds.
 
 One more thing the second pass measured: a single 50000-hand seed carries a standard error near 5 BB/100 on the hero's
 line, which is as wide as most of the bands. So the numbers below are read at six seeds, and the ladder's ordering is a
@@ -410,7 +414,7 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt.
 - The shape, across rungs 1..8 cast means: aggression and position non-decreasing, stickiness and tilt non-increasing, equality allowed. Looseness is not constrained and no longer falls.
 - Seating, in `test/play.test.ts`: `join` seats `castFor(table.id)` in order for every table; a sitting with a hand behind it resumes with the ids its records name even when the table's cast says otherwise; and a sitting whose second record seats a different five is refused by `currentSession` (`seat identity changed`), never folded into a stack.
 - The bluff cap: nobody above 0.5, and at most one member of a room above 0.35. This is the constraint the station criterion turns on, so it is asserted rather than left to the tables.
-- One behavioural case, two of `ladder-study`'s heroes in seat 0 against three rooms for 30000 seeded hands through `test/bots/simulate.ts`, lazily on the first test that asks: the Kitchen pays the solid hero at least 2 BB/100 more than the Nosebleeds do (measured +1.5 against -2.5 on this seed), the Nosebleeds' mean pot is at least 10 big blinds (measured 11.2), the station hero loses at least 6 BB/100 at the Nosebleeds (measured -44.1), and no seat in any of the three goes all in preflop in as much as 1% of hands. The margins are wide because 30000 hands is a noisy read of a 50000-hand target; what is pinned is the sign of each fact, not its size.
+- The behavioural cases, two of `ladder-study`'s heroes in seat 0 against three rooms for 30000 seeded hands through `test/bots/simulate.ts`, lazily on the first test that asks: the Nosebleeds' mean pot is at least 10 big blinds (measured 11.2), the station hero loses at least 20 BB/100 at the Nosebleeds (measured -44.1 here, -34 to -41 at 50000 hands on two seeds), and no seat in any of the three goes all in preflop in as much as 1% of hands. Each margin is several standard errors inside what is measured. The solid hero's Kitchen-over-Nosebleeds margin was asserted through the retune and is not any more: it is 10 BB/100 on the six-seed mean and a single 30000-hand seed cannot see it, so it is read from the tables above and protected by the deterministic shape.
 - The Kitchen contract test (`test/bots-stats.test.ts`) is unchanged and still green through both retunes. Kitchen's knobs moved again in the second one (Doyle, Sam and Yuki all got stickier) and every band still holds; no band was re-derived.
 - The walk: Back Room's faces and blurbs on the screen, one hand that reads like a blurb, then the lobby again.
 
@@ -418,7 +422,7 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt.
 
 - Five fixed per table rather than eight with rotation: rotation is content plus a draw; the room being different is the thing to test first.
 - The records name a sitting's bots, the cast names a fresh sitting's: one truth for a persisted fact, and no migration.
-- Deterministic knob assertions rather than a stochastic climb assertion: a single-seed strict inequality on eight means is a coin flip dressed as protection; the knobs are what the design controls. The one behavioural case pins the two ends of the ladder with slack a seed cannot cross, and the tables above are the read that catches an authoring mistake no assertion would.
+- Deterministic knob assertions rather than a stochastic climb assertion: a single-seed strict inequality on eight means is a coin flip dressed as protection; the knobs are what the design controls. The behavioural cases pin only what sits several standard errors outside a seed's noise (the station criterion, the top room's pot, no stack-offs), and the tables above are the read that catches an authoring mistake no assertion would.
 - The play layer takes a function for the bot ids rather than importing the cast: it stays a layer below the bots, and the app is where tables meet casts.
 
 

@@ -1,10 +1,10 @@
 # Status
 
-Last updated 2026-08-28 (evening); `git log -1 -- docs/status.md` names the commit. Update this file whenever an increment lands.
+Last updated 2026-09-01; `git log -1 -- docs/status.md` names the commit. Update this file whenever an increment lands.
 
 ## Where we are
 
-Everything exists end to end and has been played twice: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a lobby that is the ladder, a table screen with top-up and re-buy, and forty bots across the eight rooms that play poker, read the seat, and tilt. 234 tests green, 26 of them against the live database.
+Everything exists end to end and has been played twice: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a lobby that is the ladder, a table screen with top-up and re-buy, and forty bots across the eight rooms that play poker, read the seat, and tilt. 239 tests green, 26 of them against the live database.
 
 The second walk (2026-08-26, seven hands, records and ledger in the `app` schema matching the screen to the cent): Sam opened and folded to Yuki's three-bet at exactly 3x; Rita three-bet to $15 over a $5 open and took a $41 pot; Mel limped and showed a full house; Rita bet two thirds of the pot on the turn; limped pots were checked down; nobody committed more than 40% of a stack; leave-after-hand cashed out $140 to a $540 bankroll. The five regulars play like their blurbs.
 
@@ -28,7 +28,7 @@ Every sentence of overview section 2 is true in the app. The question left is no
 ## Decisions worth knowing before touching anything
 
 - The client is trusted for a hand's outcome: the `HandState` it settles is not re-derived. v1 posture: play chips, one user, no adversary. The record holds the seed and every event, so replay-and-compare, server-chosen seeds, and server-held hole cards can be added without changing the record shape.
-- The server owns the sitting. The ledger names the open sitting and its buy-in; saved records give stacks, button, and count. A lost response is nothing; a refresh mid-hand abandons that hand at its start stack. `resume` refuses a topped-up sitting, and nothing tops up yet.
+- The server owns the sitting. The ledger names the open sitting and its buy-in; saved records give stacks, button, and count. A lost response is nothing; a refresh mid-hand abandons that hand at its start stack.
 - One tab per sitting. Two tabs deal the same hand index; the second settle is refused and that tab re-reads.
 - The client supplies each hand's seed. The server supplies the clock.
 - A resumed sitting seats whoever its first record says sat; only a sitting with no hand yet takes its cast from the table. Casts can change without a migration.
@@ -48,15 +48,11 @@ Every sentence of overview section 2 is true in the app. The question left is no
 
 ## Next increment
 
-The ladder retune is in progress and not converged. `docs/bots-design.md` "The ladder, measured" holds the study, the targets and both passes. Where it stands:
+The ladder retune is closed after two passes; `docs/bots-design.md` "The ladder, measured" holds the study, both passes and the six-seed read. What is true: the solid hero's line falls from +11.8 BB/100 at the Kitchen to about +0.5 at the Vault and stays there through the top three rooms; a calling station loses 26 to 41 BB/100 everywhere above the Club; the sinks sit where the targets put them; every pot clears its floor. The top three rooms do not separate, and the reason is structural: in this brain the only edge is preflop tightness and the only liveliness is raw-frequency bluffing, which calling beats. No knob makes a room hard for a station and hard for a nit at once. The rung 7 and 8 bands stay written as the record of that, and `test/casts.test.ts` asserts only what a single seed can see (station criterion, top-room pot, no stack-offs); the solid hero's climb is read from the six-seed tables, not asserted.
 
-- Pass one hit every solid-hero band (Kitchen +11 down to Nosebleeds -4, pots alive at the top) by giving the top rooms bluff knobs of 0.5 to 0.72. A premise check with the station hero showed the elite room was then beaten by calling (-3.5 BB/100 instead of -29).
-- Pass two (the shipped casts, tests green at 240) capped bluff at 0.35 with one bluffer per room and raised stickiness everywhere. The station criterion is met decisively (calling loses 25 to 41 BB/100 above Kitchen). The climb is lost: the top rooms are tight again (11 BB pots, 5% showdown) and the solid hero's edge no longer descends (Grind +3/+12, Club 0/+10, Nosebleeds +0.6/-0.1 across seeds 1 and 2). Kitchen reads +2.9 on one seed and +13.0 on the other, so 50000 hands is inside the noise for a single room; targets need seed-averaged reads (three seeds) before another pass.
-- The lesson so far: in this brain, the only edge is tightness and the only way to make a room lively is bluffing, which calling beats. A room cannot be both hard for a station and hard for a nit without a brain that bets draws and folds to strength. That is the draws-and-equity increment, and it may be the real next step rather than a third knob pass.
+Next: draws, and only draws. The same structural fact is what a person would find in twenty hands: a bot's bet means a made hand, because the brain never bets a draw and its bluffs ignore the board. Once every bet can be read, every room is solved, the Kitchen included. The increment is one function that counts outs from hole cards plus board (flush draw, open-ender, gutshot) and adds that equity to strength on the flop and turn, so bots bet and call draws and their bets carry uncertainty. No multiway logic, no equity oracle, no fold-to-strength rework until this proves insufficient. Then rerun the three studies at six seeds to see what it did to the ladder, and walk the Kitchen Table, whose regulars changed knobs in the retune (Yuki now calls down and bluffs half the time she is checked to; Doyle ignores position).
 
-Two behavioural assertions in `test/casts.test.ts` were loosened in pass two to stay green (Kitchen minus Nosebleeds margin 2; Nosebleeds pot at least 10 BB); they are placeholders until the ladder converges, not contracts. The pre-retune casts are at commit `61e5ea6` if the retune is abandoned.
-
-Decide first, next session: a third pass with three-seed reads, or the brain increment. Then walk the Kitchen Table, whose regulars changed knobs (Yuki now calls down and bluffs half the time she is checked to; Doyle ignores position).
+The pre-retune casts are at commit `61e5ea6`.
 
 ## Practicalities
 

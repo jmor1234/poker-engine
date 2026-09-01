@@ -118,12 +118,13 @@ test("memberOf finds a member of any cast by id, and throws on an unknown one", 
 });
 
 /**
- * The one behavioural case: the knobs are only worth writing down if the rooms play differently at the table. Two of
- * `scripts/ladder-study.ts`'s heroes sit in seat 0 against three rooms for the same seeded hands. The margins are
- * deliberate slack around what this run measures (Kitchen +1.5 against Nosebleeds -2.5, the Nosebleeds pot 11.2 big
- * blinds, the station hero -44.1 there); 30000 hands is a noisy read of a 50000-hand target, which is why the slack
- * is this wide. What is pinned is that the bottom pays the solid hero more than the top does, that the top room is
- * still worth sitting at rather than folded down to nothing, and that no amount of calling beats the top room.
+ * The behavioural cases: the knobs are only worth writing down if the rooms play differently at the table. Two of
+ * `scripts/ladder-study.ts`'s heroes sit in seat 0 against three rooms for the same seeded hands. Only facts a single
+ * 30000-hand seed can see are pinned, with slack around what this run measures: the Nosebleeds pot is a real pot
+ * (11.2 big blinds here), no amount of calling beats the top room (the station hero -44.1 here, -34 to -41 at 50000
+ * hands on two seeds), and nobody stacks off preflop. The solid hero's climb is not asserted: it is 10 BB/100 between
+ * the Kitchen and the Nosebleeds on the six-seed mean and inside the noise of any one seed, so it lives in the tables
+ * in `docs/bots-design.md` and in the deterministic shape above.
  */
 const HANDS = 30_000;
 const SEED = 1;
@@ -147,21 +148,16 @@ function runOf(rung: string, hero: Profile = HERO, key = rung): ReturnType<typeo
 
 const bb100 = (run: ReturnType<typeof simulateTable>) =>
   ((run.rows[0] as (typeof run.rows)[number]).net / run.table.bigBlind) * 100;
-const heroBb100 = (rung: string) => bb100(runOf(rung));
 
 /** Four 30000-hand runs, so these carry their own timeout. */
 const SLOW = 120_000;
-
-test("the Kitchen pays the solid hero and the Nosebleeds do not", () => {
-  expect(heroBb100("kitchen")).toBeGreaterThanOrEqual(heroBb100("nosebleeds") + 2);
-}, SLOW);
 
 test("the top room is alive: the Nosebleeds pot is still a real pot", () => {
   expect(runOf("nosebleeds").table.meanPot / runOf("nosebleeds").table.bigBlind).toBeGreaterThanOrEqual(10);
 }, SLOW);
 
 test("calling does not beat the top room: the station hero loses at the Nosebleeds", () => {
-  expect(bb100(runOf("nosebleeds", station(), "nosebleeds-station"))).toBeLessThanOrEqual(-6);
+  expect(bb100(runOf("nosebleeds", station(), "nosebleeds-station"))).toBeLessThanOrEqual(-20);
 }, SLOW);
 
 test("nobody stacks off preflop at 150 big blinds, in any of the three rooms", () => {
