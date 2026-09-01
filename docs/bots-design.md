@@ -16,9 +16,9 @@ The first walk found the table right and the bots wrong: they stack off 150 big 
 
 One function, `src/bots/decide.ts`. The constants below are the tuned values; the spot tests in `test/bots.test.ts` are the oracle, and the constants move to them, never the reverse.
 
-### A. Strength, 0..1, from the hole cards
+### A. Made hands, 0..1, from the hole cards
 
-`strength(view)` grades the hand, and only the part of it the hole cards made.
+`made(view)` grades what the hole cards have made, and only the part of it the hole cards made. It was the whole of `strength` until section I; `strength` is still this on every street where nothing is left to come.
 
 - A five-card board that already beats or matches the hand (`evaluate(board) >= evaluate(hole + board)`) is worth 0.15: the hole cards add nothing. 2-3 on 9-8-7-6-5 folds to a bet.
 - A pair or two pair the board holds by itself is worth 0.15 as well. 7-2 on 8-8-3 is nothing, A-K on 8-8-3-3 is nothing, 8-2 on 8-8-3 is trips and A-K on K-8-5 is top pair; a set on a paired board still plays.
@@ -26,7 +26,7 @@ One function, `src/bots/decide.ts`. The constants below are the tuned values; th
 - Two pair where the hole made only one of them is graded as that pair alone, with the other hole card as its kicker: A-8 on 8-3-3 is top pair, top kicker, not two pair.
 - A pair is graded against the board's ranks with their duplicates kept, so a pair of fives on 8-8-5 is bottom pair rather than the board's second card, and a pocket pair on a paired board still lands in its own category.
 - A pocket pair has no kicker of its own: the board never lends it one, and over the board it grades in its own band above top pair, `0.70 + (rank - 2) / 12 * 0.05`. A-A beats K-K beats Q-Q on the same board, aces reach 0.75 and are exempt from the stack cap, and every overpair beats top pair with any kicker.
-- Otherwise: high card 0.15; one pair 0.4 below the board's top card, 0.5 on the board's second card, 0.65 on top pair, each plus a kicker tie-break up to 0.05; two pair 0.75; trips 0.82; straight 0.88; flush 0.92; full house 0.97; quads 0.98; straight flush 0.99. No draw bonus and no multiway discount yet.
+- Otherwise: high card 0.15; one pair 0.4 below the board's top card, 0.5 on the board's second card, 0.65 on top pair, each plus a kicker tie-break up to 0.05; two pair 0.75; trips 0.82; straight 0.88; flush 0.92; full house 0.97; quads 0.98; straight flush 0.99. Draws are graded on this same scale in section I. No multiway discount yet.
 
 ### B. Preflop resolution
 
@@ -180,6 +180,44 @@ Both knobs are required, so every `Profile` literal (the cast, the harness guest
 - The random legality loop runs with a `position` 1 profile and a hot cast member among its profiles, so the shifted bar and the mood branch carry the same structural assertions as everything else.
 - The harness carries moods, so the cast table describes the bots as they play, and prints a `tilted` column (fraction of hands played hot), read and not asserted. The bands in `test/bots-stats.test.ts` must not break: they do not prove position or tilt works, the spots do, but if either breaks a band or the ordering, `POSITION_WEIGHT`, the tilt constants or the cast values move first; a band moves only with a written reason, as the position floors did. Stats are read after position lands and again after tilt.
 
+## Draws
+
+The ladder retune found the brain's ceiling and named its cause: the only edge in it was preflop tightness and the only liveliness was a bluff that ignored the board, so no room could be hard for a calling station and hard for a tight player at once, and the top three rungs did not separate. The same fact is what a person finds in twenty hands: a bot's bet means a made hand. This section is the one thing that fixes the cause.
+
+### I. Draws
+
+`strength(view)` is `made(view)` preflop and on the river, and `max(made, 0.15 + equity)` on the flop and the turn, where `equity` is the chance the hand reaches a straight or a flush by the river. A draw is worth its equity on the same 0..1 scale as a made hand, so the existing bar prices it and the existing aggression branch bets it. The semi-bluff comes for free and nothing else in the brain changed.
+
+`outs(hole, board)` is a count over thirteen ranks and four suits. It calls neither `made` nor `strength`.
+
+- An out is an unseen card (the 52 less the hole cards and the board; other players' cards are unknown, so they are unseen the way a person counts them) whose arrival makes a straight, a flush or a straight flush that the hole cards are part of. That is the whole definition, and the oracle test states it through the evaluator: `category(evaluate(hole + board + c))` is straight, flush or straight flush, and either the board plus `c` is under five cards (a four-card board cannot make either alone, so a hole card is in it) or `evaluate(hole + board + c) > evaluate(board + c)`. Improving to a pair, two pair, a set, a full house or quads is not a draw: sets do not draw to boats here, and overcards are not outs.
+- What runs: a flush out is a card of a suit that hole plus board hold exactly four of, at least one of them in the hole. A straight out is a rank that gives the hand a higher straight than the board makes with the same card, which is what keeps a board's own draw off the count: on 4-5-6-7 an eight is an out only for a hand holding a nine, because for anyone else it makes the board's own straight and the hand can only tie it. In the suit of a four-card board flush a straight out is dead for the same reason, the arriving card making the board's flush. A card that is both a straight out and a flush out is one out. At most fifteen outs exist under this definition (eight straight outs, nine flush outs, two shared), which is why the bound below holds.
+- Equity: two cards to come on the flop, `1 - (1 - outs / 47) * (1 - outs / 46)`; one on the turn, `outs / 46`.
+- Counting is skipped when `made >= 0.88`: a straight or better has nothing to draw to on this scale, and the most a draw can grade is `0.15 + equity(15) = 0.69`, so `max` would return `made` anyway.
+
+Where that puts the common draws, flop then turn: flush draw (9 outs) 0.50 then 0.35; open-ender (8) 0.46 then 0.32; gutshot (4) 0.31 then 0.24; flush draw with an open-ender (15) 0.69 then 0.48. Against the made-hand scale: a flop flush draw sits at second pair, the combination draw sits above top pair with a small kicker and just under it with an ace, a turn flush draw sits below bottom pair, a gutshot is a little better than nothing. Those are the orderings a poker player would give.
+
+What follows from the existing rules, with no new code:
+
+- Checked to, a flop flush draw (0.50) is above every regular's raise bar except Mel's, so it is bet at the profile's `aggression`: a bot at 0.7 fires it on most seeds and one at 0.15 on few. That is the semi-bluff. The `bluff` knob is untouched and still fires only on hands under the raise bar, and it is why a bot's bet has stopped meaning a made hand.
+- Facing a bet, a draw answers to the price like any other hand. A flop flush draw at 0.50 clears Rita's bar against a half-pot bet, so she calls or raises the hand she used to fold. A gutshot (0.31) against a pot-sized flop bet is folded by Mel and called by Sam, and a turn flush draw (0.35) splits the cast the same way.
+- The stack cap is untouched. Every draw grades under its postflop exemption (0.75) by the fifteen-out bound, so a deep bot never stacks off on a draw: a call that would cross 40% of the starting stack is refused unless it is priced six to one, where the same call at fifteen big blinds is made. A hand that is both made and drawing keeps the higher of the two grades and nothing else.
+
+### Tests
+
+- `outs` on hand-authored spots, each on a flop and the corresponding turn: flush draw 9, open-ender 8, gutshot 4, double belly buster 8, flush draw plus open-ender 15; two of a suit in the hole with one on the board 0; a board straight draw the hole cards never play 0, including the pair-the-board case (7-2 on 4-5-6-7, where the threes and the eights both make the board's own straight); ace-x on a paired board 0, so no phantom outs when the board trips; a set and two pair 0, because boat outs are not draws.
+- The oracle, in the same file: over 5000 seeded random spots dealt from a shuffled deck, flops and turns alike, `outs` equals the enumeration through the evaluator defined above, `outs <= 15` everywhere, and whenever `made < 0.75` the returned `strength` is under the literal 0.75, which makes the cap bound structural rather than arithmetic.
+- Decision spots: Rita calls a half-pot flop bet with a bare flush draw and folds the same ace high without the fourth heart, which is the whole contrast; with `bluff` zeroed, a bot checked to on the flop bets a flush draw on most of 200 seeds at aggression 0.7 and on few at 0.15, and with `aggression` zeroed calls the same draw against a half-pot bet; Mel folds a gutshot and a turn flush draw to a pot-sized bet where Sam calls both; the cap refuses a flush-draw call that would cross 40% of a 150 big blind stack at worse than six to one and allows the same money at fifteen big blinds; a busted draw on the river is nothing and folds to a bet for everyone.
+- One aggregate band in `test/bots-stats.test.ts`: the Kitchen table's showdown rate, 25.9% before draws and 28.6% after, banded at 20% to 38%. Wide enough to survive a knob retune, narrow enough that a draw grade that ran away would fall out of it. The preflop bands there are untouched and still hold; preflop is not a street draws changed.
+- The existing "nobody bluffs into four other players" spot moved: its board was `9d 8s 5c`, which gives seat 1's 7-2 a gutshot and puts it over Yuki's raise bar. The spot is about the bluff branch, so the board changed to `Kd 8s 3c` and the assertion did not.
+- The `Math.random` grep and the random legality loop cover the new code as they cover the rest.
+
+### Decisions
+
+- `max`, not a sum. A pair with a flush draw is graded as the flush draw, 0.50 over 0.45. Adding them would be a second scale to tune, and the studies can say whether it is needed.
+- The count runs and the enumeration proves it. A seven-card `evaluate` costs about 12.5 us, so enumerating 47 unseen cards would add about 0.6 ms to nearly every postflop decision; the counter touches thirteen ranks and four suits instead. The ladder cast test, the longest thing in the suite, went from 42.2 s to 46.0 s, and that rise is the extra streets draws buy rather than the count itself.
+- A straight out is defined against what the board makes with the same card, not against a hole card appearing in the run. The looser reading counts the eights on a 4-5-6-7 board for a hand that cannot beat the board's own straight with them, and it counts a straight out in the suit of a four-card board flush; the evaluator calls both a tie, and the oracle caught both before they shipped.
+
 ## The ladder's casts
 
 The lobby made the ladder real and left every rung seating the same five regulars, so climbing was plumbing, not yet a climb. Overview 5.2 and 5.3: each tier is its own room with its own faces, and difficulty is the subtraction of flaws from the one brain. This increment gives every table its own cast of five. Overview asks for eight per tier with five drawn per sitting; five fixed per table is the smallest thing that makes each room a different room, and rotation is a later increment that adds members, not mechanism. Sections A to H above are shipped and untouched here: the brain never learned about tables.
@@ -222,93 +260,113 @@ this brain the solid hero's profile is close to the optimum, so no room of five 
 copies of him holds him to about -1.4 BB/100 and plays a 5 BB pot, and no room measured with a pot of 11 BB or more
 held him below 0. Rungs 6, 7 and 8 land at about +0.5, +2 and +2 against bands asking for -3 to +1, -5 to -1 and -8 to
 -3: only the Vault reaches its band, and it reaches it from above.
-The retune closes there. The design is the ordering of the rooms and what each one feels like, and both hold: the
+The retune closed there. The design is the ordering of the rooms and what each one feels like, and both hold: the
 six-seed line falls from the Kitchen to the Vault, the sinks sit where the targets put them, a station is punished
 everywhere above the Club, and every pot clears its floor. The rung 7 and 8 bands stay in the table as a record of what
-was aimed at and why this brain cannot reach it: a hero with no flaw cannot be beaten by a brain that never bets a draw.
-Separating the top three is the draws increment's job, not another knob pass. Pot size at the top now comes from
-looseness between 0.55 and 0.75 crossed with aggression from 0.85 to 0.98, and from stickiness: a room that calls plays
-a bigger pot without paying the hero any more than a room that folds.
+was aimed at.
+
+Then draws landed (section I), and the question they were meant to answer has an answer: no, draws do not separate the
+top three. Every room got livelier and every room got easier. The six-seed solid line went from 11.8 / 11.0 / 6.6 / 4.8
+/ 3.3 / 0.5 / 2.1 / 1.8 to 14.6 / 13.3 / 6.9 / 5.4 / 6.5 / 0.7 / 3.6 / 2.9, and the mean pot rose at every rung, from
+20.4 to 23.3 at the Kitchen and from 11.2 to 11.6 at the Nosebleeds. The whole line moved up rather than the top moving
+down, and the Vault, the Whale and the Nosebleeds still sit inside 3 BB/100 of each other in an order the six-seed mean
+does not defend. The reason is now clear and is not the one the retune guessed. Semi-bluffing costs a room money
+against a hero who is himself semi-bluffing and priced correctly: draws gave the casts a second way to put chips in
+with the worst of it, and the hero, whose bar prices a draw exactly as theirs does, collects. What draws bought is the
+thing they were also for: a bot's bet no longer means a made hand, the showdown rate at the Kitchen table went from
+25.9% to 28.6%, and High Society went from +3.3 to +6.5 because a room that calls a hero's draws down pays for them.
+What no draw fixes is that the solid hero has no flaw for a room of five to exploit. Separating the top three needs the
+brain to punish something the hero does, which means folding to strength or reading a range, and neither is a knob.
+Pot size at the top comes from looseness between 0.55 and 0.75 crossed with aggression from 0.85 to 0.98, and from
+stickiness: a room that calls plays a bigger pot without paying the hero any more than a room that folds.
 
 One more thing the second pass measured: a single 50000-hand seed carries a standard error near 5 BB/100 on the hero's
 line, which is as wide as most of the bands. So the numbers below are read at six seeds, and the ladder's ordering is a
 statement about that mean. It does not hold seed by seed, and a retune that chases one seed is chasing noise.
 
-Also at every rung: preflop all-in under 1% for every seat, no member under -30 (a sink is a person, not a fountain), and every member's knobs inside `[0, 1]` with the cast's looseness spread at least 0.15 so a read exists. The mean pot column is what keeps the top rooms alive. The numbers are read at 50000 hands, where the same cast over five seeds spans about 6 BB/100 at the tight rooms and more at the loose ones, so a target is a band and a room that lands one point outside is retuned only if the ordering breaks.
+Also at every rung: preflop all-in under 1% for every seat, no member under -30 (a sink is a person, not a fountain, and Bruno breaks it after draws, noted below), and every member's knobs inside `[0, 1]` with the cast's looseness spread at least 0.15 so a read exists. The mean pot column is what keeps the top rooms alive. The numbers are read at 50000 hands, where the same cast over six seeds spans about 6 BB/100 at the tight rooms and more at the loose ones, so a target is a band and a room that lands one point outside is retuned only if the ordering breaks.
 
 The deterministic shape a retune must keep, across rungs 1..8 cast means: position non-decreasing, aggression non-decreasing, stickiness non-increasing, tilt non-increasing. Looseness is not constrained. The Chen mapping (`ceil(7.9 - 5.6 x looseness)`, steps at 0.339 / 0.518 / 0.696 / 0.875) still applies, and every cast spans at least two steps.
 
-`pace` is free at every rung: it is character, not skill. The brain's ceiling is the brain: no draws, no multiway, no equity. Giving it a second dimension (draws, then equity) is the next brain increment; it raises every room's ceiling without changing this shape.
+`pace` is free at every rung: it is character, not skill. The brain's ceiling is still the brain: draws are in it now (section I), multiway and equity against a range are not. Draws raised every room's pot and lowered nobody's ceiling; the next thing that could is the brain learning to fold to strength.
 
 ### What the rungs play like
 
-`node --experimental-strip-types scripts/ladder-study.ts 50000 1` and the same with seed 2: the solid hero and the
-station hero in seat 0 against each cast, every rung at Kitchen stakes and 150 big blinds, so a difference between two
-rows is the players and not the blinds. Both seeds are recorded because neither one is the ladder: the shape is the
-six-seed mean in the last column, and the two seeds show how far a single run wanders from it.
+`node --experimental-strip-types scripts/ladder-study.ts 50000 <seed>` for seeds 1 to 6, read after draws: the solid
+hero and the station hero in seat 0 against each cast, every rung at Kitchen stakes and 150 big blinds, so a difference
+between two rows is the players and not the blinds. Two single seeds are shown beside the means because neither one is
+the ladder: the shape is the six-seed mean, and the two seeds show how far a single run wanders from it.
 
-| Rung | solid s1 | solid s2 | station s1 | station s2 | mean pot (BB) | solid, six seeds |
-|---|---|---|---|---|---|---|
-| 1 Kitchen | 2.9 | 13.0 | -4.9 | 9.8 | 20.4 | 11.8 |
-| 2 Back Room | 10.0 | 11.9 | -30.3 | -27.6 | 16.5 | 11.0 |
-| 3 Grind | 3.2 | 12.0 | -30.8 | -29.6 | 13.7 | 6.6 |
-| 4 Club | 0.2 | 9.9 | -39.0 | -25.3 | 12.2 | 4.8 |
-| 5 Society | 2.9 | 4.3 | -31.2 | -26.4 | 13.7 | 3.3 |
-| 6 Vault | 3.6 | 2.8 | -40.7 | -35.5 | 11.4 | 0.5 |
-| 7 Whale | -4.1 | 5.6 | -33.4 | -33.7 | 11.1 | 2.1 |
-| 8 Nosebleeds | 0.6 | -0.1 | -41.0 | -33.7 | 11.2 | 1.8 |
+| Rung | solid s1 | solid s2 | station s1 | station s2 | mean pot (BB) | solid, six seeds | station, six seeds |
+|---|---|---|---|---|---|---|---|
+| 1 Kitchen | 12.0 | 15.4 | 7.6 | 4.7 | 23.3 | 14.6 | 2.6 |
+| 2 Back Room | 6.2 | 16.4 | -26.1 | -23.1 | 18.7 | 13.3 | -24.9 |
+| 3 Grind | -1.4 | 10.9 | -33.4 | -18.2 | 15.0 | 6.9 | -26.5 |
+| 4 Club | -0.5 | 8.4 | -26.8 | -30.9 | 13.3 | 5.4 | -35.9 |
+| 5 Society | 7.5 | 7.2 | -29.9 | -31.7 | 14.9 | 6.5 | -29.4 |
+| 6 Vault | -1.6 | 2.7 | -30.2 | -29.7 | 12.1 | 0.7 | -30.9 |
+| 7 Whale | 0.5 | 4.8 | -35.0 | -33.1 | 11.7 | 3.6 | -33.7 |
+| 8 Nosebleeds | 1.9 | 5.5 | -32.8 | -22.2 | 11.6 | 2.9 | -32.2 |
 
-The station hero is the criterion the bluff cap was written for, and it is met with room to spare: from High Society up
-he loses between 26 and 41 BB/100 on both seeds, where the pre-cap casts let him off at -3.5. The mean pot clears its
-floor at every rung. The solid hero's six-seed line falls down the ladder and lands in its band at rungs 1 to 6; the
-Whale and the Nosebleeds sit three and five points above theirs, for the reason recorded above, and the Vault and the
-Whale swap places by 1.6 BB/100, which is inside the noise even at six seeds.
+The mean pot column is the six-seed mean and is tight: no rung's pot moves by more than 0.5 BB across the six runs. The
+solid and station columns are not tight, which is the point of showing them; a single seed carries a standard error
+near 5 BB/100.
 
-The solid hero's six-seed VPIP is flat at 10.4% to 11.1%: he plays his own game everywhere, and what changes is what
-the room does to it. The faced-raise column is the pressure: 47% at the Kitchen, where Yuki raises everything, then 24%
+The station hero is the criterion the bluff cap was written for, and draws left it met with room to spare: from High
+Society up he loses 29 to 34 BB/100 on the six-seed mean, and no single seed above the Back Room lets him off better
+than -18. The mean pot clears its floor at every rung and is a big blind or two larger everywhere than it was before
+draws. The solid hero's six-seed line falls from the Kitchen to the Vault with one inversion, High Society at +6.5
+sitting above Club Level at +5.4, and rungs 5, 7 and 8 now sit above their bands rather than in or near them. The bands
+stay written as the record of what was aimed at; what this brain reaches is above them, for the reason set out above.
+
+The solid hero's six-seed VPIP is flat at 10.3% to 11.5%: he plays his own game everywhere, and what changes is what
+the room does to it. The faced-raise column is the pressure: 48% at the Kitchen, where Yuki raises everything, then 24%
 through the middle and 30% at the top.
 
 Every seat of the seed 1 run, BB/100, in seat order:
 
 | Rung | hero | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|---|
-| 1 Kitchen | 2.9 | Mel 10.4 | Doyle 13.7 | Rita 6.9 | Sam -19.3 | Yuki -14.5 |
-| 2 Back Room | 10.0 | Bruno -17.3 | Faye -18.6 | Otto -0.6 | Cleo 9.1 | Hank 17.4 |
-| 3 Grind | 3.2 | Vance -19.9 | Tess -1.0 | Junie 5.7 | Pike 3.6 | Aldo 8.4 |
-| 4 Club | 0.2 | Delia -10.9 | Rourke 0.8 | Kit -11.3 | Nils 12.4 | Beatrix 8.8 |
-| 5 Society | 2.9 | Ingrid -8.9 | Casper 0.6 | Odile 3.7 | Marek 1.5 | Thane 0.1 |
-| 6 Vault | 3.6 | Solveig -4.4 | Emil 1.5 | Petra -4.0 | Auguste -5.5 | Wren 8.9 |
-| 7 Whale | -4.1 | Bram 2.6 | Nikita 4.8 | Hollis -5.1 | Zaid -1.5 | Lucia 3.5 |
-| 8 Nosebleeds | 0.6 | Adair -2.3 | Roshan 2.4 | Yvette -3.6 | Colm -0.4 | Ines 3.3 |
+| 1 Kitchen | 12.0 | Mel 7.9 | Doyle 18.6 | Rita -0.3 | Sam -11.9 | Yuki -26.4 |
+| 2 Back Room | 6.2 | Bruno -31.6 | Faye -19.1 | Otto 18.6 | Cleo 6.8 | Hank 19.1 |
+| 3 Grind | -1.4 | Vance -20.4 | Tess -3.6 | Junie 0.2 | Pike 9.5 | Aldo 15.6 |
+| 4 Club | -0.5 | Delia -20.0 | Rourke 3.0 | Kit -3.8 | Nils 13.2 | Beatrix 8.0 |
+| 5 Society | 7.5 | Ingrid -0.5 | Casper -5.8 | Odile 2.8 | Marek -2.8 | Thane -1.2 |
+| 6 Vault | -1.6 | Solveig 2.0 | Emil -4.8 | Petra -0.3 | Auguste -1.4 | Wren 6.0 |
+| 7 Whale | 0.5 | Bram -4.1 | Nikita 3.8 | Hollis -3.6 | Zaid -3.0 | Lucia 6.4 |
+| 8 Nosebleeds | 1.9 | Adair -5.5 | Roshan 1.7 | Yvette -3.6 | Colm -0.6 | Ines 6.1 |
 
-The sinks are where the targets ask for them: two at the Kitchen and two at the Back Room, one at the Grind, one at the
-Club (Kit is a second on this seed and not on the six-seed mean), none from High Society up. Nobody is under -30 on
-either seed, and no seat goes all in preflop in as much as 0.05% of hands.
+The sinks are still where the targets ask for them: two at the Kitchen, two at the Back Room, one at the Grind, one at
+the Club, none from High Society up. No seat goes all in preflop in as much as 0.05% of hands. One constraint broke:
+Bruno reads -31.6 on this seed, past the -30 floor that says a sink is a person and not a fountain, because a loose
+tilter who now calls his draws down pays for all of them. It is recorded rather than retuned: draws changed no cast
+knob, and a knob pass to bring Bruno back over the floor belongs to whatever increment next touches the casts.
 
 Rungs 6, 7 and 8 are close together because that is the brain's ceiling and the tuning found the edge of it. The hero
-has no flaw to exploit and no room can out-play him by much, so what separates the top three is small and their
-ordering lives in the six-seed mean rather than in any one run. The sign is the part to trust, and it is the ordering
-that is the design, not the gap.
+has no flaw to exploit and no room can out-play him by much, so what separates the top three is small, and after draws
+it is smaller and no longer ordered even on the six-seed mean. The ordering that is the design holds from the Kitchen
+down to the Vault; above the Vault there is one room, played three ways.
 
 Cast means from `npm run bots:stats -- 2000 1 <tableId>`, the five regulars, the harness guest excluded. Read at
 authoring time, not asserted; these move whenever a constant in sections A to H does.
 
 | Rung | VPIP | PFR | showdown | tilted |
 |---|---|---|---|---|
-| 1 Kitchen | 30.0% | 15.8% | 9.3% | 9.8% |
-| 2 Back Room | 25.8% | 11.5% | 9.9% | 7.0% |
-| 3 Grind | 20.4% | 11.8% | 6.1% | 3.9% |
-| 4 Club | 18.3% | 13.1% | 3.1% | 3.9% |
-| 5 Society | 19.7% | 15.2% | 2.7% | 2.8% |
-| 6 Vault | 17.7% | 14.7% | 2.1% | 2.0% |
-| 7 Whale | 17.3% | 14.9% | 2.0% | 1.5% |
-| 8 Nosebleeds | 17.2% | 15.3% | 1.8% | 0.9% |
+| 1 Kitchen | 29.9% | 16.0% | 10.9% | 11.2% |
+| 2 Back Room | 25.9% | 11.9% | 10.8% | 6.8% |
+| 3 Grind | 20.3% | 11.4% | 6.9% | 5.0% |
+| 4 Club | 18.1% | 13.0% | 3.3% | 4.3% |
+| 5 Society | 19.9% | 15.3% | 3.2% | 3.0% |
+| 6 Vault | 17.6% | 14.7% | 2.2% | 2.0% |
+| 7 Whale | 17.3% | 15.2% | 2.2% | 1.6% |
+| 8 Nosebleeds | 17.2% | 15.4% | 2.0% | 1.1% |
 
-Under the bluff cap the top rooms are tight and aggressive rather than wide: VPIP falls from 30.0% to 17.2% and PFR
-holds near 15% while the showdown rate collapses from 9.3% to 1.8%. That is the whole difference between the bottom of
+Under the bluff cap the top rooms are tight and aggressive rather than wide: VPIP falls from 29.9% to 17.2% and PFR
+holds near 15% while the showdown rate collapses from 10.9% to 2.0%. That is the whole difference between the bottom of
 the ladder and the top in this brain. What keeps the top rooms from being the dead nit rooms of the first cut is
 stickiness: the ladder's stickiness still falls all the way up, from 0.64 to 0.45, but it never goes near zero, and
-that is what holds the pot at 11 BB with a 17% range.
+that is what holds the pot at 11 BB with a 17% range. Draws moved this table only where they should: VPIP and PFR are
+preflop and did not move, and the showdown rate is up at every rung because bots now play their draws to the river.
 
 
 ### The casts
@@ -414,7 +472,7 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt.
 - The shape, across rungs 1..8 cast means: aggression and position non-decreasing, stickiness and tilt non-increasing, equality allowed. Looseness is not constrained and no longer falls.
 - Seating, in `test/play.test.ts`: `join` seats `castFor(table.id)` in order for every table; a sitting with a hand behind it resumes with the ids its records name even when the table's cast says otherwise; and a sitting whose second record seats a different five is refused by `currentSession` (`seat identity changed`), never folded into a stack.
 - The bluff cap: nobody above 0.5, and at most one member of a room above 0.35. This is the constraint the station criterion turns on, so it is asserted rather than left to the tables.
-- The behavioural cases, two of `ladder-study`'s heroes in seat 0 against three rooms for 30000 seeded hands through `test/bots/simulate.ts`, lazily on the first test that asks: the Nosebleeds' mean pot is at least 10 big blinds (measured 11.2), the station hero loses at least 20 BB/100 at the Nosebleeds (measured -44.1 here, -34 to -41 at 50000 hands on two seeds), and no seat in any of the three goes all in preflop in as much as 1% of hands. Each margin is several standard errors inside what is measured. The solid hero's Kitchen-over-Nosebleeds margin was asserted through the retune and is not any more: it is 10 BB/100 on the six-seed mean and a single 30000-hand seed cannot see it, so it is read from the tables above and protected by the deterministic shape.
+- The behavioural cases, two of `ladder-study`'s heroes in seat 0 against three rooms for 30000 seeded hands through `test/bots/simulate.ts`, lazily on the first test that asks: the Nosebleeds' mean pot is at least 10 big blinds (measured 11.9), the station hero loses at least 20 BB/100 at the Nosebleeds (measured -39.9 here, -32.2 on the six-seed mean at 50000 hands), and no seat in any of the three goes all in preflop in as much as 1% of hands. Each margin is several standard errors inside what is measured. The solid hero's Kitchen-over-Nosebleeds margin was asserted through the retune and is not any more: it is 11.7 BB/100 on the six-seed mean and a single 30000-hand seed cannot see it, so it is read from the tables above and protected by the deterministic shape.
 - The Kitchen contract test (`test/bots-stats.test.ts`) is unchanged and still green through both retunes. Kitchen's knobs moved again in the second one (Doyle, Sam and Yuki all got stickier) and every band still holds; no band was re-derived.
 - The walk: Back Room's faces and blurbs on the screen, one hand that reads like a blurb, then the lobby again.
 
@@ -428,7 +486,7 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt.
 
 ## Not yet
 
-Cast rotation (eight per room, five drawn); draws and equity in the brain, the next increment, measured with the same three scripts; a visible tilt cue; server-side verification would need the bots' inputs, mood included. Draws and multiway adjustment, art, equity calculation, opponent modelling, per-bot history.
+Cast rotation (eight per room, five drawn); a visible tilt cue; server-side verification would need the bots' inputs, mood included. Multiway adjustment, backdoor draws, boat draws, equity against a range, art, opponent modelling, per-bot history.
 
 ## Decisions
 

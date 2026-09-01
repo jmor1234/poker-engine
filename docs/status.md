@@ -4,7 +4,7 @@ Last updated 2026-09-01; `git log -1 -- docs/status.md` names the commit. Update
 
 ## Where we are
 
-Everything exists end to end and has been played twice: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a lobby that is the ladder, a table screen with top-up and re-buy, and forty bots across the eight rooms that play poker, read the seat, and tilt. 239 tests green, 26 of them against the live database.
+Everything exists end to end and has been played twice: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a lobby that is the ladder, a table screen with top-up and re-buy, and forty bots across the eight rooms that play poker, read the seat, tilt, and bet and call their draws. 248 tests green, 26 of them against the live database.
 
 The second walk (2026-08-26, seven hands, records and ledger in the `app` schema matching the screen to the cent): Sam opened and folded to Yuki's three-bet at exactly 3x; Rita three-bet to $15 over a $5 open and took a $41 pot; Mel limped and showed a full house; Rita bet two thirds of the pot on the turn; limped pots were checked down; nobody committed more than 40% of a stack; leave-after-hand cashed out $140 to a $540 bankroll. The five regulars play like their blurbs.
 
@@ -41,18 +41,20 @@ Every sentence of overview section 2 is true in the app. The question left is no
 
 ## Spec gaps (overview.md vs code)
 
-- Section 5, bots as characters: one brain, forty regulars in eight rooms, five fixed per table (`docs/bots-design.md`). Tapping a bot's name shows its blurb. Still missing: rotation (eight per room, five drawn), a visible tilt cue, draws and multiway adjustment, and art.
+- Section 5, bots as characters: one brain, forty regulars in eight rooms, five fixed per table (`docs/bots-design.md`). Tapping a bot's name shows its blurb. Draws are in the brain (`docs/bots-design.md` section I). Still missing: rotation (eight per room, five drawn), a visible tilt cue, multiway adjustment, and art.
 - Section 6, the table experience: lobby and table, text-glyph cards, top-up and re-buy, no avatars, no chip-colour art, no session stats, no bot profiles beyond the blurb tap.
 - Section 7.3, review surface: the store reads exist; no screens.
 - Section 8, accounts: sign-in only, no sign-up, no settings.
 
 ## Next increment
 
-The ladder retune is closed after two passes; `docs/bots-design.md` "The ladder, measured" holds the study, both passes and the six-seed read. What is true: the solid hero's line falls from +11.8 BB/100 at the Kitchen to about +0.5 at the Vault and stays there through the top three rooms; a calling station loses 26 to 41 BB/100 everywhere above the Club; the sinks sit where the targets put them; every pot clears its floor. The top three rooms do not separate, and the reason is structural: in this brain the only edge is preflop tightness and the only liveliness is raw-frequency bluffing, which calling beats. No knob makes a room hard for a station and hard for a nit at once. The rung 7 and 8 bands stay written as the record of that, and `test/casts.test.ts` asserts only what a single seed can see (station criterion, top-room pot, no stack-offs); the solid hero's climb is read from the six-seed tables, not asserted.
+Draws landed (`docs/bots-design.md` section I): `outs(hole, board)` counts the cards that make a straight or a flush the hole cards are part of, `strength` grades that count's equity on the flop and the turn, and everything else in the brain (bar, aggression, stack cap, sizes) did the rest with no new rule. The count is proved against an enumeration through the evaluator over 5000 random spots, which caught two wrong readings of what an out is before they shipped. What it bought: a bot's bet no longer means a made hand, bots semi-bluff and call draws, the Kitchen's showdown rate went from 25.9% to 28.6% and its mean pot from 20.4 to 23.3 big blinds.
 
-Next: draws, and only draws. The same structural fact is what a person would find in twenty hands: a bot's bet means a made hand, because the brain never bets a draw and its bluffs ignore the board. Once every bet can be read, every room is solved, the Kitchen included. The increment is one function that counts outs from hole cards plus board (flush draw, open-ender, gutshot) and adds that equity to strength on the flop and turn, so bots bet and call draws and their bets carry uncertainty. No multiway logic, no equity oracle, no fold-to-strength rework until this proves insufficient. Then rerun the three studies at six seeds to see what it did to the ladder, and walk the Kitchen Table, whose regulars changed knobs in the retune (Yuki now calls down and bluffs half the time she is checked to; Doyle ignores position).
+What it did not buy, measured at six seeds of 50000 hands: the top three rooms still do not separate. The solid hero's six-seed line went from 11.8 / 11.0 / 6.6 / 4.8 / 3.3 / 0.5 / 2.1 / 1.8 to 14.6 / 13.3 / 6.9 / 5.4 / 6.5 / 0.7 / 3.6 / 2.9. Every room got livelier and every room got easier: semi-bluffing costs a room money against a hero who semi-bluffs too and prices it correctly, so draws gave the casts a second way to put chips in with the worst of it. The station criterion still holds with room to spare (-29 to -34 above High Society). One constraint broke and is recorded rather than retuned: Bruno reads -31.6 on seed 1, past the -30 sink floor.
 
-The pre-retune casts are at commit `61e5ea6`.
+Next, and the studies now say which: the brain has to punish something the hero does, which means folding to strength or reading a range. That is the one thing left that could separate the top three, and it is not a knob. Before building it, walk the Kitchen Table with draws in: the regulars changed knobs in the retune (Yuki calls down and bluffs half the time she is checked to; Doyle ignores position) and now bet and call their draws, and whether that reads as poker at the table is a question only a session answers.
+
+The pre-retune casts are at commit `61e5ea6`; the pre-draws brain is at `5caaece`.
 
 ## Practicalities
 

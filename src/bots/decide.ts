@@ -40,6 +40,8 @@ const OVERPAIR_TIE = 0.05;
 /** The board made trips, a house or quads by itself: the hand is worth the kicker the hole cards play. */
 const BOARD_MADE = 0.5;
 const BOARD_MADE_KICKER = 0.4;
+/** A straight or better has nothing to draw to on this scale, so the count is skipped at or above it. */
+const DRAW_SKIP = 0.88;
 
 /**
  * One decision: grade the hand, price the call, and answer to both. The bar rises with the price of
@@ -136,13 +138,70 @@ export function chen(a: Card, b: Card): number {
 }
 
 /**
- * 0..1, and always about what the hole cards add. Preflop the Chen score over twenty, plus a
- * fraction of a Chen point so two hands on the same integer are still ordered. Postflop the made
- * hand's category, but only the part of it the hole cards made: a pair the board holds by itself is
- * worth what high card is worth, trips, a house or quads it holds by itself are worth the kicker the
- * hole cards play, and a hand the board outright beats is nothing.
+ * The hand's grade, 0..1. On the flop and the turn a straight or flush draw is graded as what it is
+ * worth, its chance of getting there by the river, on the same scale as a made hand: that is what
+ * makes the existing bar price a draw and the existing aggression branch bet it. The higher of the
+ * two, never the sum, so a pair with a flush draw is graded as the flush draw.
  */
 export function strength(view: PlayerView): number {
+  const m = made(view);
+  const board = view.board.length;
+  if ((board !== 3 && board !== 4) || m >= DRAW_SKIP) return m;
+  return Math.max(m, NOTHING + equity(outs(view.holeCards, view.board), board));
+}
+
+/** The chance a count of outs gets there: two cards to come on the flop, one on the turn. */
+function equity(count: number, board: number): number {
+  if (board === 4) return count / 46;
+  return 1 - (1 - count / 47) * (1 - count / 46);
+}
+
+/**
+ * Cards that make a straight, a flush or a straight flush the hole cards are part of. A count over
+ * thirteen ranks and four suits, never an enumeration through the evaluator: this runs on nearly
+ * every postflop decision, and the enumeration lives in the test as the oracle.
+ *
+ * A flush out is a card of a suit the hand holds exactly four of with at least one in the hole. A
+ * straight out is a rank that makes the hand a higher straight than the board would make with the
+ * same card, and in the suit of a four-card board flush it makes that flush instead, so it is dead.
+ * Cards that do both are counted once, so the count never passes fifteen.
+ */
+export function outs(hole: readonly Card[], board: readonly Card[]): number {
+  const cards = [...hole, ...board];
+  const suits = [0, 0, 0, 0];
+  const boardSuits = [0, 0, 0, 0];
+  for (const c of board) boardSuits[suit(c)] = (boardSuits[suit(c)] as number) + 1;
+  for (const c of cards) suits[suit(c)] = (suits[suit(c)] as number) + 1;
+  const flushSuit = suits.findIndex((n, s) => n === 4 && hole.some((c) => suit(c) === s));
+  const dead = boardSuits.includes(4) ? 1 : 0;
+
+  const held = new Set(cards.map(rank));
+  const boardRanks = new Set(board.map(rank));
+  let straightRanks = 0;
+  for (let r = 2; r <= 14; r++) {
+    if (!held.has(r) && topStraight(held, r) > topStraight(boardRanks, r)) straightRanks++;
+  }
+
+  return (4 - dead) * straightRanks + (flushSuit >= 0 ? 9 - straightRanks : 0);
+}
+
+/** The highest straight in `ranks` plus one more, wheel included, or 0 for none. */
+function topStraight(ranks: ReadonlySet<number>, extra: number): number {
+  const has = (r: number) => (r === 1 ? ranks.has(14) || extra === 14 : ranks.has(r) || r === extra);
+  for (let high = 14; high >= 5; high--) {
+    if (has(high) && has(high - 1) && has(high - 2) && has(high - 3) && has(high - 4)) return high;
+  }
+  return 0;
+}
+
+/**
+ * What the hole cards have made, 0..1. Preflop the Chen score over twenty, plus a fraction of a Chen
+ * point so two hands on the same integer are still ordered. Postflop the made hand's category, but
+ * only the part of it the hole cards made: a pair the board holds by itself is worth what high card
+ * is worth, trips, a house or quads it holds by itself are worth the kicker the hole cards play, and
+ * a hand the board outright beats is nothing.
+ */
+export function made(view: PlayerView): number {
   const [a, b] = view.holeCards;
   if (view.board.length === 0) {
     const lo = Math.min(rank(a), rank(b));

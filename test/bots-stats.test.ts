@@ -1,5 +1,5 @@
 import { CAST } from "../src/bots/cast";
-import { GUEST, type SeatStats, simulate } from "./bots/simulate";
+import { GUEST, type SeatStats, type TableStats, simulateTable } from "./bots/simulate";
 
 /**
  * The harness behind `npm run bots:stats`, run at 1500 hands. The absolute numbers belong to tuning
@@ -9,15 +9,19 @@ import { GUEST, type SeatStats, simulate } from "./bots/simulate";
 const HANDS = 1500;
 const SEED = 1;
 
-let cached: Map<string, SeatStats> | undefined;
+let cached: { seats: Map<string, SeatStats>; table: TableStats } | undefined;
 
 /** Run once, on the first test that asks for it, and share the result. */
-function of(name: string): SeatStats {
+function run(): NonNullable<typeof cached> {
   if (!cached) {
-    const rows = simulate([...CAST, GUEST], HANDS, SEED);
-    cached = new Map(CAST.map((m, i) => [m.name, rows[i] as SeatStats]));
+    const { rows, table } = simulateTable([...CAST, GUEST], HANDS, SEED);
+    cached = { seats: new Map(CAST.map((m, i) => [m.name, rows[i] as SeatStats])), table };
   }
-  return cached.get(name) as SeatStats;
+  return cached;
+}
+
+function of(name: string): SeatStats {
+  return run().seats.get(name) as SeatStats;
 }
 
 /** Percent of hands dealt that each regular plays voluntarily. */
@@ -54,6 +58,17 @@ test("nobody stacks off preflop at 150 big blinds", () => {
 
 test("Sam goes to showdown more than anyone else at the table", () => {
   for (const m of CAST) if (m.name !== "Sam") expect(of("Sam").showdown).toBeGreaterThan(of(m.name).showdown);
+});
+
+/**
+ * The one aggregate band draws brought. Betting and calling draws sends more hands to the river, so
+ * the table's showdown rate is where a draw grade that ran away would show: it read 25.9% before
+ * draws and 28.6% after. The band is wide enough to survive a knob retune and narrow enough that a
+ * brain calling every draw down would fall out of it.
+ */
+test("draws send hands to showdown without flooding it", () => {
+  expect(run().table.showdown).toBeGreaterThan(0.2);
+  expect(run().table.showdown).toBeLessThan(0.38);
 });
 
 test("tilt is live at the table: Yuki plays hot hands, Mel almost never does", () => {

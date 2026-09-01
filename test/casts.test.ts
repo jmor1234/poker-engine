@@ -121,10 +121,10 @@ test("memberOf finds a member of any cast by id, and throws on an unknown one", 
  * The behavioural cases: the knobs are only worth writing down if the rooms play differently at the table. Two of
  * `scripts/ladder-study.ts`'s heroes sit in seat 0 against three rooms for the same seeded hands. Only facts a single
  * 30000-hand seed can see are pinned, with slack around what this run measures: the Nosebleeds pot is a real pot
- * (11.2 big blinds here), no amount of calling beats the top room (the station hero -44.1 here, -34 to -41 at 50000
- * hands on two seeds), and nobody stacks off preflop. The solid hero's climb is not asserted: it is 10 BB/100 between
- * the Kitchen and the Nosebleeds on the six-seed mean and inside the noise of any one seed, so it lives in the tables
- * in `docs/bots-design.md` and in the deterministic shape above.
+ * (11.9 big blinds here), no amount of calling beats the top room (the station hero -39.9 here, -32.2 on the six-seed
+ * mean at 50000 hands), and nobody stacks off preflop. The solid hero's climb is not asserted: it is 11.7 BB/100
+ * between the Kitchen and the Nosebleeds on the six-seed mean and inside the noise of any one seed, so it lives in the
+ * tables in `docs/bots-design.md` and in the deterministic shape above.
  */
 const HANDS = 30_000;
 const SEED = 1;
