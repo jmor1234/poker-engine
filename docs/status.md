@@ -14,6 +14,10 @@ Fourth walk (2026-08-27, the lobby): the ladder shows three rungs live at $533 a
 
 Fifth walk (2026-08-27, the casts): Back Room seats Bruno, Faye, Otto, Cleo and Hank; Faye called down with six-seven on a paired board, which is her blurb; leave cashed out to $536.00 exactly. The per-rung stats table in `docs/bots-design.md` shows the climb: cast VPIP 25% in the two low rooms, 21% at The Grind, down to 10% at Nosebleeds. `docs/bots-design.md` holds the brain, the cast, the constants and the stats table; `npm run bots:stats -- 2000 1` reprints it.
 
+Sixth walk (2026-09-01, the Kitchen Table with draws in, on the brain as of `9c258e8`, before the effective-stack change): sat for Fifth walk (2026-08-27, the casts): Back Room seats Bruno, Faye, Otto, Cleo and Hank; Faye called down with six-seven on a paired board, which is her blurb; leave cashed out to $536.00 exactly. The per-rung stats table in `docs/bots-design.md` shows the climb: cast VPIP 25% in the two low rooms, 21% at The Grind, down to 10% at Nosebleeds. `docs/bots-design.md` holds the brain, the cast, the constants and the stats table; `npm run bots:stats -- 2000 1` reprints it.
+
+50 at $636; Yuki three-barrelled pocket sevens into a called-down king-ten and paid $94.50; Doyle raised a limp and Sam three-bet over him; Sam bet a turned straight with ten-nine and Yuki raised it with bottom pair; Mel took $63 off Yuki with ace-king against king-seven; leave cashed out to $678.50 exactly. The regulars play like their blurbs with draws in; the same session's studies found the stack-depth effect described under "Next increment", so the table as walked is not the table the next commit ships.
+
 Every sentence of overview section 2 is true in the app. The question left is not one a test or a scripted walk can answer: is this a game a person wants to keep playing? Only a real session at the low rooms, tab in front, produces that evidence.
 
 ## What is proven
