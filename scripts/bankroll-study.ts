@@ -1,7 +1,9 @@
 // Bankroll trajectory: a solid hero starts on the welcome gift, sits at the Kitchen Table and plays
 // until the bankroll is big enough to move up or small enough to be gone. Stacks carry between hands,
-// which is the whole point, so this drives the reducer directly rather than the stack-resetting
-// harness. Plain reducer calls: the table layer is not involved.
+// which is the whole point, so this drives the reducer directly rather than the harness. It stays its
+// own loop even now the harness carries stacks too: this models the hero's bankroll, leaving the table
+// and sitting back down, which the harness deliberately does not. Plain reducer calls: the table layer
+// is not involved.
 //   node --experimental-strip-types scripts/bankroll-study.ts [runs] [hands] [target cents]
 import { castFor } from "../src/bots/cast.ts";
 import { decide } from "../src/bots/decide.ts";

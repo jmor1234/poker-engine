@@ -1,6 +1,7 @@
 // Plays seeded hands with a table's cast plus one extra seat and prints how each profile behaves.
 // The tuning tool for docs/bots-design.md: the numbers are read, not asserted. Every rung plays at
-// Kitchen stakes and 150 big blinds, so a difference between rooms is the players and not the blinds.
+// Kitchen stakes, so a difference between rooms is the players and not the blinds. Stacks carry from
+// hand to hand and a busted seat re-buys the maximum, the way the table layer plays it.
 //   npm run bots:stats -- [hands] [seed] [tableId]
 import { castFor } from "../src/bots/cast.ts";
 import { GUEST, simulate } from "../test/bots/simulate.ts";
@@ -21,9 +22,9 @@ function positive(n: number): boolean {
   return Number.isFinite(n) && n > 0;
 }
 
-console.log(`${tableId}: ${hands} hands, seed ${seed}, ${profiles.length} seats, 150 big blinds each\n`);
+console.log(`${tableId}: ${hands} hands, seed ${seed}, ${profiles.length} seats, stacks carry, a busted seat re-buys the maximum\n`);
 console.table(
-  simulate(profiles, hands, seed).map((s) => ({
+  simulate(profiles, hands, seed, 15_000, true).map((s) => ({
     bot: names.get(s.id) ?? "Guest",
     VPIP: pct(s.vpip),
     PFR: pct(s.pfr),

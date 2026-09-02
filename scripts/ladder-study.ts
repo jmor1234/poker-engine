@@ -1,6 +1,7 @@
 // Seats a hero against every rung's cast and prints how the room plays back. Read the numbers; this
-// asserts nothing. Every rung plays at Kitchen stakes and 150 big blinds, as bots:stats does, so a
-// difference between rooms is the cast and not the blinds.
+// asserts nothing. Every rung plays at Kitchen stakes, as bots:stats does, so a difference between
+// rooms is the cast and not the blinds. Stacks carry from hand to hand and a busted seat re-buys the
+// maximum, the way the table layer plays it.
 //   node --experimental-strip-types scripts/ladder-study.ts [hands] [seed]
 import { castFor, memberOf } from "../src/bots/cast.ts";
 import type { Profile } from "../src/bots/profile.ts";
@@ -33,14 +34,14 @@ function knobsOf(id: string): Profile {
   return { id: "hero", looseness, aggression, bluff, stickiness, pace, position, tilt };
 }
 
-console.log(`ladder study: ${hands} hands per rung, seed ${seed}, hero in seat 0 against each cast\n`);
+console.log(`ladder study: ${hands} hands per rung, seed ${seed}, hero in seat 0 against each cast, stacks carry, a busted seat re-buys the maximum\n`);
 
 /** The solid hero's runs, kept for the tilt table so the same hands back both. */
 const solidRuns = new Map<string, ReturnType<typeof simulateTable>>();
 
 for (const hero of HEROES) {
   const rows = LADDER.map((table) => {
-    const run = simulateTable([hero.profile, ...castFor(table.id)], hands, seed);
+    const run = simulateTable([hero.profile, ...castFor(table.id)], hands, seed, 15_000, true);
     if (hero.label === "solid") solidRuns.set(table.id, run);
     const me = run.rows[0] as (typeof run.rows)[number];
     return {
@@ -92,6 +93,7 @@ console.table(
       PFR: pct(s.pfr),
       showdown: pct(s.showdown),
       tilted: pct(s.tilted),
+      refills: s.refills,
       "mean pot (BB)": bb(run.table.meanPot),
     }));
   }),

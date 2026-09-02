@@ -230,6 +230,38 @@ The lobby made the ladder real and left every rung seating the same five regular
 
 ### The ladder, measured
 
+Everything in this section was read with every stack reset to 150 big blinds before every hand, which
+is what `simulateTable` did until the harness learned to carry. The game does not play that way: the
+table layer keeps a stack from hand to hand and refills a bot only when it busts to zero. The two
+disagree about the same player at the same table. The solid hero at the Kitchen is +16.7 BB/100 on
+reset stacks and -23.6 BB/100 with stacks carrying, where 70% of $500 rolls bust inside 2000 hands.
+Holding both sides flat says why: at 40 BB against 150 the hero is -31.5, at 150 against 150 he is
++16.7, at 400 against 150 he is +101.3, and at 150 against 400 he is -48.1. The brain measured
+`commit` and the stack cap against its own stack alone, so whoever was deeper won out of all
+proportion, and in the game stacks drift after every pot. Every tuning pass to here (the casts, the
+retune, draws) was read at exactly equal stacks and could not see it.
+
+So the tables below are superseded. They are kept as the record of what was aimed at and what the
+equal-stack brain produced; they will be rewritten once, by the retune that follows the
+effective-stack change, and not patched before then.
+
+The carrying baseline, on the brain as it stands before that change. From $500 at the Kitchen,
+`scripts/bankroll-study.ts` at 100 runs of up to 2000 hands: -23.6 BB/100 and 70% of rolls busted.
+And `npm run bots:stats -- 2000 1`, which now carries, at the Kitchen:
+
+| Bot | VPIP | PFR | preflop all-in | showdown | tilted |
+|---|---|---|---|---|---|
+| Mel | 4.8% | 1.9% | 0.0% | 3.9% | 1.6% |
+| Doyle | 12.8% | 8.8% | 0.1% | 4.3% | 3.5% |
+| Rita | 16.7% | 8.2% | 0.3% | 5.1% | 1.8% |
+| Sam | 30.4% | 5.9% | 0.0% | 12.4% | 3.9% |
+| Yuki | 60.6% | 41.4% | 0.0% | 14.9% | 21.4% |
+| Guest | 13.5% | 7.3% | 0.1% | 5.0% | 5.1% |
+
+Every seat plays tighter than the reset run prints, because a stack that has drifted down makes every
+call a larger share of it and the commit term lifts the bar. That is the effect the next change is
+about, seen from the other side.
+
 The first cut of the casts followed a curve of "fewer flaws up the ladder", read as tighter and more aggressive. `scripts/ladder-study.ts` (a fixed hero against every room), `scripts/profile-grid.ts` (sixty hero profiles against a room) and `scripts/bankroll-study.ts` (a roll played from $500) measured what that produced, and it was wrong in three ways that a walk could not have shown:
 
 - Kitchen paid a solid hero +4 BB/100 and Back Room +11: the first step up was a step down. Kitchen had one sink (Sam, -26) and three tight players plus Doyle (+20) competing for him; the hero faced a raise in 44% of hands there against 21% in Back Room.

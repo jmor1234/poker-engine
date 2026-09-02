@@ -1,6 +1,7 @@
 // Sweeps hero knobs against one table's cast and prints how each combination scores. Read the
-// numbers; this asserts nothing. Every run plays at Kitchen stakes and 150 big blinds, as the rest
-// of the tuning tools do, so a difference between rows is the hero's knobs and not the blinds.
+// numbers; this asserts nothing. Every run plays at Kitchen stakes, as the rest of the tuning tools
+// do, so a difference between rows is the hero's knobs and not the blinds. Stacks carry from hand to
+// hand and a busted seat re-buys the maximum, the way the table layer plays it.
 //   node --experimental-strip-types scripts/profile-grid.ts [tableId] [hands] [seed]
 import { castFor } from "../src/bots/cast.ts";
 import type { Profile } from "../src/bots/profile.ts";
@@ -38,7 +39,7 @@ console.error(`profile grid: ${grid.length} profiles, ${hands} hands each, table
 
 const rows = grid.map((hero, i) => {
   if (i > 0 && i % 10 === 0) console.error(`  ${i}/${grid.length} profiles done`);
-  const run = simulateTable([hero, ...cast], hands, seed);
+  const run = simulateTable([hero, ...cast], hands, seed, 15_000, true);
   const me = run.rows[0] as (typeof run.rows)[number];
   return {
     looseness: hero.looseness,

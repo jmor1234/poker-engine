@@ -46,6 +46,8 @@ export interface SeatStats {
   facedRaise: number;
   /** Mean thinkMs over every decision the seat took. */
   thinkMs: number;
+  /** How many times the seat was refilled to the buy-in after busting. Always zero on reset stacks. */
+  refills: number;
   /** The same seat split by mood. Only meaningful when the profile tilts. */
   hot: MoodStats;
   cold: MoodStats;
@@ -64,13 +66,18 @@ export interface TableStats {
 }
 
 /**
- * Play `hands` seeded hands with `decide` driving every seat, stacks reset each hand so the numbers
- * describe the profiles and not who happened to run good. Two rng streams: one deals, one decides,
- * so a change to how often the bots act does not reshuffle the cards they are dealt. The tuning
- * tool: read the absolute numbers, assert only the orderings.
+ * Play `hands` seeded hands with `decide` driving every seat. Two rng streams: one deals, one
+ * decides, so a change to how often the bots act does not reshuffle the cards they are dealt. The
+ * tuning tool: read the absolute numbers, assert only the orderings.
+ *
+ * `carry = false` resets every stack to `stack` before each hand, which describes the profiles and
+ * not who ran good. `carry = true` plays the game: a seat keeps what it ended the last hand with and
+ * a seat at zero re-buys the maximum, the way `advance` in `src/table.ts` refills a busted bot. Every
+ * seat re-buys here, the hero's seat included, so a carrying run measures win rate with unlimited
+ * re-buys; how a real bankroll survives is `scripts/bankroll-study.ts`'s job.
  */
-export function simulate(profiles: readonly Profile[], hands: number, seed: number, stack = 15_000): SeatStats[] {
-  return simulateTable(profiles, hands, seed, stack).rows;
+export function simulate(profiles: readonly Profile[], hands: number, seed: number, stack = 15_000, carry = false): SeatStats[] {
+  return simulateTable(profiles, hands, seed, stack, carry).rows;
 }
 
 /** Counter arrays are dense and index-safe here; these two say so once instead of at every use. */
@@ -85,6 +92,7 @@ export function simulateTable(
   hands: number,
   seed: number,
   stack = 15_000,
+  carry = false,
 ): { rows: SeatStats[]; table: TableStats } {
   const deal = seededRng(seed);
   const brain = seededRng(seed + 0x9e3779b9);
@@ -92,15 +100,23 @@ export function simulateTable(
   const bigBlind = 100;
   const zeros = () => new Array<number>(n).fill(0);
   // hot counters are a subset of the totals; cold is the difference
-  const count = { vpip: zeros(), pfr: zeros(), allIn: zeros(), showdown: zeros(), tilted: zeros(), faced: zeros(), net: zeros() };
+  const count = { vpip: zeros(), pfr: zeros(), allIn: zeros(), showdown: zeros(), tilted: zeros(), faced: zeros(), net: zeros(), refills: zeros() };
   const think = { total: zeros(), decisions: zeros(), hotTotal: zeros(), hotDecisions: zeros() };
   const hotCount = { vpip: zeros(), pfr: zeros() };
   let potTotal = 0;
   let showdownHands = 0;
   let bigPots = 0;
   let moods: Mood[] = new Array<Mood>(n).fill(0);
+  let stacks = profiles.map(() => stack);
 
   for (let h = 0; h < hands; h++) {
+    if (!carry) stacks = stacks.map(() => stack);
+    // the refill runs on both paths; on reset stacks nothing is ever at zero when it does
+    const dealt = stacks.map((s, i) => {
+      if (s > 0) return s;
+      add(count.refills, i);
+      return stack;
+    });
     const hot = profiles.map((p, i) => inMood(p, moods[i] ?? 0));
     const voluntary = new Array(n).fill(false);
     const raised = new Array(n).fill(false);
@@ -109,7 +125,7 @@ export function simulateTable(
     const thought = zeros();
     const decisions = zeros();
     let s = startHand(
-      { smallBlind: 50, bigBlind, button: h % n, seats: profiles.map((p) => ({ playerId: p.id, stack })) },
+      { smallBlind: 50, bigBlind, button: h % n, seats: profiles.map((p, i) => ({ playerId: p.id, stack: dealt[i] as number })) },
       deal,
     );
 
@@ -151,7 +167,7 @@ export function simulateTable(
       if (shown.includes(i)) add(count.showdown, i);
       if (faced[i]) add(count.faced, i);
       if (wasHot) add(count.tilted, i);
-      add(count.net, i, (s.seats[i]?.stack ?? stack) - stack);
+      add(count.net, i, (s.seats[i]?.stack ?? 0) - (dealt[i] as number));
       add(think.total, i, at(thought, i));
       add(think.decisions, i, at(decisions, i));
       if (wasHot) {
@@ -159,6 +175,8 @@ export function simulateTable(
         add(think.hotDecisions, i, at(decisions, i));
       }
     }
+
+    stacks = s.seats.map((seat) => seat.stack);
   }
 
   const over = (x: number, by: number) => (by > 0 ? x / by : 0);
@@ -176,6 +194,7 @@ export function simulateTable(
       net: at(count.net, i) / hands,
       facedRaise: at(count.faced, i) / hands,
       thinkMs: over(at(think.total, i), at(think.decisions, i)),
+      refills: at(count.refills, i),
       hot: {
         hands: hotHands,
         vpip: over(at(hotCount.vpip, i), hotHands),
