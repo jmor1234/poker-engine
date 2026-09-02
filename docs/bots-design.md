@@ -230,10 +230,11 @@ carrying, 70% of $500 rolls busting inside 2000 hands. Holding both sides flat s
 |---|---|---|
 | 40 vs 150 | -31.5 | -13.2 |
 | 80 vs 150 | -18.2 | not re-read |
-| 150 vs 150 | +16.7 | +12.3 |
+| 150 vs 150 | +16.7 | +16.7 (the same 100 seeds, identical) |
 | 250 vs 150 | +53.4 | not re-read |
 | 400 vs 150 | +101.3 | +11.3 |
 | 150 vs 400 | -48.1 | -16.5 |
+| stacks carry (the game) | -23.6, 70% busted | +4.3, 11% busted, median roll $559.50 from $500 |
 
 The cause was that both of the brain's stack-relative measures read the seat's own stack alone:
 `commit = toCall / me.stack` in section C, and the stack cap's 40% of `me.stack + me.handCommitted`
