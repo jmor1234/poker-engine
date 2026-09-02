@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The first walk found the table right and the bots wrong: they stack off 150 big blinds preflop with one pair, re-raise each other to $81 with nothing, and bet $8.33. This increment makes the baseline play poker and gives the Kitchen Table its five regulars, each a readable character. Overview section 5 is the spec; this is its first, smallest realisation.
+The first walk found the table right and the bots wrong: they stack off 150 big blinds preflop with one pair, re-raise each other to $81 with nothing, and bet $8.33. This increment makes the baseline play poker and gives the Kitchen Table its five regulars, each a readable character. Overview section 5 is the spec; this is its first, smallest realisation. The file has grown since: sections G to J and a cast for every rung, and where a later section overlaps an earlier one the later one is what ships.
 
 ## What matters
 
@@ -49,7 +49,7 @@ The bound is what makes the price weight safe to raise. Without it a shove sends
 
 Preflop the raise margin is one small step rather than 0.15, because Chen is already a raise-or-fold scale: Doyle raises the whole range he plays, and only Rita's bottom Chen point is a call. The window that does both is roughly 0.013 to 0.019. Move `BASE` or `BASE_LOOSENESS` and this margin has to be re-derived.
 
-Preflop the bar is quantized by Chen, so the five profiles are placed one Chen point apart: they open at Chen 8, 6, 5, 4 and 3, which is 11%, 26%, 43%, 52% and 67% of dealt hands before anyone folds to a raise. `looseness` 0.1, 0.4, 0.55, 0.7, 0.95 puts `20 * base` inside (7,8], (5,6], (4,5], (3,4] and (2,3]. Two profiles inside the same interval are the same preflop bot.
+Preflop the bar is quantized by Chen, so the five profiles are placed one Chen point apart: they open at Chen 8, 6, 5, 4 and 3, which is 11%, 26%, 43%, 52% and 67% of dealt hands before anyone folds to a raise. `looseness` 0.1, 0.4, 0.55, 0.7, 0.96 puts `20 * base` inside (7,8], (5,6], (4,5], (3,4] and (2,3]. Two profiles inside the same interval are the same preflop bot.
 
 - `s >= raiseBar` and `rng.next() < aggression`: raise or bet, unless the stack cap refuses the size.
 - `s < raiseBar`, nothing to call, and the bluff fires: bet (below).
@@ -96,15 +96,7 @@ All seven in `[0, 1]`, all required; `validateProfile` iterates every knob (fini
 
 Bot ids are persisted identity: they sit in every saved hand record and `resume` refuses a record whose seat ids differ. They stay exactly `bot-mel`, `bot-doyle`, `bot-rita`, `bot-sam`, `bot-yuki`, and a test pins the list. Changing one is a migration, not an edit.
 
-| Name | Blurb | looseness | aggression | bluff | stickiness | pace |
-|---|---|---|---|---|---|---|
-| Mel | Folds all night and shows you aces when she finally plays. | 0.1 | 0.3 | 0.0 | 0.25 | 0.35 |
-| Doyle | Raises when he plays and plays only what he can raise. | 0.4 | 0.7 | 0.1 | 0.5 | 0.45 |
-| Rita | Solid, patient, hard to read. | 0.55 | 0.5 | 0.08 | 0.62 | 0.6 |
-| Sam | Will call you down with anything that touched the board. | 0.7 | 0.15 | 0.03 | 0.78 | 0.15 |
-| Yuki | Bets, bets again, and sometimes has it. | 0.95 | 0.65 | 0.75 | 0.65 | 0.2 |
-
-Sam's stickiness is under 0.9 and Yuki's looseness is 0.95 rather than 0.85 because a price weight of 0.2 pulls harder than a tenth of looseness: at 0.9 against Yuki's stickiness, Sam ends up the looser of the two facing a big bet, which is not what the blurbs say. The gap in looseness covers the gap stickiness can open.
+Kitchen's knob values live with every other room's, in "The casts".
 
 ## Tests, with oracles the code does not own
 
@@ -117,7 +109,7 @@ Sam's stickiness is under 0.9 and Yuki's looseness is 0.95 rather than 0.85 beca
 - The stack cap, behaviourally: a deep bot already past the cap calls a further bet it is priced in for; a call at six to one crosses the cap; the same hand folds to a raise that would cross it at a worse price, where the bar alone would have continued; aces in that spot call.
 - Structural, in the random legality loop: every emitted size is integer cents and either snapped or the legal min or max; no decision crosses the stack cap unless the hand, the depth, the price or a crossing already made excuses it.
 - `scripts/bot-stats.ts` over the harness in `test/bots/simulate.ts`: the cast plus one extra seat play N seeded hands with `decide` for every seat, on two rng streams (one deals, one decides), and print per-profile VPIP, PFR, preflop all-in rate and showdown rate. This is the tuning tool; its absolute numbers are read, not asserted.
-- `test/bots-stats.test.ts` runs the same harness for 1500 hands, lazily on the first test that asks, and asserts the contract a retune must keep: VPIP inside Mel 3..20%, Doyle 10..30%, Rita 18..38%, Sam 32..60%, Yuki 42..72%; VPIP strictly ordered Mel < Doyle < Rita < Sam < Yuki; PFR/VPIP at least 0.5 for Doyle and Yuki and at most 0.35 for Sam; preflop all-in under 1% each at 150 BB; Sam's showdown rate the highest of the cast.
+- `test/bots-stats.test.ts` runs the same harness for 1500 hands, lazily on the first test that asks, and asserts the contract a retune must keep: VPIP inside Mel 3..20%, Doyle 10..30%, Rita 18..38%, Sam 32..60%, Yuki 42..72%; VPIP strictly ordered Mel < Doyle < Rita < Sam < Yuki; PFR/VPIP at least 0.5 for Doyle and Yuki and at most 0.35 for Sam; preflop all-in under 1% each at 150 BB; Sam's showdown rate the highest of the cast; the mean pot inside 23.5 to 30 BB (section I); Yuki hot in more than 10% of hands and Mel in under 5%.
 - `test/table.test.ts` and `test/play.test.ts` bust bots to exercise refills; those spots use `randomAction` with a think time drawn from the same rng, so replay still has the `thinkMs` channel to reproduce.
 
 ## Tilt and position
@@ -140,7 +132,7 @@ POSITION_WEIGHT = 0.05
 
 The term sits inside the cap: a hand of 0.92 or better still continues for any price from any seat. `raiseBar` moves with `bar`, as before. The stack cap and the bluff are untouched. It is one line applied identically on both streets.
 
-One Chen point at most, which is what makes it visible preflop. The shift is continuous but Chen is not, so what a seat is worth depends on where the bar already sits inside its point. The bar includes the price and the commitment of calling the blind, about 1.1 Chen points on top of `20 x base` (Mel 7.34, Doyle 5.66, Rita 4.82, Sam 3.46, Yuki 2.10), so Doyle really opens Chen 7 from a seat with no shift and Chen 8 under a shift of more than 0.24 of a point. In practice a full shift moves a profile one point tighter from every seat outside the blinds, where the cheaper price gives the point back, and a profile at zero opens the same range from every seat. That is the point of the knob: at the bottom of the ladder ignoring position is a flaw, and the ladder retune left Kitchen with only Mel reading the seat at all.
+One Chen point at most, which is what makes it visible preflop. The shift is continuous but Chen is not, so what a seat is worth depends on where the bar already sits inside its point. The bar includes the price and the commitment of calling the blind, about 1.1 Chen points on top of `20 x base` (Mel 7.34, Doyle 5.66, Rita 4.82, Sam 3.98, Yuki 2.52), so Doyle really opens Chen 7 from a seat with no shift and Chen 8 under a shift of more than 0.24 of a point. In practice a full shift moves a profile one point tighter from every seat outside the blinds, where the cheaper price gives the point back, and a profile at zero opens the same range from every seat. That is the point of the knob: at the bottom of the ladder ignoring position is a flaw, and Kitchen is where most of the room does not read the seat, Mel at 0.8 and Rita at 0.45 against three who are at 0.1 or under.
 
 Knob `position` in `[0, 1]`: 0 never looks at the seat, 1 the full point.
 
@@ -167,7 +159,7 @@ Knob `tilt` in `[0, 1]`: 0 never tilts, 1 tilts hard and long.
 | Sam | 0.05 | 0.4 |
 | Yuki | 0.05 | 1.0 |
 
-Position is a new dimension of play, and it costs the tight end of the cast range they never had to spare: with no shift Mel plays about 5.8% of hands against what was a 5% band floor, and Doyle at a full point sat on his 12% floor. Turning the knob down until the old floors held (Mel 0.2, Doyle 0.35) made the rock read the seat less than the maniac, which is the knob lying. So the floors moved with the increment, deliberately and here: Mel 3%, Doyle 10%. The bands still forbid drift; they were re-derived once, for a cause the doc names. The ladder retune later dropped everyone but Mel toward zero, because Kitchen is the room where nobody reads the seat; Kitchen's VPIPs rose inside the same bands and the bands did not move again.
+Position is a new dimension of play, and it costs the tight end of the cast range they never had to spare: with no shift Mel plays about 5.8% of hands against what was a 5% band floor, and Doyle at a full point sat on his 12% floor. Turning the knob down until the old floors held (Mel 0.2, Doyle 0.35) made the rock read the seat less than the maniac, which is the knob lying. So the floors moved with the increment, deliberately and here: Mel 3%, Doyle 10%. The bands still forbid drift; they were re-derived once, for a cause the doc names. The ladder retune later left Mel's 0.8 alone, halved Rita to 0.45 and dropped Doyle, Sam and Yuki to 0.1 or under, because Kitchen is the room where hardly anyone reads the seat; Kitchen's VPIPs rose inside the same bands and the bands did not move again.
 
 Rita is the one who does not tilt; Yuki does nothing else; Mel tilting is the one surprise the table can offer, and rare, because she rarely loses a big pot.
 
@@ -178,11 +170,11 @@ Both knobs are required, so every `Profile` literal (the cast, the harness guest
 - Position: `behind` on hand-authored seats, six handed: first to act preflop has five behind, the big blind zero, the button zero postflop, folded and all-in seats not counted, and nothing counted once a raise is faced. Doyle's knobs with `position` 1 fold K-Jo (Chen 7, the top of the range he opens) first to act where the same knobs with `position` 0 play it: that contrast is the assertion. The spot names the shift explicitly because Doyle's own position is 0.1 since the ladder retune. That he still opens it folded around in the small blind is a plain sanity check and not a second contrast, because a bot with no shift opens there too.
 - Tilt: `afterHand` with a loss under 25 BB leaves a cold mood cold and counts a hot one down; at 25 BB sets `round(6 * tilt)`, 0 for `tilt` 0; a second big loss restarts rather than adds; a winner is never tilted. `inMood` at 0 returns the same object; hot at `tilt` 1 is looseness and aggression +0.25 clamped, pace down 0.125, and the output passes `validateProfile` over a grid including pace 0 and looseness 1. Behaviourally: a hot Mel calls K-Jo in the small blind of a limped pot where the cold Mel folds it, with `position` zeroed on both, because Mel's seat shift is worth more than her tilt and the seat is not what that spot is about.
 - The random legality loop runs with a `position` 1 profile and a hot cast member among its profiles, so the shifted bar and the mood branch carry the same structural assertions as everything else.
-- The harness carries moods, so the cast table describes the bots as they play, and prints a `tilted` column (fraction of hands played hot), read and not asserted. The bands in `test/bots-stats.test.ts` must not break: they do not prove position or tilt works, the spots do, but if either breaks a band or the ordering, `POSITION_WEIGHT`, the tilt constants or the cast values move first; a band moves only with a written reason, as the position floors did. Stats are read after position lands and again after tilt.
+- The harness carries moods, so the cast table describes the bots as they play, and prints a `tilted` column (fraction of hands played hot), read there and banded once in `test/bots-stats.test.ts`: Yuki over 10% of hands, Mel under 5%. The bands in `test/bots-stats.test.ts` must not break: they do not prove position or tilt works, the spots do, but if either breaks a band or the ordering, `POSITION_WEIGHT`, the tilt constants or the cast values move first; a band moves only with a written reason, as the position floors did. Stats are read after position lands and again after tilt.
 
 ## Draws
 
-The ladder retune found the brain's ceiling and named its cause: the only edge in it was preflop tightness and the only liveliness was a bluff that ignored the board, so no room could be hard for a calling station and hard for a tight player at once, and the top three rungs did not separate. The same fact is what a person finds in twenty hands: a bot's bet means a made hand. This section is the one thing that fixes the cause.
+The brain's only edge was preflop tightness and its only liveliness was a bluff that ignored the board, so a bot's bet meant a made hand and no room could be hard for a calling station and hard for a tight player at once. Grading a draw as what it is worth is the fix.
 
 ### I. Draws
 
@@ -275,7 +267,7 @@ big blind opponent the bound is 150 and the cap holds at 60. And a deep seat now
 opponent's shove the way the short seat does: facing 30 big blinds all in with 150 behind, `commit`
 is 1, the bar sits at its 0.9 bound, and only aces call. That is the same answer this brain already
 gives with 30 big blinds against 30, so it is not new, but the change has spread it to seats that
-used to call. The commit weight is the first thing the retune under carrying reads should look at.
+used to call.
 
 ### Tests
 
@@ -323,196 +315,54 @@ The lobby made the ladder real and left every rung seating the same five regular
 2. One mechanism: `castFor(tableId)` returns the table's five, in seat order 1..5. The brain is untouched; the knobs already exist.
 3. Ids are persisted identity across every rung: `bot-<name>` with lowercase names, unique across the whole ladder, pinned by a test, never reused. Kitchen keeps its five exactly.
 
-### The ladder, measured
+### What the studies taught
 
-Everything in this section was read with every stack reset to 150 big blinds before every hand, which
-is what `simulateTable` did until the harness learned to carry. The game does not play that way: the
-table layer keeps a stack from hand to hand and refills a bot only when it busts to zero. The two
-disagree about the same player at the same table. The solid hero at the Kitchen is +16.7 BB/100 on
-reset stacks and -23.6 BB/100 with stacks carrying, where 70% of $500 rolls bust inside 2000 hands.
-Holding both sides flat says why: at 40 BB against 150 the hero is -31.5, at 150 against 150 he is
-+16.7, at 400 against 150 he is +101.3, and at 150 against 400 he is -48.1. The brain measured
-`commit` and the stack cap against its own stack alone, so whoever was deeper won out of all
-proportion, and in the game stacks drift after every pot. Every tuning pass to here (the casts, the
-retune, draws) was read at exactly equal stacks and could not see it.
+Four tools measure the casts. `scripts/ladder-study.ts` sits a hero in seat 0 against every room;
+`scripts/profile-grid.ts` sweeps sixty hero profiles against one room; `scripts/bankroll-study.ts`
+plays a roll from the welcome gift at the Kitchen; `npm run bots:stats` prints one room's per-seat
+rates. Every rung plays at Kitchen stakes in all of them, so a difference between two rooms is the
+players and not the blinds.
 
-So the tables below are superseded. They are kept as the record of what was aimed at and what the
-equal-stack brain produced; they will be rewritten once, by the retune that follows the
-effective-stack change, and not patched before then.
+All four carry stacks from hand to hand, and a seat that busts re-buys the table maximum, the hero's
+seat included. `bankroll-study` is the exception that makes it honest: there the hero re-buys from a
+bankroll and leaves when the bankroll is gone. A carrying run is high-variance, because a seat can
+ride a stack it won for hundreds of hands. So a single seed is noise, and any claim about the
+ordering of the rungs has to be a claim about many seeds, or better, about bankroll trajectories.
 
-The carrying baseline, on the brain as it stands before that change. From $500 at the Kitchen,
-`scripts/bankroll-study.ts` at 100 runs of up to 2000 hands: -23.6 BB/100 and 70% of rolls busted.
-And `npm run bots:stats -- 2000 1`, which now carries, at the Kitchen:
+What the studies have taught, and what a tuner should not have to learn again:
 
-| Bot | VPIP | PFR | preflop all-in | showdown | tilted |
-|---|---|---|---|---|---|
-| Mel | 4.8% | 1.9% | 0.0% | 3.9% | 1.6% |
-| Doyle | 12.8% | 8.8% | 0.1% | 4.3% | 3.5% |
-| Rita | 16.7% | 8.2% | 0.3% | 5.1% | 1.8% |
-| Sam | 30.4% | 5.9% | 0.0% | 12.4% | 3.9% |
-| Yuki | 60.6% | 41.4% | 0.0% | 14.9% | 21.4% |
-| Guest | 13.5% | 7.3% | 0.1% | 5.0% | 5.1% |
+- The only preflop edge in this brain is tightness. Every hero with looseness 0.6 or more lost at the
+  Kitchen, and postflop the brain exploits nobody, so a room of nothing but tight players is a room
+  where nothing happens and nobody can win in it.
+- Raw-frequency bluffing makes a room lively, and a calling station beats it: the bluff is a
+  probability whatever the board, so a room built on it pays anyone who only calls. Hence the cap,
+  nobody above 0.5 and one bluffer per room above 0.35, asserted in `test/casts.test.ts`.
+- A room cannot be hard for a station and hard for a tight player at once while a bot's bet only ever
+  means a made hand. Draws (section I) are the answer to that half of it and they worked, but they
+  did not separate the top three rooms either. Separating those needs the brain to fold to strength
+  or to read a range, and neither is a knob.
+- Every number read before 2026-09-01 came from a harness that reset every stack before each hand,
+  which hid the depth effect section J describes. None of it is a target now, which is why the hero
+  lines and rung bands the retune aimed at are no longer written here.
+- The shape a retune keeps is deterministic and the tests hold it: across rungs 1..8 cast means,
+  aggression and position non-decreasing, stickiness and tilt non-increasing; looseness free; and in
+  every room a looseness spread of at least 0.15 spanning at least two Chen steps.
+- Pot floors and sink counts (a member under -10 BB/100 is a sink, and none under -30) were design
+  intentions, read on the equal-stack harness. Whether they still hold is re-read under carrying
+  stacks whenever the ladder is next tuned.
 
-Every seat plays tighter than the reset run prints, because a stack that has drifted down makes every
-call a larger share of it and the commit term lifts the bar. That is the effect the next change is
-about, seen from the other side.
+The first tuning item is the commit weight. At `commit` 1 the bar pins at its 0.9 bound, so a seat
+folds everything but aces to a shove for the whole effective stack. That is the shipped brain's
+answer to a short opponent's all-in, at every depth (section J), and it is the knob to look at before
+any cast knob moves.
 
-And the same reads with the effective stack in (section J), which are where the retune starts.
-`scripts/bankroll-study.ts` at 200 runs of up to 2000 hands, the same 200 seeds either way: -22.2
-BB/100 and 67.0% of rolls busted before, +3.8 BB/100 and 10.5% busted after. `npm run bots:stats --
-2000 1` at the Kitchen, carrying: Mel 6.3% VPIP, Doyle 14.5%, Rita 19.8%, Sam 32.6%, Yuki 58.9%,
-Guest 15.7%, with preflop all-in at 0.1% for every seat.
-
-One carrying `ladder-study` seed at 50000 hands says the ordering has to be re-measured, not
-re-checked: the solid hero reads 79.6 / -8.7 / -3.9 / -11.5 / 59.7 / 38.0 / -1.5 / -4.8 up the rungs,
-which is not an ordering, it is noise. A carrying run lets one seat ride a stack it won, so a single
-seed swings many times wider than the 5 BB/100 the reset study carried, and the hero re-buys where a
-bankroll would have left. What does survive one seed is the station hero, punished at every rung
-(-25.7 to -35.3), and the pots, which are bigger everywhere. The retune reads six seeds, and the
-tables below get rewritten from them.
-
-The first cut of the casts followed a curve of "fewer flaws up the ladder", read as tighter and more aggressive. `scripts/ladder-study.ts` (a fixed hero against every room), `scripts/profile-grid.ts` (sixty hero profiles against a room) and `scripts/bankroll-study.ts` (a roll played from $500) measured what that produced, and it was wrong in three ways that a walk could not have shown:
-
-- Kitchen paid a solid hero +4 BB/100 and Back Room +11: the first step up was a step down. Kitchen had one sink (Sam, -26) and three tight players plus Doyle (+20) competing for him; the hero faced a raise in 44% of hands there against 21% in Back Room.
-- From $500 at Kitchen, 72% of solid-hero rolls busted below $60 inside 2000 hands. A +4 edge does not survive poker variance on a 500 BB roll; the loop failed at step one.
-- Above Club nobody won and nobody lost. Nosebleeds played 10% VPIP with 6.5 BB pots and a 5% showdown rate: five nits, the best hero profile +2. In this brain the only reliable edge is preflop tightness (every hero with looseness 0.6 or more lost at Kitchen; postflop it exploits nobody), so a room of tight players is a room where nothing happens.
-
-Two facts from the study set the new shape. A room's edge for solid play is its sink money divided by the solid players competing for it. And a maniac is close to break-even against tight players in this brain (Yuki -3 at Kitchen), so a loose-aggressive room is near zero-sum among itself, plays big pots, and pressures a tight hero through the blinds: hard and alive, where a tight room is hard and dead. So the ladder's axis is not tightness alone. It is: sinks thin out going up, position and aggression sharpen, stickiness falls and tilt fades. Looseness was left free in the first pass and the top came out looser than the middle; under the bluff cap it is not free any more, because looseness is what a tight hero beats, and the top rooms ended up the tightest on the ladder.
-
-Targets, for the solid hero (`looseness 0.4, aggression 0.7, bluff 0.1, stickiness 0.2, position 1, tilt 0`) at 50000 hands seed 1 in `ladder-study`:
-
-| Rung | hero BB/100 | mean pot (BB) | sinks (a member under -10) | The room |
-|---|---|---|---|---|
-| 1 Kitchen | +10 to +14 | 15+ | two | Soft: two who pay, one who raises, nobody sharp |
-| 2 Back Room | +8 to +12 | 15+ | two | Still soft, one seat that reads position |
-| 3 Grind | +5 to +8 | 13+ | one | Grinders, one gambler paying them |
-| 4 Club | +2 to +5 | 12+ | one | Competent, one gambler still paying |
-| 5 Society | 0 to +3 | 12+ | none under -10 | Nobody gives it away |
-| 6 Vault | -3 to +1 | 11+ | none | Aggressive pressure begins, and nobody pays you off |
-| 7 Whale | -5 to -1 | 11+ | none | Fast, relentless, and cheap to leave |
-| 8 Nosebleeds | -8 to -3 | 11+ | none | The brain at its hardest |
-
-The first pass at these targets hit every band by giving the top rooms bluff knobs of 0.5 to 0.72, and a second look with the station hero (Sam's knobs) showed why that is wrong: the brain's bluff is a raw frequency whatever the board, so a player who calls everything went from -29 BB/100 at Nosebleeds to -3.5. The elite room was beaten by calling. So two more constraints: bluff is capped at 0.35 for every member, with one designated bluffer per room allowed up to 0.5 (Yuki at Kitchen included), and the station hero must lose at least 10 BB/100 at every rung from High Society up. Pot size at the top comes from wide, aggressive value betting, and its floor there is 11 BB rather than 14. Targets are confirmed on two seeds at 50000 hands, because the top three rungs sit inside single-seed noise.
-
-The second pass held that cap and measured what it costs. Bluff turned out to be nearly free for the solid hero and
-expensive against the station: taking the top rooms from bluff 0.64 down to the cap moved the solid hero by under a big
-blind a hundred and moved the station hero from -3.5 to worse than -25. What the cap costs is the top of the ladder. In
-this brain the solid hero's profile is close to the optimum, so no room of five takes much off him: a room of near
-copies of him holds him to about -1.4 BB/100 and plays a 5 BB pot, and no room measured with a pot of 11 BB or more
-held him below 0. Rungs 6, 7 and 8 land at about +0.5, +2 and +2 against bands asking for -3 to +1, -5 to -1 and -8 to
--3: only the Vault reaches its band, and it reaches it from above.
-The retune closed there. The design is the ordering of the rooms and what each one feels like, and both hold: the
-six-seed line falls from the Kitchen to the Vault, the sinks sit where the targets put them, a station is punished
-everywhere above the Club, and every pot clears its floor. The rung 7 and 8 bands stay in the table as a record of what
-was aimed at.
-
-Then draws landed (section I), and the question they were meant to answer has an answer: no, draws do not separate the
-top three. Every room got livelier and every room got easier. The six-seed solid line went from 11.8 / 11.0 / 6.6 / 4.8
-/ 3.3 / 0.5 / 2.1 / 1.8 to 14.6 / 13.3 / 6.9 / 5.4 / 6.5 / 0.7 / 3.6 / 2.9, and the mean pot rose at every rung, from
-20.4 to 23.3 at the Kitchen and from 11.2 to 11.6 at the Nosebleeds. The whole line moved up rather than the top moving
-down, and the Vault, the Whale and the Nosebleeds still sit inside 3 BB/100 of each other in an order the six-seed mean
-does not defend. The reason is now clear and is not the one the retune guessed. Semi-bluffing costs a room money
-against a hero who is himself semi-bluffing and priced correctly: draws gave the casts a second way to put chips in
-with the worst of it, and the hero, whose bar prices a draw exactly as theirs does, collects. What draws bought is the
-thing they were also for: a bot's bet no longer means a made hand, the showdown rate at the Kitchen table went from
-25.9% to 28.6%, and High Society went from +3.3 to +6.5 because a room that calls a hero's draws down pays for them.
-What no draw fixes is that the solid hero has no flaw for a room of five to exploit. Separating the top three needs the
-brain to punish something the hero does, which means folding to strength or reading a range, and neither is a knob.
-Pot size at the top comes from looseness between 0.55 and 0.75 crossed with aggression from 0.85 to 0.98, and from
-stickiness: a room that calls plays a bigger pot without paying the hero any more than a room that folds.
-
-One more thing the second pass measured: a single 50000-hand seed carries a standard error near 5 BB/100 on the hero's
-line, which is as wide as most of the bands. So the numbers below are read at six seeds, and the ladder's ordering is a
-statement about that mean. It does not hold seed by seed, and a retune that chases one seed is chasing noise.
-
-Also at every rung: preflop all-in under 1% for every seat, no member under -30 (a sink is a person, not a fountain, and Bruno breaks it after draws, noted below), and every member's knobs inside `[0, 1]` with the cast's looseness spread at least 0.15 so a read exists. The mean pot column is what keeps the top rooms alive. The numbers are read at 50000 hands, where the same cast over six seeds spans about 6 BB/100 at the tight rooms and more at the loose ones, so a target is a band and a room that lands one point outside is retuned only if the ordering breaks.
-
-The deterministic shape a retune must keep, across rungs 1..8 cast means: position non-decreasing, aggression non-decreasing, stickiness non-increasing, tilt non-increasing. Looseness is not constrained. The Chen mapping (`ceil(7.9 - 5.6 x looseness)`, steps at 0.339 / 0.518 / 0.696 / 0.875) still applies, and every cast spans at least two steps.
-
-`pace` is free at every rung: it is character, not skill. The brain's ceiling is still the brain: draws are in it now (section I), multiway and equity against a range are not. Draws raised every room's pot and lowered nobody's ceiling; the next thing that could is the brain learning to fold to strength.
-
-### What the rungs play like
-
-`node --experimental-strip-types scripts/ladder-study.ts 50000 <seed>` for seeds 1 to 6, read after draws: the solid
-hero and the station hero in seat 0 against each cast, every rung at Kitchen stakes and 150 big blinds, so a difference
-between two rows is the players and not the blinds. Two single seeds are shown beside the means because neither one is
-the ladder: the shape is the six-seed mean, and the two seeds show how far a single run wanders from it.
-
-| Rung | solid s1 | solid s2 | station s1 | station s2 | mean pot (BB) | solid, six seeds | station, six seeds |
-|---|---|---|---|---|---|---|---|
-| 1 Kitchen | 12.0 | 15.4 | 7.6 | 4.7 | 23.3 | 14.6 | 2.6 |
-| 2 Back Room | 6.2 | 16.4 | -26.1 | -23.1 | 18.7 | 13.3 | -24.9 |
-| 3 Grind | -1.4 | 10.9 | -33.4 | -18.2 | 15.0 | 6.9 | -26.5 |
-| 4 Club | -0.5 | 8.4 | -26.8 | -30.9 | 13.3 | 5.4 | -35.9 |
-| 5 Society | 7.5 | 7.2 | -29.9 | -31.7 | 14.9 | 6.5 | -29.4 |
-| 6 Vault | -1.6 | 2.7 | -30.2 | -29.7 | 12.1 | 0.7 | -30.9 |
-| 7 Whale | 0.5 | 4.8 | -35.0 | -33.1 | 11.7 | 3.6 | -33.7 |
-| 8 Nosebleeds | 1.9 | 5.5 | -32.8 | -22.2 | 11.6 | 2.9 | -32.2 |
-
-The mean pot column is the six-seed mean and is tight: no rung's pot moves by more than 0.5 BB across the six runs. The
-solid and station columns are not tight, which is the point of showing them; a single seed carries a standard error
-near 5 BB/100.
-
-The station hero is the criterion the bluff cap was written for, and draws left it met with room to spare: from High
-Society up he loses 29 to 34 BB/100 on the six-seed mean, and no single seed above the Back Room lets him off better
-than -18. The mean pot clears its floor at every rung and is a big blind or two larger everywhere than it was before
-draws. The solid hero's six-seed line falls from the Kitchen to the Vault with one inversion, High Society at +6.5
-sitting above Club Level at +5.4, and rungs 5, 7 and 8 now sit above their bands rather than in or near them. The bands
-stay written as the record of what was aimed at; what this brain reaches is above them, for the reason set out above.
-
-The solid hero's six-seed VPIP is flat at 10.3% to 11.5%: he plays his own game everywhere, and what changes is what
-the room does to it. The faced-raise column is the pressure: 48% at the Kitchen, where Yuki raises everything, then 24%
-through the middle and 30% at the top.
-
-Every seat of the seed 1 run, BB/100, in seat order:
-
-| Rung | hero | 1 | 2 | 3 | 4 | 5 |
-|---|---|---|---|---|---|---|
-| 1 Kitchen | 12.0 | Mel 7.9 | Doyle 18.6 | Rita -0.3 | Sam -11.9 | Yuki -26.4 |
-| 2 Back Room | 6.2 | Bruno -31.6 | Faye -19.1 | Otto 18.6 | Cleo 6.8 | Hank 19.1 |
-| 3 Grind | -1.4 | Vance -20.4 | Tess -3.6 | Junie 0.2 | Pike 9.5 | Aldo 15.6 |
-| 4 Club | -0.5 | Delia -20.0 | Rourke 3.0 | Kit -3.8 | Nils 13.2 | Beatrix 8.0 |
-| 5 Society | 7.5 | Ingrid -0.5 | Casper -5.8 | Odile 2.8 | Marek -2.8 | Thane -1.2 |
-| 6 Vault | -1.6 | Solveig 2.0 | Emil -4.8 | Petra -0.3 | Auguste -1.4 | Wren 6.0 |
-| 7 Whale | 0.5 | Bram -4.1 | Nikita 3.8 | Hollis -3.6 | Zaid -3.0 | Lucia 6.4 |
-| 8 Nosebleeds | 1.9 | Adair -5.5 | Roshan 1.7 | Yvette -3.6 | Colm -0.6 | Ines 6.1 |
-
-The sinks are still where the targets ask for them: two at the Kitchen, two at the Back Room, one at the Grind, one at
-the Club, none from High Society up. No seat goes all in preflop in as much as 0.05% of hands. One constraint broke:
-Bruno reads -31.6 on this seed, past the -30 floor that says a sink is a person and not a fountain, because a loose
-tilter who now calls his draws down pays for all of them. It is recorded rather than retuned: draws changed no cast
-knob, and a knob pass to bring Bruno back over the floor belongs to whatever increment next touches the casts.
-
-Rungs 6, 7 and 8 are close together because that is the brain's ceiling and the tuning found the edge of it. The hero
-has no flaw to exploit and no room can out-play him by much, so what separates the top three is small, and after draws
-it is smaller and no longer ordered even on the six-seed mean. The ordering that is the design holds from the Kitchen
-down to the Vault; above the Vault there is one room, played three ways.
-
-Cast means from `npm run bots:stats -- 2000 1 <tableId>`, the five regulars, the harness guest excluded. Read at
-authoring time, not asserted; these move whenever a constant in sections A to I does.
-
-| Rung | VPIP | PFR | showdown | tilted |
-|---|---|---|---|---|
-| 1 Kitchen | 29.9% | 16.0% | 10.9% | 11.2% |
-| 2 Back Room | 25.9% | 11.9% | 10.8% | 6.8% |
-| 3 Grind | 20.3% | 11.4% | 6.9% | 5.0% |
-| 4 Club | 18.1% | 13.0% | 3.3% | 4.3% |
-| 5 Society | 19.9% | 15.3% | 3.2% | 3.0% |
-| 6 Vault | 17.6% | 14.7% | 2.2% | 2.0% |
-| 7 Whale | 17.3% | 15.2% | 2.2% | 1.6% |
-| 8 Nosebleeds | 17.2% | 15.4% | 2.0% | 1.1% |
-
-Under the bluff cap the top rooms are tight and aggressive rather than wide: VPIP falls from 29.9% to 17.2% and PFR
-holds near 15% while the showdown rate collapses from 10.9% to 2.0%. That is the whole difference between the bottom of
-the ladder and the top in this brain. What keeps the top rooms from being the dead nit rooms of the first cut is
-stickiness: the ladder's stickiness still falls all the way up, from 0.64 to 0.45, but it never goes near zero, and
-that is what holds the pot at 11 BB with a 17% range. Draws moved this table only where they should: VPIP and PFR are
-preflop and did not move, and the showdown rate is up at every rung because bots now play their draws to the river.
-
+The history, if it is ever wanted: the pre-retune casts are at commit `61e5ea6`, the pre-draws brain
+at `5caaece` and the equal-stack brain at `9c258e8`, and the git history of this file holds the
+superseded tables.
 
 ### The casts
 
-`src/bots/cast.ts` holds `CASTS`, one entry per `LADDER` id; `CAST` is the Kitchen entry under its old name so everything written before the ladder still reads. `castFor(tableId)` checks `Object.hasOwn` and throws its own error, so `constructor` is an unknown table and not a function. Knobs were authored first and the stats above read against them; names and blurbs were written last, against the settled numbers. A blurb names the flaw (low rungs) or the style (high rungs) the knobs make true, in the voice of a regular describing them to a newcomer, and never names a knob.
+`src/bots/cast.ts` holds `CASTS`, one entry per `LADDER` id; `CAST` is the Kitchen entry under its old name so everything written before the ladder still reads. `castFor(tableId)` checks `Object.hasOwn` and throws its own error, so `constructor` is an unknown table and not a function. Knobs were authored first and read against the studies; names and blurbs were written last, against the settled numbers. A blurb names the flaw (low rungs) or the style (high rungs) the knobs make true, in the voice of a regular describing them to a newcomer, and never names a knob.
 
 Columns are looseness, aggression, bluff, stickiness, pace, position, tilt.
 
@@ -600,11 +450,11 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt.
 
 - A resumed sitting's bots are whoever its records say sat: `currentSession` takes the seat ids from the first saved record when there is one, and from `botsAt(table)` only for a sitting with no hand yet. `resume` still refuses records that disagree with each other. This is what makes the change safe for any sitting already open at a non-Kitchen table with Kitchen's faces, and it is the truthful source anyway. `currentSession(store, account, botsAt)` is the one signature change; the play tests pass a `() => ids` adapter. `sitDown` stays array-shaped, and `sit` seats `castFor(table.id)`.
 - `app/table/Table.tsx`: `const members = session.seats.slice(1).map((s) => memberOf(s.playerId))` once, used for profiles, moods, names and blurbs alike. The screen resolves the sitting's own stored seat ids rather than the current table's cast, for the same reason `currentSession` does: a resumed sitting seats whoever its records say sat, and the screen must show those faces. `memberOf(id)` is a lookup across every cast (ids are unique ladder-wide) and throws its own error on an unknown id.
-- `scripts/bot-stats.ts`: usage `npm run bots:stats -- [hands] [seed] [tableId]`, default `kitchen`. The harness plays every rung at Kitchen stakes and 150 BB, which is exactly why a difference there is the players and not the blinds. Its numbers are read, not asserted.
+- `scripts/bot-stats.ts`: usage `npm run bots:stats -- [hands] [seed] [tableId]`, default `kitchen`. Stacks carry from hand to hand and a busted seat re-buys the maximum, and every rung plays at Kitchen stakes, which is exactly why a difference there is the players and not the blinds. Its numbers are read, not asserted.
 
 ### Tests
 
-`test/casts.test.ts`, one file, deterministic throughout. It does not restate the knob table: a band per knob per rung was the same numbers written twice, and it went out with the retune. What is asserted is identity, the shape across rungs, and one behavioural case. The Chen step is the arithmetic the looseness boundaries came from (`ceil(7.9 - 5.6 * looseness)`, checked against the boundaries section C lists).
+`test/casts.test.ts`, one file, deterministic throughout. It does not restate the knob table: a band per knob per rung is the same numbers written twice. What is asserted is identity, the shape across rungs, and three behavioural cases. The Chen step is the arithmetic the looseness boundaries came from (`ceil(7.9 - 5.6 * looseness)`, checked against the boundaries section C lists).
 
 - Ids: the forty pinned literally as one list in room order, so a rename or a reshuffle fails; each `bot-` plus the lowercase name; `CAST` is the Kitchen array; every `LADDER` id has a cast of five; no member in two casts; `castFor` and `memberOf` both throw on an unknown id and on `constructor`.
 - Names: one word each, unique across all forty, no two in a room sharing a first letter.
@@ -613,8 +463,8 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt.
 - The shape, across rungs 1..8 cast means: aggression and position non-decreasing, stickiness and tilt non-increasing, equality allowed. Looseness is not constrained and no longer falls.
 - Seating, in `test/play.test.ts`: `join` seats `castFor(table.id)` in order for every table; a sitting with a hand behind it resumes with the ids its records name even when the table's cast says otherwise; and a sitting whose second record seats a different five is refused by `currentSession` (`seat identity changed`), never folded into a stack.
 - The bluff cap: nobody above 0.5, and at most one member of a room above 0.35. This is the constraint the station criterion turns on, so it is asserted rather than left to the tables.
-- The behavioural cases, two of `ladder-study`'s heroes in seat 0 against three rooms for 30000 seeded hands through `test/bots/simulate.ts`, lazily on the first test that asks: the Nosebleeds' mean pot is at least 10 big blinds (measured 11.9), the station hero loses at least 20 BB/100 at the Nosebleeds (measured -39.9 here, -32.2 on the six-seed mean at 50000 hands), and no seat in any of the three goes all in preflop in as much as 1% of hands. Each margin is several standard errors inside what is measured. The solid hero's Kitchen-over-Nosebleeds margin was asserted through the retune and is not any more: it is 11.7 BB/100 on the six-seed mean and a single 30000-hand seed cannot see it, so it is read from the tables above and protected by the deterministic shape.
-- The Kitchen contract test (`test/bots-stats.test.ts`) is unchanged and still green through both retunes. Kitchen's knobs moved again in the second one (Doyle, Sam and Yuki all got stickier) and every band still holds; no band was re-derived.
+- The behavioural cases, two of `ladder-study`'s heroes in seat 0 against Kitchen, High Society and the Nosebleeds for 30000 seeded hands through `test/bots/simulate.ts`, lazily on the first test that asks: the Nosebleeds' mean pot is at least 10 big blinds (11.9 as it runs), the station hero loses at least 20 BB/100 at the Nosebleeds (-39.9 as it runs), and no seat in any of the three goes all in preflop in as much as 1% of hands. Each margin is several standard errors inside what is measured. The solid hero's climb from the Kitchen to the Nosebleeds is not asserted: it is smaller than one seed's noise, so the deterministic shape above is what protects it.
+- Kitchen's knobs answer to the contract test (`test/bots-stats.test.ts`) as well as to this file: a cast edit that breaks one of its bands is retuned, and a band moves only with a written reason.
 - The walk: Back Room's faces and blurbs on the screen, one hand that reads like a blurb, then the lobby again.
 
 ### Decisions

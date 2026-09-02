@@ -9,7 +9,7 @@ Two commits. The first makes the server able to name the table and resume a topp
 ## What matters
 
 1. Choosing a table and a buy-in, topping up, re-buying after a bust, and leaving all move money through the existing ledger with the existing keys. No new kind of entry, no new invariant.
-2. The server still owns the sitting: it must be able to name the table and the stack from stored state alone. Today it cannot name the table (`currentSession` takes it from the caller) and refuses a topped-up sitting.
+2. The server still owns the sitting: it must be able to name the table and the stack from stored state alone. Before this increment it could not name the table (`currentSession` took it from the caller) and refused a topped-up sitting.
 3. The lobby is the ladder. Eight cards, one tap, the affordable ones live. Progress is where you stand on it.
 
 ## Storage: the join entry names the table
