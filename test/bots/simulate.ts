@@ -63,6 +63,8 @@ export interface TableStats {
   showdown: number;
   /** Fraction of hands whose pot reached BIG_POT_BB. */
   bigPot: number;
+  /** Every seat's stack after the last hand, in seat order. The chips the run leaves on the table. */
+  finalStacks: number[];
 }
 
 /**
@@ -218,6 +220,7 @@ export function simulateTable(
       meanPot: potTotal / hands,
       showdown: showdownHands / hands,
       bigPot: bigPots / hands,
+      finalStacks: [...stacks],
     },
   };
 }

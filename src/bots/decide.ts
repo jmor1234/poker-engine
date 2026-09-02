@@ -59,7 +59,10 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng): Decision {
   const s = strength(view);
 
   const price = toCall > 0 ? toCall / (view.pot + toCall) : 0;
-  const commit = toCall > 0 ? toCall / Math.max(1, effectiveStack(view, me) - me.handCommitted) : 0;
+  // the share of what is still at risk, so commit stays inside [0, 1]: a seat with as much in as the
+  // effective stack has nothing left to risk and reads 0, not a floored denominator's huge number
+  const atRisk = Math.max(0, effectiveStack(view, me) - me.handCommitted);
+  const commit = atRisk > 0 ? Math.min(toCall, atRisk) / atRisk : 0;
   // normalised by the opponents dealt in, so the shift measures the seat and does not jump back to
   // the full point once the field folds
   const seatShift = POSITION_WEIGHT * profile.position * (behind(view) / Math.max(1, view.seats.length - 1));
@@ -314,11 +317,12 @@ function size(view: PlayerView, to: number, r: { min: number; max: number }, me?
 }
 
 /**
- * The most this seat can win or lose in the hand: its own starting stack, bounded by the largest
- * starting stack among opponents who have not folded. An all-in opponent counts, and counts for the
- * whole shove: its `stack` is zero and its `handCommitted` is what it put in. Both stack-relative
- * measures in the brain read this, so a 400 big blind seat against 150 big blind opponents answers
- * to 150, which is all the money there is to play for.
+ * This seat's starting stack, `me.stack + me.handCommitted`, bounded by the largest starting stack
+ * among opponents who have not folded. An all-in opponent counts, and counts for the whole shove:
+ * its `stack` is zero and its `handCommitted` is what it put in. Both stack-relative measures in the
+ * brain read this, so a 400 big blind seat against 150 big blind opponents answers to 150, which is
+ * the money there is to play for. It is not the most the seat can win or lose: it ignores dead money
+ * from folded seats and sums nothing multiway, so three 150 big blind opponents still read 150.
  */
 export function effectiveStack(view: PlayerView, me: PublicSeat): number {
   const mine = me.stack + me.handCommitted;

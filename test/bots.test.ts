@@ -8,7 +8,7 @@ import { apply } from "../src/reducer";
 import { seededRng, shuffle } from "../src/rng";
 import { isLegal } from "../src/rules";
 import { playerView } from "../src/view";
-import type { HandState, PlayerView, PublicSeat } from "../src/types";
+import type { HandState, PlayerView, PublicSeat, Seat } from "../src/types";
 import { play, stacks, start } from "./helpers";
 
 const holes = ["Ah Kh", "Qc Qd", "7s 2c"];
@@ -547,14 +547,23 @@ const depth = (stacks: number[], bet: string) =>
 test("top pair folds to the same bet whether the seat holds 150 big blinds or 400", () => {
   // Top pair with an ace kicker is 0.70, under the 0.75 postflop exemption. Seat 1 holds 150 big
   // blinds, so that is the effective stack at either depth and the cap is 6000. Seat 0 has 500 in
-  // and the bet asks for 7000 more: 7500 crosses the cap, and 7000 into a pot of 8050 is worse than
-  // six to one, so the cheap-price escape is shut. Against the seat's own stack the 400 big blind
-  // bot was capped at 16000 and called.
+  // and the bet asks for 5600 more, so 6100 crosses the cap; 5600 into a pot of 6650 is worse than
+  // six to one, so the cheap-price escape is shut.
+  //
+  // Only the cap refuses this call. The bar allows it for the two loose regulars: commit is
+  // 5600 / 14500 = 0.386 and price is 5600 / 12250 = 0.457, so Yuki's bar is
+  // 0.395 - 0.28*0.96 + 0.2*0.457*(1-0.89) + 1.15*0.386 = 0.580 and Sam's is 0.658, both under the
+  // hand's 0.70. Against the seat's own stack the 400 big blind bot was capped at 16000, which 6100
+  // does not cross, so it called: that is the behaviour the effective stack removed.
   for (const stack of [15_000, 40_000]) {
-    const s = depth([stack, 15_000, 15_000], "b7000");
+    const s = depth([stack, 15_000, 15_000], "b5600");
     const v = playerView(s, 0);
     expect(strength(v)).toBeCloseTo(0.7, 2);
     expect(v.seats[0]?.handCommitted).toBe(500);
+    expect(v.pot).toBe(6_650);
+    expect(5600 / (v.pot + 5600)).toBeGreaterThan(0.15);
+    expect(500 + 5600).toBeGreaterThan(0.4 * 15_000); // the effective stack caps it
+    expect(500 + 5600).toBeLessThanOrEqual(0.4 * 40_000); // its own stack would not have
     expect(everyone(s)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
   }
 });
@@ -579,6 +588,55 @@ test("a short opponent's shove is priced against the short stack, not the deep o
     expect(everyone(shove(hole)), hole).toEqual(everyone(shove(hole, 3_000)));
   }
   expect(everyone(shove("Ac Ad"))).not.toContain("fold");
+});
+
+/**
+ * The subtraction in `commit`. Seat 0 three-bets to 10000 of a 15000 effective stack and seat 1
+ * shoves over it: the 5000 the call costs is everything seat 0 has left of the money in play, so
+ * atRisk = 15000 - 10000 = 5000, commit = 5000 / 5000 = 1, and the bar pins at its 0.9 bound. Kings
+ * are 0.80 and fold there; aces are 1.0 and call. Without the `- me.handCommitted` the same call
+ * reads 5000 / 15000 = 0.333, which puts even Mel's bar at
+ * 0.395 - 0.28*0.1 + 0.2*0.166*(1-0.25) + 1.15*0.333 = 0.775, under kings, and every regular calls.
+ */
+const threeBetShove = (hole: string) =>
+  play(start([15_000, 15_000, 15_000], [hole, "Qc Jd", "7s 2h"], "", 1), "r2500", "f", "r10000", "r15000");
+
+test("commit prices the call against what is left of the effective stack, not the whole of it", () => {
+  const v = playerView(threeBetShove("Kc Kd"), 0);
+  expect(v.seats[0]?.handCommitted).toBe(10_000);
+  expect(effectiveStack(v, v.seats[0] as PublicSeat)).toBe(15_000);
+  expect(v.legal.call?.to).toBe(15_000); // 5000 more, with nothing of the effective stack behind it
+  expect(v.pot).toBe(25_050);
+  expect(everyone(threeBetShove("Kc Kd"))).toEqual(["fold", "fold", "fold", "fold", "fold"]);
+  expect(everyone(threeBetShove("Ac Ad"))).not.toContain("fold");
+});
+
+/**
+ * The refund case, authored rather than played: the reducer returns uncalled chips only when the
+ * hand finishes, so mid-hand a seat can hold more in the pot than any live opponent is able to
+ * match. Seat 0 has 6000 in, seat 2 folded its small blind, and the last opponent is all in for 5000
+ * of it with 800 of that on this street. Seat 0's top 1000 is already uncalled and the 800 it is
+ * asked for comes straight back beside it, so nothing more of the effective stack is at risk:
+ * atRisk = max(0, 5000 - 6000) = 0 and commit is 0. The old term read 800 / max(1, 5000 - 6000) =
+ * 800, which pins the bar at its 0.9 bound and folds top pair to a free call.
+ */
+const refunded = (hole: string): HandState => {
+  const s = play(start([15_000, 5_000, 15_000], [hole, "Qc Jd", "7s 2h"], "Kd 9s 2c", 1), "r500", "f", "c");
+  const patch: Partial<Seat>[] = [
+    { stack: 9_000, handCommitted: 6_000 },
+    { stack: 0, streetCommitted: 800, handCommitted: 5_000, status: "allIn" },
+    {},
+  ];
+  return { ...s, seats: s.seats.map((x, i) => ({ ...x, ...patch[i] })), currentBet: 800 };
+};
+
+test("a call that costs nothing more than what is already uncalled is not priced as a commitment", () => {
+  const v = playerView(refunded("Ac Kh"), 0);
+  expect(v.seats[0]?.handCommitted).toBe(6_000);
+  expect(effectiveStack(v, v.seats[0] as PublicSeat)).toBe(5_000); // under what seat 0 already has in
+  expect(v.legal.call?.to).toBe(800);
+  expect(strength(v)).toBeCloseTo(0.7, 2);
+  expect(everyone(refunded("Ac Kh"))).toEqual(["call", "call", "call", "call", "call"]);
 });
 
 /** Seat 0 is 400 big blinds deep, seat 1 holds 15 and seat 2 holds 150. Seat 1 opens; seat 0 is the big blind. */
@@ -634,10 +692,12 @@ test("every decision is legal, sized in whole cents, and respects the stack cap"
             const snapped = d.action.to % (v.bigBlind / 2) === 0;
             expect(snapped || d.action.to === range.min || d.action.to === range.max).toBe(true);
           }
-          // the cap oracle, restated here as the effective stack: the seat's own starting stack,
-          // bounded by the largest starting stack among opponents who have not folded
+          // the cap oracle, from the fixture rather than from the brain: the stacks this loop dealt,
+          // the acting seat's bounded by the biggest one still in the hand
           const live = v.seats.filter((x) => x.index !== v.seat && x.status !== "folded");
-          const starting = Math.min(me.stack + me.handCommitted, Math.max(...live.map((x) => x.stack + x.handCommitted)));
+          expect(live.length).toBeGreaterThan(0);
+          const dealt = (i: number) => stacks[i] as number;
+          const starting = Math.min(dealt(v.seat), Math.max(...live.map((x) => dealt(x.index))));
           const cap = 0.4 * starting;
           const owed = v.legal.call ? v.legal.call.to - me.streetCommitted : 0;
           const price = owed > 0 ? owed / (v.pot + owed) : 0;

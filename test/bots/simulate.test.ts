@@ -20,12 +20,23 @@ const SEED = 5;
 const STACK = 15_000;
 const profiles = [...CAST, GUEST];
 
-const carried = simulateTable(profiles, HANDS, SEED, STACK, true);
-const reset = simulateTable(profiles, HANDS, SEED, STACK, false);
+let carried: ReturnType<typeof simulateTable>;
+let reset: ReturnType<typeof simulateTable>;
+
+beforeAll(() => {
+  carried = simulateTable(profiles, HANDS, SEED, STACK, true);
+  reset = simulateTable(profiles, HANDS, SEED, STACK, false);
+}, 60_000);
 
 test("a carrying run conserves chips: the seats' net deltas sum to zero", () => {
   const total = carried.rows.reduce((t, s) => t + s.net * HANDS, 0);
   expect(Math.abs(total)).toBeLessThan(1e-6);
+});
+
+test("the only chips a carrying run hands out are the re-buys, one buy-in each", () => {
+  const refills = carried.rows.reduce((t, s) => t + s.refills, 0);
+  const onTable = carried.table.finalStacks.reduce((t, x) => t + x, 0);
+  expect(onTable).toBe(profiles.length * STACK + refills * STACK);
 });
 
 test("carrying reaches the regime the reset harness never sees: seats bust and re-buy", () => {

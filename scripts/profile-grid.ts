@@ -1,7 +1,9 @@
 // Sweeps hero knobs against one table's cast and prints how each combination scores. Read the
 // numbers; this asserts nothing. Every run plays at Kitchen stakes, as the rest of the tuning tools
 // do, so a difference between rows is the hero's knobs and not the blinds. Stacks carry from hand to
-// hand and a busted seat re-buys the maximum, the way the table layer plays it.
+// hand and every seat re-buys the maximum when it busts, the hero's seat included: that is the table
+// layer's rule for bots and not for the hero, who re-buys from a bankroll, so what a roll survives
+// is bankroll-study's job.
 //   node --experimental-strip-types scripts/profile-grid.ts [tableId] [hands] [seed]
 import { castFor } from "../src/bots/cast.ts";
 import type { Profile } from "../src/bots/profile.ts";

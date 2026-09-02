@@ -37,7 +37,7 @@ Preflop strength is Bill Chen's published score over 20, floored at 0, plus a ti
 Read from the view: `me = view.seats[view.seat]`, `toCall = legal.call ? legal.call.to - me.streetCommitted : 0`.
 
 - `price = toCall / (view.pot + toCall)`. `view.pot` already includes the bet being faced, so a pot-sized bet is a price of one third.
-- `commit = toCall / max(1, effectiveStack - me.handCommitted)`, against what is left of the effective stack (section J). At equal starting stacks that denominator is `me.stack` and this is the same number.
+- `atRisk = max(0, effectiveStack - me.handCommitted)`, what is left of the effective stack (section J), and `commit = atRisk > 0 ? min(toCall, atRisk) / atRisk : 0`: the share of that money the call costs, so it sits in [0, 1]. One when the call costs everything still in play, zero when nothing more of it is at risk. A share rather than a bare ratio because a seat can have as much in as the effective stack, and then the call only buys back its own uncalled chips: the old floored denominator read that free call as `commit` 50 and folded every hand to it. At equal starting stacks `atRisk` is `me.stack` and this is the same number.
 
 ```
 raw      = 0.395 - 0.28 * looseness + 0.2 * price * (1 - stickiness) + 1.15 * commit
@@ -58,7 +58,7 @@ Preflop the bar is quantized by Chen, so the five profiles are placed one Chen p
 
 ### D. The stack cap
 
-On every street, and on the bot's own bets and raises as well as its calls: a bot may not cross 40% of the effective stack (section J). Exempt above 0.65 preflop (Q-Q and better) and 0.75 postflop (two pair and better). The depth gate and the cap both measure that one number, so a bot cannot fall out of the gate mid-hand into a dead band, and a bot whose effective stack is under 20 big blinds is not capped at all. At equal starting stacks the effective stack is `stack + handCommitted` and this is unchanged.
+On every street, and on the bot's own bets and raises as well as its calls: a bot may not cross 40% of the effective stack (section J). Exempt above 0.65 preflop (Q-Q and better) and 0.75 postflop (two pair and better). The depth gate and the cap both measure that one number, and it is recomputed at every decision from the opponents still in the hand: when the largest opponent folds the bound shrinks, so the cap can move down or turn off in the middle of a hand. A bot whose effective stack is under 20 big blinds is not capped at all. At equal starting stacks the effective stack is `stack + handCommitted` and this is unchanged.
 
 Two escapes keep the cap from becoming a fold button. A call priced at 0.15 or better (six to one) is never refused by it. And a bot already past the cap is not folded by it for a further call at any price: the cap gates crossing, not staying.
 
@@ -244,27 +244,32 @@ faster.
 
 ### J. The effective stack
 
-`effectiveStack(view, me)` is the most this seat can win or lose in the hand: its own starting stack,
-`me.stack + me.handCommitted`, bounded by the largest `stack + handCommitted` over the opponents
-whose status is not `folded`. An all-in opponent is included and counts for its whole shove, because
+`effectiveStack(view, me)` is this seat's starting stack, `me.stack + me.handCommitted`, bounded by
+the largest `stack + handCommitted` over the opponents whose status is not `folded`. It is not the
+most the seat can win or lose: it ignores the dead money folded seats left behind and sums nothing
+multiway, so three 150 big blind opponents read 150, the same as one. An all-in opponent is included and counts for its whole shove, because
 a shove for 30 big blinds is 30 big blinds at risk and an all-in seat's `stack` is zero while its
 `handCommitted` holds the shove. With no unfolded opponent it is the seat's own, which no live hand
 reaches. One definition, no selector: both measures read it.
 
-- `commit = toCall / max(1, effectiveStack - me.handCommitted)`.
+- `commit = min(toCall, atRisk) / atRisk`, zero when `atRisk = max(0, effectiveStack - me.handCommitted)` is zero: the share of what is still at risk that the call costs (section C).
 - The stack cap and its depth gate measure `effectiveStack` in place of `me.stack + me.handCommitted`.
 
 At equal starting stacks the effective stack is the seat's own, so both are algebraically today's
-numbers and the change touches only the depth effect it is for. That was proved rather than trusted:
-`bots:stats` on reset stacks at 1500 hands, seed 1, printed byte-identical tables before and after.
+numbers and the change touches only the depth effect it is for. `bots:stats` no longer reproduces
+that check: it carries stacks now, so its stacks are never equal for long. What holds it is
+`test/bots-stats.test.ts` and `test/casts.test.ts`, which run the harness on reset stacks, where the
+effective stack is the seat's own: every band there is unchanged.
 
 Everything else is untouched: `price`, every size, the cap's two escapes, the bluff size (a share of
 the seat's own remaining stack, because a bluff risks the bettor's chips), the shove promotion (a
 share of the seat's own stack, because it is a real all in), `CAP_FREE_PRICE`, `DEEP_STACK_BB` and
 `STACK_CAP`.
 
-Two consequences worth stating. Against a lone opponent under 20 big blinds the depth gate turns the
-cap off, which is right: the most at risk is that opponent's stack. Against a 15 big blind and a 150
+Three consequences worth stating. Against a lone opponent under 20 big blinds the depth gate turns the
+cap off, which is right: the most at risk is that opponent's stack. The bound moves inside a hand as
+opponents fold, so a seat capped on the flop can be uncapped on the turn once the big stack is out;
+that is accepted, because the money to play for really did shrink. Against a 15 big blind and a 150
 big blind opponent the bound is 150 and the cap holds at 60. And a deep seat now prices a short
 opponent's shove the way the short seat does: facing 30 big blinds all in with 150 behind, `commit`
 is 1, the bar sits at its 0.9 bound, and only aces call. That is the same answer this brain already
@@ -273,11 +278,20 @@ used to call. The commit weight is the first thing the retune under carrying rea
 
 ### Tests
 
-- The legality loop restates the cap oracle in the test as the effective definition and gains a stack
-  set with one very short seat, so the effective bound is the binding one for the three deep seats.
-- Depth invariance: top pair with an ace kicker (0.70, under the postflop exemption) facing a 150 big
-  blind opponent's bet that would take the seat to 7500 folds by the cap at 150 big blinds and at 400
-  alike, where against its own stack the 400 big blind seat was capped at 16000 and called.
+- The legality loop takes its cap oracle from the fixture: the stacks it dealt, the acting seat's
+  bounded by the biggest one still in the hand, never a restatement of `effectiveStack`. It asserts
+  it has an opponent to bound by, and gains a stack set with one very short seat, so the effective
+  bound is the binding one for the three deep seats.
+- Depth invariance: top pair with an ace kicker (0.70, under the postflop exemption) with 500 in,
+  facing a 150 big blind opponent's bet of 5600 into a pot of 6650, folds at 150 big blinds and at
+  400 alike. Only the cap refuses it: at `commit` 0.386 and `price` 0.457 the bar is 0.580 for Yuki
+  and 0.658 for Sam, both under the hand, and 6100 crosses 40% of the 15000 effective stack while it
+  would not have crossed 40% of the 400 big blind seat's own 40000.
+- The two `commit` spots. A seat that three-bets to 10000 of a 15000 effective stack and faces a
+  shove is at `commit` 1 and folds kings, where without the `- me.handCommitted` it would read 0.333
+  and every regular would call. And an authored refund spot, which the reducer cannot deal because it
+  returns uncalled chips only at the end of a hand: a seat with 6000 in against a lone opponent all
+  in for 5000 is at `commit` 0 and calls, where the old floored denominator folded top pair.
 - The short shove: a 150 big blind seat facing a 30 big blind opponent's all-in answers it exactly as a
   30 big blind seat does, hand for hand (kings, queens, ace-king, aces), and calls with aces. The test pins
   the invariance, not the fold: what the short seat does with kings is the retune's question.
@@ -285,7 +299,8 @@ used to call. The commit weight is the first thing the retune under carrying rea
   2000 the gate asks for; the same opponent all in still counts 1500; a 150 big blind opponent
   alongside it lifts the bound to 15000, capping the seat at 6000.
 - `test/casts.test.ts` and `test/bots-stats.test.ts` still run on reset stacks, where their invariants
-  mean something, and every band held unchanged.
+  mean something, and every band held unchanged. That is also what holds the equal-stack identity now
+  that `bots:stats` carries.
 
 ### Decisions
 

@@ -1,7 +1,8 @@
 // Seats a hero against every rung's cast and prints how the room plays back. Read the numbers; this
 // asserts nothing. Every rung plays at Kitchen stakes, as bots:stats does, so a difference between
-// rooms is the cast and not the blinds. Stacks carry from hand to hand and a busted seat re-buys the
-// maximum, the way the table layer plays it.
+// rooms is the cast and not the blinds. Stacks carry from hand to hand and every seat re-buys the
+// maximum when it busts, the hero's seat included: that is the table layer's rule for bots and not
+// for the hero, who re-buys from a bankroll, so what a roll survives is bankroll-study's job.
 //   node --experimental-strip-types scripts/ladder-study.ts [hands] [seed]
 import { castFor, memberOf } from "../src/bots/cast.ts";
 import type { Profile } from "../src/bots/profile.ts";
