@@ -21,7 +21,7 @@ const BAR_CAP = 0.9;
 const RAISE_MARGIN = 0.15;
 /** Preflop Chen is already a raise-or-fold scale, so the raise bar sits one small step above the bar. */
 const PREFLOP_RAISE_MARGIN = 0.016;
-/** A bot this deep may not cross STACK_CAP of its starting stack without a hand that wants the money in. */
+/** A bot this deep may not cross STACK_CAP of the effective stack without a hand that wants the money in. */
 const DEEP_STACK_BB = 20;
 const STACK_CAP = 0.4;
 const CAP_EXEMPT_PREFLOP = 0.65;
@@ -59,7 +59,7 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng): Decision {
   const s = strength(view);
 
   const price = toCall > 0 ? toCall / (view.pot + toCall) : 0;
-  const commit = toCall > 0 ? toCall / me.stack : 0;
+  const commit = toCall > 0 ? toCall / Math.max(1, effectiveStack(view, me) - me.handCommitted) : 0;
   // normalised by the opponents dealt in, so the shift measures the seat and does not jump back to
   // the full point once the field folds
   const seatShift = POSITION_WEIGHT * profile.position * (behind(view) / Math.max(1, view.seats.length - 1));
@@ -314,13 +314,27 @@ function size(view: PlayerView, to: number, r: { min: number; max: number }, me?
 }
 
 /**
+ * The most this seat can win or lose in the hand: its own starting stack, bounded by the largest
+ * starting stack among opponents who have not folded. An all-in opponent counts, and counts for the
+ * whole shove: its `stack` is zero and its `handCommitted` is what it put in. Both stack-relative
+ * measures in the brain read this, so a 400 big blind seat against 150 big blind opponents answers
+ * to 150, which is all the money there is to play for.
+ */
+export function effectiveStack(view: PlayerView, me: PublicSeat): number {
+  const mine = me.stack + me.handCommitted;
+  const opponents = view.seats.filter((s) => s.index !== view.seat && s.status !== "folded");
+  if (opponents.length === 0) return mine;
+  return Math.min(mine, Math.max(...opponents.map((s) => s.stack + s.handCommitted)));
+}
+
+/**
  * The stack cap, on every street and on the bot's own bets as well as its calls: a deep bot may not
- * cross 40% of the stack it started the hand with unless the hand wants the money in. It gates the
- * crossing, not staying: a bot already past the cap is not folded by it.
+ * cross 40% of the effective stack unless the hand wants the money in. It gates the crossing, not
+ * staying: a bot already past the cap is not folded by it.
  */
 function breaksStackCap(view: PlayerView, me: PublicSeat, s: number, to: number): boolean {
   if (s >= (view.board.length === 0 ? CAP_EXEMPT_PREFLOP : CAP_EXEMPT_POSTFLOP)) return false;
-  const startingStack = me.stack + me.handCommitted;
+  const startingStack = effectiveStack(view, me);
   if (startingStack < DEEP_STACK_BB * view.bigBlind) return false;
   const cap = STACK_CAP * startingStack;
   if (me.handCommitted >= cap) return false;

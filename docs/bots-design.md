@@ -37,7 +37,7 @@ Preflop strength is Bill Chen's published score over 20, floored at 0, plus a ti
 Read from the view: `me = view.seats[view.seat]`, `toCall = legal.call ? legal.call.to - me.streetCommitted : 0`.
 
 - `price = toCall / (view.pot + toCall)`. `view.pot` already includes the bet being faced, so a pot-sized bet is a price of one third.
-- `commit = toCall / me.stack`, against the remaining stack.
+- `commit = toCall / max(1, effectiveStack - me.handCommitted)`, against what is left of the effective stack (section J). At equal starting stacks that denominator is `me.stack` and this is the same number.
 
 ```
 raw      = 0.395 - 0.28 * looseness + 0.2 * price * (1 - stickiness) + 1.15 * commit
@@ -58,7 +58,7 @@ Preflop the bar is quantized by Chen, so the five profiles are placed one Chen p
 
 ### D. The stack cap
 
-On every street, and on the bot's own bets and raises as well as its calls: a bot may not cross 40% of the stack it started the hand with. Exempt above 0.65 preflop (Q-Q and better) and 0.75 postflop (two pair and better). The depth gate and the cap both measure the starting stack (`stack + handCommitted`), so a bot cannot fall out of the gate mid-hand into a dead band, and a bot under 20 big blinds deep is not capped at all.
+On every street, and on the bot's own bets and raises as well as its calls: a bot may not cross 40% of the effective stack (section J). Exempt above 0.65 preflop (Q-Q and better) and 0.75 postflop (two pair and better). The depth gate and the cap both measure that one number, so a bot cannot fall out of the gate mid-hand into a dead band, and a bot whose effective stack is under 20 big blinds is not capped at all. At equal starting stacks the effective stack is `stack + handCommitted` and this is unchanged.
 
 Two escapes keep the cap from becoming a fold button. A call priced at 0.15 or better (six to one) is never refused by it. And a bot already past the cap is not folded by it for a further call at any price: the cap gates crossing, not staying.
 
@@ -218,6 +218,85 @@ What follows from the existing rules, with no new code:
 - The count runs and the enumeration proves it. A seven-card `evaluate` costs about 12.5 us, so enumerating 47 unseen cards would add about 0.6 ms to nearly every postflop decision; the counter touches thirteen ranks and four suits instead. The ladder cast test, the longest thing in the suite, went from 42.2 s to 46.0 s, and that rise is the extra streets draws buy rather than the count itself.
 - A straight out is defined against what the board makes with the same card, not against a hole card appearing in the run. The looser reading counts the eights on a 4-5-6-7 board for a hand that cannot beat the board's own straight with them, and it counts a straight out in the suit of a four-card board flush; the evaluator calls both a tie, and the oracle caught both before they shipped.
 
+## The effective stack
+
+Every tuning pass to here read the bots at exactly equal stacks, and that is not the game. `advance`
+in `src/table.ts` carries a stack from hand to hand and refills a bot only when it busts, so stacks
+drift after every pot. Measured with them drifting, the brain was not playing poker: it was playing
+depth. The solid hero at the Kitchen read +16.7 BB/100 on reset stacks and -23.6 with stacks
+carrying, 70% of $500 rolls busting inside 2000 hands. Holding both sides flat says why.
+
+| hero vs bots (BB) | before | with the effective stack |
+|---|---|---|
+| 40 vs 150 | -31.5 | -13.2 |
+| 80 vs 150 | -18.2 | not re-read |
+| 150 vs 150 | +16.7 | +12.3 |
+| 250 vs 150 | +53.4 | not re-read |
+| 400 vs 150 | +101.3 | +11.3 |
+| 150 vs 400 | -48.1 | -16.5 |
+
+The cause was that both of the brain's stack-relative measures read the seat's own stack alone:
+`commit = toCall / me.stack` in section C, and the stack cap's 40% of `me.stack + me.handCommitted`
+in section D. Sizes are pot-relative, so they carry across depths, and a 400 big blind seat would put
+160 big blinds in with a medium hand while a 150 big blind opponent had to fold the same hand to a
+bet costing a third of its stack. In the game a player who loses a pot is shorter and then loses
+faster.
+
+### J. The effective stack
+
+`effectiveStack(view, me)` is the most this seat can win or lose in the hand: its own starting stack,
+`me.stack + me.handCommitted`, bounded by the largest `stack + handCommitted` over the opponents
+whose status is not `folded`. An all-in opponent is included and counts for its whole shove, because
+a shove for 30 big blinds is 30 big blinds at risk and an all-in seat's `stack` is zero while its
+`handCommitted` holds the shove. With no unfolded opponent it is the seat's own, which no live hand
+reaches. One definition, no selector: both measures read it.
+
+- `commit = toCall / max(1, effectiveStack - me.handCommitted)`.
+- The stack cap and its depth gate measure `effectiveStack` in place of `me.stack + me.handCommitted`.
+
+At equal starting stacks the effective stack is the seat's own, so both are algebraically today's
+numbers and the change touches only the depth effect it is for. That was proved rather than trusted:
+`bots:stats` on reset stacks at 1500 hands, seed 1, printed byte-identical tables before and after.
+
+Everything else is untouched: `price`, every size, the cap's two escapes, the bluff size (a share of
+the seat's own remaining stack, because a bluff risks the bettor's chips), the shove promotion (a
+share of the seat's own stack, because it is a real all in), `CAP_FREE_PRICE`, `DEEP_STACK_BB` and
+`STACK_CAP`.
+
+Two consequences worth stating. Against a lone opponent under 20 big blinds the depth gate turns the
+cap off, which is right: the most at risk is that opponent's stack. Against a 15 big blind and a 150
+big blind opponent the bound is 150 and the cap holds at 60. And a deep seat now prices a short
+opponent's shove the way the short seat does: facing 30 big blinds all in with 150 behind, `commit`
+is 1, the bar sits at its 0.9 bound, and only aces call. That is the same answer this brain already
+gives with 30 big blinds against 30, so it is not new, but the change has spread it to seats that
+used to call. The commit weight is the first thing the retune under carrying reads should look at.
+
+### Tests
+
+- The legality loop restates the cap oracle in the test as the effective definition and gains a stack
+  set with one very short seat, so the effective bound is the binding one for the three deep seats.
+- Depth invariance: top pair with an ace kicker (0.70, under the postflop exemption) facing a 150 big
+  blind opponent's bet that would take the seat to 7500 folds by the cap at 150 big blinds and at 400
+  alike, where against its own stack the 400 big blind seat was capped at 16000 and called.
+- The short shove: a 150 big blind seat facing a 30 big blind opponent's all-in answers it exactly as a
+  30 big blind seat does, hand for hand (kings, queens, ace-king, aces), and calls with aces. The test pins
+  the invariance, not the fold: what the short seat does with kings is the retune's question.
+- The definition itself: a lone 15 big blind opponent bounds a 400 big blind seat at 1500, under the
+  2000 the gate asks for; the same opponent all in still counts 1500; a 150 big blind opponent
+  alongside it lifts the bound to 15000, capping the seat at 6000.
+- `test/casts.test.ts` and `test/bots-stats.test.ts` still run on reset stacks, where their invariants
+  mean something, and every band held unchanged.
+
+### Decisions
+
+- One definition for both measures. The alternative, a bound for the cap and the seat's own stack for
+  `commit`, is two rules to tune and no clearer: both questions are "how much money is in play".
+- All-in opponents are included. Excluding them would let a deep seat treat a shove it has to answer
+  as if the money were not there.
+- The harness learned to carry (`simulateTable(..., carry)`), and the assertion suites did not use it.
+  A band read on carrying stacks moves with variance no seed controls; on reset stacks a moved band is
+  attributable to the brain alone.
+
 ## The ladder's casts
 
 The lobby made the ladder real and left every rung seating the same five regulars, so climbing was plumbing, not yet a climb. Overview 5.2 and 5.3: each tier is its own room with its own faces, and difficulty is the subtraction of flaws from the one brain. This increment gives every table its own cast of five. Overview asks for eight per tier with five drawn per sitting; five fixed per table is the smallest thing that makes each room a different room, and rotation is a later increment that adds members, not mechanism. Sections A to H above are shipped and untouched here: the brain never learned about tables.
@@ -261,6 +340,20 @@ And `npm run bots:stats -- 2000 1`, which now carries, at the Kitchen:
 Every seat plays tighter than the reset run prints, because a stack that has drifted down makes every
 call a larger share of it and the commit term lifts the bar. That is the effect the next change is
 about, seen from the other side.
+
+And the same reads with the effective stack in (section J), which are where the retune starts.
+`scripts/bankroll-study.ts` at 200 runs of up to 2000 hands, the same 200 seeds either way: -22.2
+BB/100 and 67.0% of rolls busted before, +3.8 BB/100 and 10.5% busted after. `npm run bots:stats --
+2000 1` at the Kitchen, carrying: Mel 6.3% VPIP, Doyle 14.5%, Rita 19.8%, Sam 32.6%, Yuki 58.9%,
+Guest 15.7%, with preflop all-in at 0.1% for every seat.
+
+One carrying `ladder-study` seed at 50000 hands says the ordering has to be re-measured, not
+re-checked: the solid hero reads 79.6 / -8.7 / -3.9 / -11.5 / 59.7 / 38.0 / -1.5 / -4.8 up the rungs,
+which is not an ordering, it is noise. A carrying run lets one seat ride a stack it won, so a single
+seed swings many times wider than the 5 BB/100 the reset study carried, and the hero re-buys where a
+bankroll would have left. What does survive one seed is the station hero, punished at every rung
+(-25.7 to -35.3), and the pots, which are bigger everywhere. The retune reads six seeds, and the
+tables below get rewritten from them.
 
 The first cut of the casts followed a curve of "fewer flaws up the ladder", read as tighter and more aggressive. `scripts/ladder-study.ts` (a fixed hero against every room), `scripts/profile-grid.ts` (sixty hero profiles against a room) and `scripts/bankroll-study.ts` (a roll played from $500) measured what that produced, and it was wrong in three ways that a walk could not have shown:
 

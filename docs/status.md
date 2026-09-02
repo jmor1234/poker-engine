@@ -1,10 +1,10 @@
 # Status
 
-Last updated 2026-09-01; `git log -1 -- docs/status.md` names the commit. Update this file whenever an increment lands.
+Last updated 2026-09-02; `git log -1 -- docs/status.md` names the commit. Update this file whenever an increment lands.
 
 ## Where we are
 
-Everything exists end to end and has been played twice: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a lobby that is the ladder, a table screen with top-up and re-buy, and forty bots across the eight rooms that play poker, read the seat, tilt, and bet and call their draws. 248 tests green, 26 of them against the live database.
+Everything exists end to end and has been played twice: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a lobby that is the ladder, a table screen with top-up and re-buy, and forty bots across the eight rooms that play poker, read the seat, tilt, and bet and call their draws. 255 tests green, 26 of them against the live database. The study harness now plays the game: stacks carry from hand to hand and a busted seat re-buys the maximum, the way the table layer does, and the bots measure the money in play against the effective stack rather than their own.
 
 The second walk (2026-08-26, seven hands, records and ledger in the `app` schema matching the screen to the cent): Sam opened and folded to Yuki's three-bet at exactly 3x; Rita three-bet to $15 over a $5 open and took a $41 pot; Mel limped and showed a full house; Rita bet two thirds of the pot on the turn; limped pots were checked down; nobody committed more than 40% of a stack; leave-after-hand cashed out $140 to a $540 bankroll. The five regulars play like their blurbs.
 
@@ -50,13 +50,13 @@ Every sentence of overview section 2 is true in the app. The question left is no
 
 ## Next increment
 
-Draws landed (`docs/bots-design.md` section I): `outs(hole, board)` counts the cards that make a straight or a flush the hole cards are part of, `strength` grades that count's equity on the flop and the turn, and everything else in the brain (bar, aggression, stack cap, sizes) did the rest with no new rule. The count is proved against an enumeration through the evaluator over 5000 random spots, which caught two wrong readings of what an out is before they shipped. What it bought: a bot's bet no longer means a made hand, bots semi-bluff and call draws, the Kitchen's showdown rate went from 25.9% to 28.6% and its mean pot from 20.4 to 23.3 big blinds.
+The studies were reading a game nobody plays. Every tuning pass to here (the casts, the retune, draws) reset every stack to 150 big blinds before every hand; the table layer carries stacks and refills a bot only when it busts. Measured that way the brain was playing depth, not poker: whoever was deeper won out of all proportion, because both of its stack-relative measures read its own stack alone. The harness can carry now, and `effectiveStack` bounds those two measures by the largest opponent who has not folded (`docs/bots-design.md` section J). At equal starting stacks it is algebraically the old number, proved by a byte-identical `bots:stats` run on reset stacks. From $500 at the Kitchen, over the same 200 seeds, the solid hero went from -22.2 BB/100 and 67% of rolls busted to +3.8 and 10.5%.
 
-What it did not buy, measured at six seeds of 50000 hands: the top three rooms still do not separate. The solid hero's six-seed line went from 11.8 / 11.0 / 6.6 / 4.8 / 3.3 / 0.5 / 2.1 / 1.8 to 14.6 / 13.3 / 6.9 / 5.4 / 6.5 / 0.7 / 3.6 / 2.9. Every room got livelier and every room got easier: semi-bluffing costs a room money against a hero who semi-bluffs too and prices it correctly, so draws gave the casts a second way to put chips in with the worst of it. The station criterion still holds with room to spare (-29 to -34 above High Society). One constraint broke and is recorded rather than retuned: Bruno reads -31.6 on seed 1, past the -30 sink floor.
+Next: retune the ladder under carrying reads. The tables in "The ladder, measured" are superseded and get rewritten once, from six seeds of `ladder-study` at 50000 hands, `profile-grid` and `bankroll-study`, all carrying. One seed is not enough any more: a carrying run lets a seat ride a stack it won, and seed 1 reads the solid hero at 79.6 / -8.7 / -3.9 / -11.5 / 59.7 / 38.0 / -1.5 / -4.8 up the rungs, which is noise rather than an ordering. What survives one seed is that the station hero is punished at every rung and every pot got bigger. The first thing to look at is the commit weight: at `commit` 1 the bar pins at 0.9, so a deep seat now folds kings to a 30 big blind shove, which is the short stack's answer reaching a seat that should not give it.
 
-Next, and the studies now say which: the brain has to punish something the hero does, which means folding to strength or reading a range. That is the one thing left that could separate the top three, and it is not a knob. Before building it, walk the Kitchen Table with draws in: the regulars changed knobs in the retune (Yuki calls down and bluffs half the time she is checked to; Doyle ignores position) and now bet and call their draws, and whether that reads as poker at the table is a question only a session answers.
+The post-change table has not been walked: the sixth walk above was on the equal-stack brain.
 
-The pre-retune casts are at commit `61e5ea6`; the pre-draws brain is at `5caaece`.
+The pre-retune casts are at commit `61e5ea6`; the pre-draws brain is at `5caaece`; the equal-stack brain is at `9c258e8`.
 
 ## Practicalities
 

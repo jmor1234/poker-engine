@@ -1,5 +1,5 @@
 import { CAST, type CastMember } from "../src/bots/cast";
-import { behind, chen, decide, made, outs, randomAction, strength } from "../src/bots/decide";
+import { behind, chen, decide, effectiveStack, made, outs, randomAction, strength } from "../src/bots/decide";
 import { afterHand, inMood } from "../src/bots/mood";
 import { type Card, freshDeck, parseCards } from "../src/cards";
 import { category, evaluate } from "../src/evaluate";
@@ -8,7 +8,7 @@ import { apply } from "../src/reducer";
 import { seededRng, shuffle } from "../src/rng";
 import { isLegal } from "../src/rules";
 import { playerView } from "../src/view";
-import type { HandState, PlayerView } from "../src/types";
+import type { HandState, PlayerView, PublicSeat } from "../src/types";
 import { play, stacks, start } from "./helpers";
 
 const holes = ["Ah Kh", "Qc Qd", "7s 2c"];
@@ -540,6 +540,67 @@ test("a medium hand folds rather than cross the cap, and aces do not", () => {
   expect(decide(mel, playerView(aces, 0), seededRng(7)).action.type).toBe("call");
 });
 
+/** Seat 0 calls seat 1's open, seat 2 folds, then seat 0 checks the flop into seat 1's bet. */
+const depth = (stacks: number[], bet: string) =>
+  play(start(stacks, ["Ac Kh", "Qc Jd", "7s 2h"], "Kd 9s 2c", 1), "r500", "f", "c", "x", bet);
+
+test("top pair folds to the same bet whether the seat holds 150 big blinds or 400", () => {
+  // Top pair with an ace kicker is 0.70, under the 0.75 postflop exemption. Seat 1 holds 150 big
+  // blinds, so that is the effective stack at either depth and the cap is 6000. Seat 0 has 500 in
+  // and the bet asks for 7000 more: 7500 crosses the cap, and 7000 into a pot of 8050 is worse than
+  // six to one, so the cheap-price escape is shut. Against the seat's own stack the 400 big blind
+  // bot was capped at 16000 and called.
+  for (const stack of [15_000, 40_000]) {
+    const s = depth([stack, 15_000, 15_000], "b7000");
+    const v = playerView(s, 0);
+    expect(strength(v)).toBeCloseTo(0.7, 2);
+    expect(v.seats[0]?.handCommitted).toBe(500);
+    expect(everyone(s)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
+  }
+});
+
+/**
+ * A 150 big blind seat facing a 30 big blind opponent's shove. Thirty big blinds is all there is to
+ * win, so the call costs the whole effective stack and `commit` is 1, exactly what the same seat
+ * would read holding 30 big blinds itself. So the deep seat answers the shove exactly as the short seat
+ * does, hand for hand: that is the invariance this test pins. What the answer is (at `commit` 1 the bar
+ * sits at its 0.9 bound, so kings fold and only aces call) is the brain's existing short-stack rule, crude
+ * about the hand and not endorsed here; the commit weight is what the retune under carrying stacks
+ * has to look at first, and when it moves, both seats move together and this test stays true.
+ */
+const shove = (hole: string, deep = 15_000) => play(start([deep, 3_000, 15_000], [hole, "7s 2h", "8d 3c"], "", 1), "r3000", "f");
+
+test("a short opponent's shove is priced against the short stack, not the deep one", () => {
+  const v = playerView(shove("Kc Kd"), 0);
+  expect(v.seats[1]?.stack).toBe(0);
+  expect(v.seats[1]?.handCommitted).toBe(3_000);
+  expect(v.legal.call?.to).toBe(3_000); // 2900 more, against the 2900 of the shove still to be matched
+  for (const hole of ["Kc Kd", "Qc Qd", "Ac Kd", "Ac Ad"]) {
+    expect(everyone(shove(hole)), hole).toEqual(everyone(shove(hole, 3_000)));
+  }
+  expect(everyone(shove("Ac Ad"))).not.toContain("fold");
+});
+
+/** Seat 0 is 400 big blinds deep, seat 1 holds 15 and seat 2 holds 150. Seat 1 opens; seat 0 is the big blind. */
+const deepAgainst = (...actions: string[]) =>
+  playerView(play(start([40_000, 1_500, 15_000], ["Ac Kh", "Qc Jd", "7s 2h"], "", 1), ...actions), 0);
+
+test("the effective stack bounds a deep seat by the largest opponent who has not folded", () => {
+  // seat 2 folds: the only opponent left holds 1500, under the 2000 the depth gate asks for, so the
+  // cap is off. There is nothing bigger to lose than that seat's stack.
+  const lone = deepAgainst("r300", "f");
+  expect(effectiveStack(lone, lone.seats[0] as PublicSeat)).toBe(1_500);
+
+  // an all-in opponent counts for the whole shove: its stack is zero and the shove is handCommitted
+  const allIn = deepAgainst("r1500", "f");
+  expect(allIn.seats[1]?.stack).toBe(0);
+  expect(effectiveStack(allIn, allIn.seats[0] as PublicSeat)).toBe(1_500);
+
+  // seat 2 comes along instead: 150 big blinds is the bound now, and 40% of it caps seat 0 at 6000
+  const both = deepAgainst("r300", "c");
+  expect(effectiveStack(both, both.seats[0] as PublicSeat)).toBe(15_000);
+});
+
 test("every decision is legal, sized in whole cents, and respects the stack cap", () => {
   const rng = seededRng(3);
   const profiles = [
@@ -550,7 +611,13 @@ test("every decision is legal, sized in whole cents, and respects the stack cap"
     inMood(yuki, 1),
   ];
   for (const profile of profiles) {
-    for (const stacks of [[1000, 700, 300, 1000], [15_000, 15_000, 15_000, 15_000], [15_000, 15_000, 2_500, 40_000]]) {
+    for (const stacks of [
+      [1000, 700, 300, 1000],
+      [15_000, 15_000, 15_000, 15_000],
+      [15_000, 15_000, 2_500, 40_000],
+      // one very short seat, so the effective bound is the binding one for the three deep seats
+      [40_000, 1_500, 15_000, 15_000],
+    ]) {
       for (let seed = 0; seed < 20; seed++) {
         let s = start(stacks, ["Ah Kh", "Qc Qd", "7s 2c", "9c 9d"], "", seed % stacks.length);
         while (s.street !== "complete") {
@@ -567,7 +634,10 @@ test("every decision is legal, sized in whole cents, and respects the stack cap"
             const snapped = d.action.to % (v.bigBlind / 2) === 0;
             expect(snapped || d.action.to === range.min || d.action.to === range.max).toBe(true);
           }
-          const starting = me.stack + me.handCommitted;
+          // the cap oracle, restated here as the effective stack: the seat's own starting stack,
+          // bounded by the largest starting stack among opponents who have not folded
+          const live = v.seats.filter((x) => x.index !== v.seat && x.status !== "folded");
+          const starting = Math.min(me.stack + me.handCommitted, Math.max(...live.map((x) => x.stack + x.handCommitted)));
           const cap = 0.4 * starting;
           const owed = v.legal.call ? v.legal.call.to - me.streetCommitted : 0;
           const price = owed > 0 ? owed / (v.pot + owed) : 0;
