@@ -381,7 +381,11 @@ the Nosebleeds over six 30000-hand seeds, that alone reversed the case the read 
 made 14.7 BB/100 more against the attentive cast than against the same cast with attention off, and no
 weight from 0.3 down to 0.1 recovered it. With the read on the bar alone the same measurement is 48.2
 BB/100 the other way. Knowing a bettor's range is wide is a reason to pay it off lighter; it is never a
-reason to raise thinner into someone who does not fold.
+reason to raise thinner into someone who does not fold. The other side stays coupled: a tight bettor's
+credit lifts the raise bar with the bar (`raiseBar` is the larger of the unshifted and the shifted bar
+plus the margin), so a hand the bot has decided it cannot call is never raised instead; verification
+found that inversion in the first cut, where a preflop raise from a tight seat turned A-Q into a
+re-raise for a bot at aggression 1.
 
 Knob `attentiveness` in `[0, 1]`: 0 never adjusts to anyone, 1 takes the full shift. Difficulty stays
 the subtraction of flaws, and inattention is the flaw that shrinks up the ladder. The adaptation is to
@@ -441,7 +445,8 @@ values, which is what the knob means: Mel notices, Sam does not.
   call, and a pair under the board's top card still folds. Preflop, the small blind facing a raise to
   300 folds K-J offsuit (0.350338) as a baseline and calls it against a loose raiser, which is the
   read-affected preflop case. The two gate spots are the small blind's call in a limped pot and a
-  gutshot checked to on the flop, each identical across every record and both attentiveness levels.
+  gutshot checked to on the flop, the first flipping to a fold if the gate is removed and the second
+  pinning that a checked-to street has no aggressor.
   A sweep of the extremes of looseness, attentiveness and the read decides legally with a finite think
   time in every combination.
 - `test/app/driver.test.ts` pins that `step` forwards its fourth argument: the same preflop spot folds

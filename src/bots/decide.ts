@@ -71,8 +71,9 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   const clamp = (x: number) => Math.min(Math.max(x, 0), BAR_CAP);
   const bar = clamp(raw + readShiftOf(profile, view, reads));
   // the read moves what the bot will call and not what it will raise: a wide bettor is a reason to
-  // pay off lighter, and never a reason to raise thinner into someone who does not fold
-  const raiseBar = clamp(raw) + (view.board.length === 0 ? PREFLOP_RAISE_MARGIN : RAISE_MARGIN);
+  // pay off lighter, and never a reason to raise thinner into someone who does not fold. A tight
+  // bettor's credit does lift the raise bar with the bar, so a hand the bot cannot call is never raised
+  const raiseBar = Math.max(clamp(raw), bar) + (view.board.length === 0 ? PREFLOP_RAISE_MARGIN : RAISE_MARGIN);
 
   const marginal = Math.abs(s - bar) < MARGINAL || Math.abs(s - raiseBar) < MARGINAL;
   const thinkMs = Math.round(400 + 1200 * profile.pace + rng.int(300) + (marginal ? rng.int(3000 * profile.pace) : 0));

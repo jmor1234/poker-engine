@@ -235,6 +235,11 @@ test("a preflop call of a raise moves with the read on the raiser", () => {
   expect(acts(spot, bot(1), LOOSE_BETS_0)).toBe("call");
   // +0.135, to 0.553492
   expect(acts(spot, bot(1), TIGHT_BETS_0)).toBe("fold");
+  // the credit lifts the raise bar with the bar: a hand the bot cannot call is folded, never raised,
+  // even at aggression 1 (with the raise bar left on the unshifted raw it sat at 0.434492, under A-Q's
+  // 0.4504, and the bot raised what it had just decided it could not call)
+  const aq = play(start([2_300, 2_300, 2_300], ["Ah Ad", "Ac Qd", "7s 2c"], "", 0), "r300");
+  expect(acts(aq, bot(1, 0.5, 1), TIGHT_BETS_0)).toBe("fold");
 });
 
 test("a limped pot has no aggressor, so no read reaches the small blind's call", () => {
@@ -258,9 +263,9 @@ test("a limped pot has no aggressor, so no read reaches the small blind's call",
 test("a street checked to the bot has no aggressor either, and the bot's own bet does not move", () => {
   // seat 0 with a gutshot on the flop, heads up after seat 1 folded and checked to: nothing to call,
   // so the bar is the base 0.255 and the raise bar 0.405. Four outs are worth 0.164769, so the hand
-  // grades 0.314769 and it checks. The one live opponent reads 0.9 against a table mean of 0.5 in
-  // LOOSE_BETS_2, so a read taken off the live field instead of the aggressor would put the raise bar
-  // at 0.285 and turn this into a bet: the gate is what keeps it a check.
+  // grades 0.314769 and it checks. With a check available no bar can change that, so what this spot
+  // pins is the gate itself: no aggressor on a checked-to street, and the decision the same across
+  // every record.
   const flop = play(start([15_000, 15_000, 15_000], ["9c 8d", "Ah Kh", "Qc Jd"], "6h 5s 2c", 1), "f", "c", "x", "x");
   expect(flop.toAct).toBe(0);
   expect(flop.currentBet).toBe(0);
