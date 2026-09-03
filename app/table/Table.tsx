@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { Account } from "../../src/account";
 import { type CastMember, memberOf } from "../../src/bots/cast";
 import { afterHand, inMood, type Mood } from "../../src/bots/mood";
@@ -14,8 +14,9 @@ import { HERO_SEAT, type Session, startNextHand } from "../../src/table";
 import type { Action, Cents, Event, HandState } from "../../src/types";
 import { playerView } from "../../src/view";
 import { addChips, leave, open, settle } from "../actions";
-import { cents, dollars, messageOf } from "../format";
+import { cents, dollars, messageOf, whole } from "../format";
 import { step } from "./driver";
+import { hueOf, lastMove } from "./labels";
 
 const NEXT_HAND_PAUSE_MS = 2200;
 const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"];
@@ -50,7 +51,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   // A member's index is its seat minus one. The seats cannot change without the sitting being left, so the opening
   // answer still names them once the state's session has gone.
   const members = (session ?? seated).seats.slice(1).map((s) => memberOf(s.playerId));
-  const blurb = blurbSeat === null ? undefined : members[blurbSeat - 1]?.blurb;
+  const talking = blurbSeat === null ? undefined : members[blurbSeat - 1];
 
   // The blurb belongs to the sitting: leaving or busting out closes it.
   useEffect(() => {
@@ -250,26 +251,27 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     );
 
   return (
-    <main className="screen">
-      <header className="bar">
-        <div className="bar-left">
+    <main className="screen table-screen">
+      <header className="bar table-bar">
+        <button type="button" className="leave small" onClick={onLeaveClick} disabled={busy || leaveAfterHand}>
+          {leaveAfterHand ? "Leaving after this hand" : "Leave"}
+        </button>
+        <div className="bar-center">
           <span className="table-name">{session.table.name}</span>
           <span className="blinds">
-            {dollars(session.table.smallBlind)} / {dollars(session.table.bigBlind)}
+            {whole(session.table.smallBlind)} / {whole(session.table.bigBlind)}
           </span>
         </div>
         <div className="bar-right">
-          <span className="bankroll">{dollars(account.bankroll)}</span>
           {canAdd ? (
-            <button type="button" aria-expanded={adding} onClick={onAddClick} disabled={busy || !betweenHands}>
-              Add chips
+            <button type="button" className="round" aria-label="Add chips" aria-expanded={adding} onClick={onAddClick} disabled={busy || !betweenHands}>
+              +
             </button>
           ) : null}
-          <button type="button" onClick={onLeaveClick} disabled={busy || leaveAfterHand}>
-            {leaveAfterHand ? "Leaving after this hand" : "Leave"}
-          </button>
           <form action={signOut}>
-            <button type="submit">Sign out</button>
+            <button type="submit" className="text">
+              Sign out
+            </button>
           </form>
         </div>
       </header>
@@ -277,7 +279,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       {error ? (
         <p className="alert" role="alert">
           {error}
-          <button type="button" onClick={onReload} disabled={busy}>
+          <button type="button" className="small" onClick={onReload} disabled={busy}>
             Reload
           </button>
         </p>
@@ -294,6 +296,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
             aria-label="chips to add, in dollars"
             onChange={(e) => setAddInput(e.target.value)}
           />
+          <span className="bankroll">Bankroll {dollars(account.bankroll)}</span>
           <button type="button" className="primary" onClick={() => void onAdd()} disabled={busy}>
             Add {dollars(addCents)}
           </button>
@@ -303,50 +306,61 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
         </section>
       ) : null}
 
+      {talking ? (
+        <p className="blurb">
+          <strong>{talking.name}</strong> {talking.blurb}
+        </p>
+      ) : null}
+
       <Felt hand={hand} session={session} members={members} blurbSeat={blurbSeat} onName={(seat) => setBlurbSeat((s) => (s === seat ? null : seat))} />
 
-      <section className="controls">
+      <section className="hero-row">
+        <span className={`face hero-face${view ? " acting" : ""}`} aria-hidden="true" />
         <HoleCards hand={hand} />
+        <span className="mine">
+          <span className="mine-label">Your stack</span>
+          <span className="stack">{dollars(hand?.seats[HERO_SEAT]?.stack ?? seatStack(session))}</span>
+        </span>
+      </section>
+
+      <section className="act">
         {busted ? (
-          <p className="notice">
+          <p className="notice" role="status">
             {canAdd ? "You are out of chips. Add chips or leave." : `You are out of chips, and a re-buy here is ${dollars(range.min)}.`}
           </p>
-        ) : hand && hand.street === "complete" ? (
-          <p className="notice">{resultLine(hand.events, members)}</p>
         ) : view ? (
-          <div className="pills">
-            <button type="button" onClick={() => act({ type: "fold" })}>
-              Fold
-            </button>
-            <button type="button" onClick={() => act(view.legal.check ? { type: "check" } : { type: "call" })}>
-              {view.legal.check ? "Check" : `Call ${dollars((view.legal.call?.to ?? 0) - heroCommitted(hand))}`}
-            </button>
-            {sizing ? (
-              <>
-                <div className="size">
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={(sizing.min / 100).toFixed(2)}
-                    max={(sizing.max / 100).toFixed(2)}
-                    value={betInput}
-                    aria-label={view.legal.raise ? "raise to, in dollars" : "bet to, in dollars"}
-                    onChange={(e) => setBetInput(e.target.value)}
-                  />
-                  <button type="button" onClick={() => setBetInput((sizing.max / 100).toFixed(2))}>
-                    Max
-                  </button>
-                </div>
-                <button type="button" className="primary" onClick={onSize}>
+          <>
+            <div className="pills">
+              <button type="button" className="danger action" onClick={() => act({ type: "fold" })}>
+                Fold
+              </button>
+              <button type="button" className="neutral action" onClick={() => act(view.legal.check ? { type: "check" } : { type: "call" })}>
+                {view.legal.check ? "Check" : `Call ${dollars((view.legal.call?.to ?? 0) - heroCommitted(hand))}`}
+              </button>
+              {sizing ? (
+                <button type="button" className="primary action" onClick={onSize}>
                   {view.legal.raise ? "Raise to" : "Bet"} {dollars(cents(betInput, sizing.min, sizing.max))}
                 </button>
-              </>
+              ) : null}
+            </div>
+            {sizing ? (
+              <div className="size">
+                <input
+                  type="number"
+                  step="0.01"
+                  min={(sizing.min / 100).toFixed(2)}
+                  max={(sizing.max / 100).toFixed(2)}
+                  value={betInput}
+                  aria-label={view.legal.raise ? "raise to, in dollars" : "bet to, in dollars"}
+                  onChange={(e) => setBetInput(e.target.value)}
+                />
+                <button type="button" className="small" onClick={() => setBetInput((sizing.max / 100).toFixed(2))}>
+                  Max
+                </button>
+              </div>
             ) : null}
-          </div>
-        ) : (
-          <p className="notice">&nbsp;</p>
-        )}
-        <p className="blurb">{blurb ?? "\u00a0"}</p>
+          </>
+        ) : null}
       </section>
     </main>
   );
@@ -368,33 +382,62 @@ function Felt({
   const shown = hand ? revealed(hand.events) : new Map<number, readonly Card[]>();
   const pot = hand ? hand.seats.reduce((t, s) => t + s.handCommitted, 0) : 0;
   const button = hand ? hand.button : session.button;
+  const over = hand !== null && hand.street === "complete";
+  // The hero's share of this hand, summed where it is shown; `resultLine` is what everyone else's win reads as.
+  const heroWon = hand ? hand.events.reduce((t, e) => (e.type === "potAwarded" && e.seat === HERO_SEAT ? t + e.amount : t), 0) : 0;
 
   return (
     <section className="felt">
       <div className="center">
+        {over ? (
+          <div className="result" role="status">
+            {heroWon > 0 ? (
+              <>
+                <span className="win">YOU WIN</span>
+                <span className="won">+{dollars(heroWon)}</span>
+              </>
+            ) : (
+              <span className="result-line">{resultLine(hand.events, members)}</span>
+            )}
+          </div>
+        ) : (
+          <div className="result">
+            <span className="pot">{dollars(pot)}</span>
+            <span className="pot-label">Pot</span>
+          </div>
+        )}
         <div className="board">
-          {hand?.board.map((c) => <CardGlyph key={c} card={c} />)}
-          {!hand?.board.length ? <span className="board-empty">&nbsp;</span> : null}
+          {[0, 1, 2, 3, 4].map((slot) => {
+            const card = hand?.board[slot];
+            return card === undefined ? <span key={slot} className="slot" /> : <CardGlyph key={slot} card={card} />;
+          })}
         </div>
-        {pot > 0 ? <div className="pot">Pot {dollars(pot)}</div> : null}
       </div>
       {session.seats.map((setup, i) => {
         const seat = hand?.seats[i];
         const acting = hand !== null && hand.street !== "complete" && hand.toAct === i;
-        const cards = shown.get(i);
+        const folded = seat?.status === "folded";
+        // The hero's cards have a home: the row under the felt shows them large, so seat 0 never draws them again.
+        const cards = i === HERO_SEAT ? undefined : shown.get(i);
+        // A folded seat wears its FOLD tag instead of a pill, so the last move it made is not asked for.
+        const move = hand && !folded ? lastMove(hand.events, i) : null;
+        const name = members[i - 1]?.name ?? setup.playerId;
         return (
-          <div key={setup.playerId} className={`seat seat-${i}${seat?.status === "folded" ? " folded" : ""}${acting ? " acting" : ""}`}>
-            <div className="name">
-              {i === HERO_SEAT ? (
-                "You"
-              ) : (
+          <div key={setup.playerId} className={`seat seat-${i}${folded ? " folded" : ""}${acting ? " acting" : ""}`}>
+            {i === HERO_SEAT ? null : (
+              <>
                 <button type="button" className="who" aria-expanded={blurbSeat === i} onClick={() => onName(i)}>
-                  {members[i - 1]?.name ?? setup.playerId}
+                  {name}
                 </button>
-              )}
-              {button === i ? <span className="button-chip">D</span> : null}
-            </div>
-            <div className="stack">{dollars(seat ? seat.stack : setup.stack)}</div>
+                <span className="avatar">
+                  <span className="face" style={{ "--hue": hueOf(setup.playerId) } as CSSProperties}>
+                    {name.slice(0, 1)}
+                  </span>
+                  {folded ? <span className="fold-tag">FOLD</span> : null}
+                </span>
+                <span className="stack">{dollars(seat ? seat.stack : setup.stack)}</span>
+              </>
+            )}
             {cards ? (
               <div className="revealed">
                 {cards.map((c) => (
@@ -402,7 +445,17 @@ function Felt({
                 ))}
               </div>
             ) : null}
-            {seat && seat.streetCommitted > 0 ? <div className="chip">{dollars(seat.streetCommitted)}</div> : null}
+            {button === i ? (
+              <span className="dealer" aria-hidden="true">
+                D
+              </span>
+            ) : null}
+            {move ? (
+              <span className="bet">
+                {move.amount > 0 ? <span className="chip" aria-hidden="true" /> : null}
+                {move.label === "CHECK" || move.label === "FOLD" ? move.label : `${move.label} ${dollars(move.amount)}`}
+              </span>
+            ) : null}
           </div>
         );
       })}
@@ -412,22 +465,19 @@ function Felt({
 
 function HoleCards({ hand }: { hand: HandState | null }) {
   const cards = hand?.seats[HERO_SEAT]?.holeCards;
-  if (!cards) return null;
-  return (
-    <div className="hole">
-      {cards.map((c) => (
-        <CardGlyph key={c} card={c} big />
-      ))}
-    </div>
-  );
+  return <div className="hole">{cards ? cards.map((c) => <CardGlyph key={c} card={c} big />) : null}</div>;
 }
 
+/** A face: the rank with its suit under it, and the same suit large and faint behind the lower corner. */
 function CardGlyph({ card, big }: { card: Card; big?: boolean }) {
   const s = suit(card);
   return (
     <span className={`card suit-${SUIT_NAMES[s]}${big ? " big" : ""}`}>
-      {RANKS[rank(card) - 2]}
-      {SUIT_GLYPHS[s]}
+      <span className="rank">{rank(card) === 10 ? "10" : RANKS[rank(card) - 2]}</span>
+      <span className="pip">{SUIT_GLYPHS[s]}</span>
+      <span className="ghost" aria-hidden="true">
+        {SUIT_GLYPHS[s]}
+      </span>
     </span>
   );
 }
