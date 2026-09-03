@@ -21,6 +21,8 @@ export function messageOf(e: unknown): string {
 const ERRORS: Record<string, string> = {
   signin: "That email and password did not match.",
   signup: "Could not create that account. Try another email or a longer password.",
+  // Supabase sends an expired or reused confirmation link back to the Site URL with this code.
+  access_denied: "That link is no longer valid. Sign in, or create the account again.",
 };
 
 /**

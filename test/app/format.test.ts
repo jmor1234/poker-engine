@@ -28,6 +28,7 @@ test("an auth code maps to fixed text and everything else to the fallback", () =
   expect(errorText(undefined)).toBe(undefined);
   expect(errorText("signin")).toBe("That email and password did not match.");
   expect(errorText("signup")).toBe("Could not create that account. Try another email or a longer password.");
+  expect(errorText("access_denied")).toBe("That link is no longer valid. Sign in, or create the account again.");
   expect(errorText("nonsense")).toBe("Sign-in failed. Try again.");
   // Inherited names are unknown codes, not values off Object's prototype.
   expect(errorText("__proto__")).toBe("Sign-in failed. Try again.");

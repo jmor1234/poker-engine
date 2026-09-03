@@ -81,4 +81,9 @@ test("auth reads a verified token", () => {
   expect(auth).not.toMatch(/getSession/);
   // No redirect target from this side: the confirmation link goes to the project's Site URL, out of a caller's reach.
   expect(auth).not.toMatch(/emailRedirectTo/);
+  // The sign-up rule that keeps the form from answering whether an address has an account: the one error redirect is
+  // guarded by both already-registered codes, and a session handed back without a confirmation is not kept.
+  expect(auth).toMatch(/if \(error && error\.code !== "user_already_exists" && error\.code !== "email_exists"\) redirect\("\/\?error=signup"\)/);
+  expect(auth.match(/error=signup/g)).toHaveLength(1);
+  expect(auth).toMatch(/if \(data\.session\) await supabase\.auth\.signOut\(\)/);
 });

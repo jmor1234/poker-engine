@@ -4,11 +4,15 @@ import { errorText } from "./format";
 import { Lobby } from "./lobby/Lobby";
 import { Table } from "./table/Table";
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
+type Param = string | string[] | undefined;
+/** A repeated query key arrives as an array; that is nobody's code, so it reads as none. */
+const one = (value: Param) => (Array.isArray(value) ? undefined : value);
+
+export default async function Page({ searchParams }: { searchParams: Promise<{ error?: Param; notice?: Param }> }) {
   const userId = await currentUserId();
   if (!userId) {
     const { error, notice } = await searchParams;
-    return <SignIn code={error} notice={notice} />;
+    return <SignIn code={one(error)} notice={one(notice)} />;
   }
   try {
     const { account, session } = await open();
@@ -47,7 +51,7 @@ function SignIn({ code, notice }: { code: string | undefined; notice: string | u
         </button>
       </form>
       {message ? <p role="alert">{message}</p> : null}
-      {!message && notice === "confirm" ? <p role="status">Check your email for a confirmation link, then sign in.</p> : null}
+      {!message && notice === "confirm" ? <p role="status">Check your email for a confirmation link. Sign in after you have clicked it.</p> : null}
     </main>
   );
 }
