@@ -308,7 +308,10 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
 
       {talking ? (
         <p className="blurb">
-          <strong>{talking.name}</strong> {talking.blurb}
+          <img className="blurb-face" src={`/faces/${talking.id}.webp`} alt="" width={256} height={256} />
+          <span>
+            <strong>{talking.name}</strong> {talking.blurb}
+          </span>
         </p>
       ) : null}
 
@@ -402,7 +405,10 @@ function Felt({
           </div>
         ) : (
           <div className="result">
-            <span className="pot">{dollars(pot)}</span>
+            {/* Keyed by the amount: a changed pot is a new element, so the bump plays on every gather. */}
+            <span key={pot} className="pot">
+              {dollars(pot)}
+            </span>
             <span className="pot-label">Pot</span>
           </div>
         )}
@@ -432,6 +438,7 @@ function Felt({
                 <span className="avatar">
                   <span className="face" style={{ "--hue": hueOf(setup.playerId) } as CSSProperties}>
                     {name.slice(0, 1)}
+                    <img className="portrait" src={`/faces/${setup.playerId}.webp`} alt="" width={256} height={256} />
                   </span>
                   {folded ? <span className="fold-tag">FOLD</span> : null}
                 </span>

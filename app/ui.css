@@ -1,6 +1,6 @@
 /*
- * The whole design system: one stylesheet for every screen, no images, no framework.
- * Tokens first, then the base elements, then the two screens built so far.
+ * The whole design system: one stylesheet for every screen, no framework. The only images are the character portraits.
+ * Tokens first, then the base elements, then the two screens built so far, then the motion.
  */
 
 :root {
@@ -432,12 +432,24 @@ button.text {
 }
 
 .blurb {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
   margin: 0;
   padding: 0.6rem 0.8rem;
   border-radius: 14px;
   background: var(--surface);
   color: var(--dim);
   font-size: 0.85rem;
+}
+
+.blurb-face {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
 }
 
 .blurb strong {
@@ -584,8 +596,10 @@ button.text {
   line-height: 0;
 }
 
-/* The face, until there is art: the initial on the character's own colour, from its id. */
+/* The face: the character's portrait, over the initial on its own colour, which is what shows while the image loads. */
 .face {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -597,6 +611,15 @@ button.text {
   font-size: 1.2rem;
   font-weight: 600;
   line-height: 1;
+}
+
+.portrait {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .acting .face {
@@ -713,8 +736,11 @@ button.text {
   gap: 0.2rem;
 }
 
-/* Cards. The rank and its suit at the top left, the suit again large and faint at the lower right. */
+/* Cards. The rank and its suit at the top left, the suit again large and faint at the lower right. `--tilt` is the
+   card's resting rotation, which the fan sets and the deal keyframe reads so the two do not fight. */
 .card {
+  --tilt: 0deg;
+  transform: rotate(var(--tilt));
   position: relative;
   overflow: hidden;
   display: block;
@@ -792,12 +818,12 @@ button.text {
 }
 
 .hole .card:first-child {
-  transform: rotate(-8deg);
+  --tilt: -8deg;
 }
 
 .hole .card:last-child {
+  --tilt: 6deg;
   margin-left: calc(clamp(5rem, 24vw, 6.5rem) / -3);
-  transform: rotate(6deg);
 }
 
 .mine {
@@ -854,4 +880,76 @@ button.text {
   margin: 0;
   color: var(--ink);
   text-align: center;
+}
+
+/* Motion. Every animation runs on mount, so React putting the element on the screen is the trigger and nothing here
+   holds the player up: all four are under 300ms and none gates a click. Each keyframe declares only its start, so the
+   resting style is the end and no rule has to repeat it. */
+
+/* A card arriving: a board slot filling, the hero's two at the deal, a hand turned over at showdown. */
+.card {
+  animation: deal 220ms ease-out;
+}
+
+@keyframes deal {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.92) rotate(var(--tilt));
+  }
+}
+
+/* A seat's move, the frame it first appears on this street. */
+.bet {
+  animation: pop 150ms ease-out;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+/* The chips gathering, reduced to its signal: the number grows. The pot span is keyed by its amount, so a changed
+   pot is a new element and this plays again. */
+.pot {
+  animation: bump 200ms ease-out;
+}
+
+@keyframes bump {
+  from {
+    transform: scale(1.12);
+  }
+}
+
+/* The result. The `.result` box itself is reused when the pot block gives way to it, so the animation goes on the
+   text inside, which is what actually mounts. The amount follows the headline. */
+.win,
+.won,
+.result-line {
+  animation: rise 260ms ease-out;
+}
+
+.won {
+  animation-delay: 120ms;
+  /* Held at the keyframe's start through the delay, or the amount would flash before it rises. */
+  animation-fill-mode: backwards;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .bet,
+  .pot,
+  .win,
+  .won,
+  .result-line {
+    animation: none;
+  }
 }
