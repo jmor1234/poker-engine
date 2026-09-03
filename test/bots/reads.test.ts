@@ -1,17 +1,18 @@
 import { decide } from "../../src/bots/decide";
 import type { Profile } from "../../src/bots/profile";
-import { observe, POPULATION_VPIP, type Reads, vpipOf } from "../../src/bots/reads";
+import { observe, POPULATION_VPIP, type Read, type Reads, vpipOf } from "../../src/bots/reads";
+import { dealHand } from "../../src/reducer";
 import { seededRng } from "../../src/rng";
 import { isLegal } from "../../src/rules";
 import type { HandState } from "../../src/types";
 import { playerView } from "../../src/view";
-import { play, start } from "../helpers";
+import { play, rig, start } from "../helpers";
 
 /**
  * The reads. `observe` is checked against hands the reducer really dealt, counted by hand and not by
  * action; `vpipOf` against arithmetic written out here, which is the oracle the code answers to. The
- * brain's own spots use the same hand-authored spots the rest of the bot tests do, and the read
- * values are chosen so the shrunk vpip is exact: 72 of 72 is 0.9 and 0 of 60 is 0.05.
+ * brain's own spots are hand-authored, and every bar they turn on is written out in a comment as the
+ * arithmetic it came from, so a spot that stopped meaning what it says fails rather than drifts.
  */
 
 const holes = ["Ah Kh", "Qc Qd", "7s 2c"];
@@ -75,102 +76,220 @@ test("vpipOf shrinks a read toward the prior, and a player never seen is the pri
   expect(vpipOf({ a: { dealt: 120, voluntary: 120 } }, "a")).toBeCloseTo(0.93636, 4);
   // 3.6 / 32
   expect(vpipOf({ a: { dealt: 20, voluntary: 0 } }, "a")).toBeCloseTo(0.1125, 10);
-  // the two the brain's spots rely on being exact
+  // the three the brain's spots rely on being exact
   expect(vpipOf(LOOSE, "p1")).toBeCloseTo(0.9, 10);
   expect(vpipOf(TIGHT, "p1")).toBeCloseTo(0.05, 10);
+  // (3.6 + 14) / 32 = 17.6 / 32
+  expect(vpipOf({ a: { dealt: 20, voluntary: 14 } }, "a")).toBeCloseTo(0.55, 10);
 });
 
-test("an inherited property name is nobody, not a player", () => {
+test("an inherited name is nobody to vpipOf, and a player like any other to observe", () => {
   for (const name of ["constructor", "toString", "__proto__"]) {
     expect(vpipOf({}, name)).toBe(POPULATION_VPIP);
     expect(vpipOf(LOOSE, name)).toBe(POPULATION_VPIP);
   }
+
+  // a seat really called "__proto__" is recorded under that key like anyone else, and read back as
+  // its own record rather than as the prior a name nobody owns reads as
+  const odd = dealHand(
+    {
+      smallBlind: 50,
+      bigBlind: 100,
+      button: 0,
+      seats: [
+        { playerId: "__proto__", stack: 15_000 },
+        { playerId: "toString", stack: 15_000 },
+        { playerId: "constructor", stack: 15_000 },
+      ],
+    },
+    rig(holes),
+  );
+  const reads = observe(observe({}, play(odd, "c", "f", "x")), play(odd, "f", "f"));
+  for (const name of ["__proto__", "toString", "constructor"]) expect(Object.hasOwn(reads, name)).toBe(true);
+  expect(reads["__proto__"]).toEqual({ dealt: 2, voluntary: 1 });
+  // (3.6 + 1) / 14
+  expect(vpipOf(reads, "__proto__")).toBeCloseTo(4.6 / 14, 10);
 });
 
-const bot = (attentiveness: number, looseness = 0.5): Profile =>
-  ({ id: "b", looseness, aggression: 0, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness });
+const bot = (attentiveness: number, looseness = 0.5, aggression = 0): Profile =>
+  ({ id: "b", looseness, aggression, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness });
 
 /**
- * The two tables the river spot straddles. Both are the same table on average: one opponent at 0.9
- * and one at 0.05, so the table mean is 0.475 either way. What differs is which of them folded and
- * which is doing the betting, and that alone is the whole read under the relative form.
+ * The three read levels the spots are built from, chosen so the shrunk vpip is exact: 72 of 72 is 0.9,
+ * 0 of 60 is 0.05 and 14 of 20 is 0.55. Every record below hands one of each to the three seats, in
+ * some order, so the table mean is (0.55 + 0.9 + 0.05) / 3 = 0.5 whatever the order. What changes
+ * between records is only which seat is doing the betting, which is the whole read under this form.
  */
-/** Seat 1 folded tight, seat 2 is still in and loose: the bettor is looser than the table. */
-const LOOSE_IN: Reads = { p1: { dealt: 60, voluntary: 0 }, p2: { dealt: 72, voluntary: 72 } };
-/** The same table with the two swapped: the bettor is tighter than the table. */
-const TIGHT_IN: Reads = { p1: { dealt: 72, voluntary: 72 }, p2: { dealt: 60, voluntary: 0 } };
+const HIGH: Read = { dealt: 72, voluntary: 72 };
+const LOW: Read = { dealt: 60, voluntary: 0 };
+const MID: Read = { dealt: 20, voluntary: 14 };
+const table = (p0: Read, p1: Read, p2: Read): Reads => ({ p0, p1, p2 });
+
+/** At attentiveness 1 the shift is 0.3 * (0.5 - 0.9) = -0.12 against a loose bettor. */
+const LOOSE_BETS_2 = table(MID, LOW, HIGH);
+/** And 0.3 * (0.5 - 0.05) = +0.135 against a tight one. */
+const TIGHT_BETS_2 = table(MID, HIGH, LOW);
+/** The same two with the bettor at seat 0, for the preflop spot. */
+const LOOSE_BETS_0 = table(HIGH, MID, LOW);
+const TIGHT_BETS_0 = table(LOW, MID, HIGH);
+const EVERY_READ = [{}, LOOSE, TIGHT, LOOSE_BETS_2, TIGHT_BETS_2, LOOSE_BETS_0, TIGHT_BETS_0];
 
 /**
- * Seat 0 on the river with a pocket pair under the board's top card, heads up against seat 2, which
- * is first to act postflop with the button on seat 1. Seat 1 folds preflop, so the table and the live
- * field are different sets and the relative read has something to say. The 2300 chip stacks are
- * chosen so the bar lands where the two reads straddle the hand. The arithmetic: looseness 0.5 puts
- * the base at 0.395 - 0.14 = 0.255; the pot is 200 and the bet 300, so the price is 300 / 800 = 0.375,
- * worth 0.2 * 0.375 * 0.5 = 0.0375; the commit is 300 / 2200 = 0.13636, worth 1.15 of that, 0.15682.
- * The bar with no read is 0.44932. The table mean is (0.9 + 0.05) / 2 = 0.475 in both records; at
- * attentiveness 1 a live read of 0.9 shifts 0.3 * (0.475 - 0.9) = -0.1275, to 0.32182, and a live read
- * of 0.05 shifts +0.1275, to 0.57682. Eights play 0.425, which is above the first and below the other
- * two.
+ * Seat 0 on the river, heads up against seat 2, which is first to act postflop with the button on
+ * seat 1. Seat 1 folds preflop. The 2300 chip stacks put the bar where the two reads straddle the
+ * hands below. The arithmetic at looseness 0.5: the base is 0.395 - 0.14 = 0.255; the pot is 200 and
+ * the bet 300, so the price is 300 / 800 = 0.375, worth 0.2 * 0.375 * 0.5 = 0.0375; the commit is
+ * 300 / 2200 = 0.13636, worth 1.15 of that, 0.156818. The bar with no read is 0.449318, and at
+ * looseness 0.35 it is 0.042 higher, 0.491318. The bar does not depend on the hand, so every spot
+ * built on this line shares it and only the hole cards move.
  */
-const river = () =>
+const river = (hole: string, board = "9s 4c 2d 7h 3s") =>
   play(
-    start([2_300, 2_300, 2_300], ["8c 8h", "Ah Kh", "Qc Jd"], "9s 4c 2d 7h 3s", 1),
+    start([2_300, 2_300, 2_300], [hole, "Ah Kh", "Qc Jd"], board, 1),
     "f", "c", "x", "x", "x", "x", "x", "b300",
   );
 
-test("an attentive bot calls the loose bettor and folds to the tight one; an inattentive bot ignores both", () => {
-  const v = playerView(river(), 0);
-  const acts = (attentiveness: number, reads: Reads) => decide(bot(attentiveness), v, seededRng(7), reads).action.type;
+const acts = (state: HandState, profile: Profile, reads: Reads = {}) =>
+  decide(profile, playerView(state, state.toAct), seededRng(7), reads).action.type;
 
-  expect(acts(1, LOOSE_IN)).toBe("call");
-  expect(acts(1, TIGHT_IN)).toBe("fold");
-  expect(acts(0, LOOSE_IN)).toBe("fold");
-  expect(acts(0, TIGHT_IN)).toBe("fold");
-  expect(acts(0, {})).toBe("fold");
+test("a read on the bettor moves the bar in both directions", () => {
+  // pocket eights under the board's top card: 0.4 + (8 - 2) / 12 * 0.05 = 0.425, under the 0.449318
+  // bar, so the baseline is a fold. The loose bettor takes 0.12 off the bar, to 0.329318, and it calls.
+  const eights = river("8c 8h");
+  expect(acts(eights, bot(0))).toBe("fold");
+  expect(acts(eights, bot(1), LOOSE_BETS_2)).toBe("call");
+
+  // a pair of sevens on the board's second card with a six kicker: 0.5 + (6 - 2) / 12 * 0.05 =
+  // 0.516667, over the bar, so the baseline is a call. The tight bettor puts 0.135 on, to 0.584318,
+  // and it folds.
+  const sevens = river("7c 6d");
+  expect(acts(sevens, bot(0))).toBe("call");
+  expect(acts(sevens, bot(1), TIGHT_BETS_2)).toBe("fold");
 });
 
-test("a bet from a table where everyone plays alike is no evidence, however attentive the bot", () => {
-  const v = playerView(river(), 0);
-  const at = (attentiveness: number, reads: Reads) => decide(bot(attentiveness), v, seededRng(7), reads);
+test("the read moves what the bot calls and not what it raises", () => {
+  // a pair of sevens with a king, 0.5 + (13 - 2) / 12 * 0.05 = 0.545833, against a loose bettor at
+  // looseness 0.5, with the aggression to raise anything it can. The bar is 0.449318 and the raise
+  // bar 0.599318; the read takes 0.12 off the bar, to 0.329318, and the hand clears it easily. It
+  // does not clear 0.599318, and a read that carried the raise bar down to 0.479318 with the bar
+  // would raise here instead of calling.
+  expect(acts(river("7c Kd"), bot(1, 0.5, 1), LOOSE_BETS_2)).toBe("call");
+  // and with no read it is the same call, so what this spot pins is the raise bar and not the bar
+  expect(acts(river("7c Kd"), bot(0, 0.5, 1))).toBe("call");
+});
 
-  const baseline = at(0, {});
-  // both opponents read the same, so the live field is the table and the shift is 0 whatever the level
-  for (const reads of [LOOSE, TIGHT]) expect(at(1, reads)).toEqual(baseline);
+test("the table the bettor is measured against includes the bot itself", () => {
+  // seat 0 reads 0.9, seat 1 0.55 and the bettor 0.05: the table mean is 0.5 with the bot counted and
+  // 0.3 without it, so the shift is +0.135 or +0.075 and the bar 0.584318 or 0.524318. A pair of
+  // sevens with a king, 0.5 + (13 - 2) / 12 * 0.05 = 0.545833, sits between the two: it folds only
+  // while the bot is one of the players its own table norm is taken over.
+  expect(acts(river("7c Kd"), bot(1), table(HIGH, MID, LOW))).toBe("fold");
+});
+
+test("attentiveness is a dial and not a switch: the same read half-taken decides the other way", () => {
+  // pocket fives, 0.4 + (5 - 2) / 12 * 0.05 = 0.4125, at looseness 0.35 where the bar is 0.491318.
+  // The full shift is -0.12, to 0.371318, and it calls; three tenths of it is -0.036, to 0.455318,
+  // and it folds. Anything that took the shift whole once attentiveness left 0 would call at both.
+  const fives = river("5c 5d");
+  expect(acts(fives, bot(0, 0.35))).toBe("fold");
+  expect(acts(fives, bot(0.3, 0.35), LOOSE_BETS_2)).toBe("fold");
+  expect(acts(fives, bot(1, 0.35), LOOSE_BETS_2)).toBe("call");
 });
 
 test("an all-in opponent is read like anyone else, and the bar stays bounded", () => {
   const shoved = play(
-    start([2_300, 2_300, 2_300], ["8c 8h", "Ah Kh", "Qc Jd"], "9s 4c 2d 7h 3s", 1),
+    start([2_300, 2_300, 2_300], ["As Ks", "Ah Kh", "Qc Jd"], "9s 4s 2d 7h 3s", 1),
     "f", "c", "x", "x", "x", "x", "x", "b2200",
   );
   expect(shoved.seats[2]?.status).toBe("allIn");
 
-  // commit is 1 here, so the bar sits at its 0.9 bound whatever the read takes off it, and a pocket
-  // pair under the board is not a hand that calls a shove
-  const d = decide(bot(1), playerView(shoved, 0), seededRng(7), LOOSE_IN);
+  // the commit is 1 here, so the raw bar is 0.255 + 0.2 * (2200 / 4600) * 0.5 + 1.15 = 1.452826, and
+  // the loose bettor's -0.12 leaves 1.332826. Only the 0.9 cap makes this callable: the nut flush is
+  // 0.92 and calls, and without the cap no hand in the deck would.
+  expect(acts(shoved, bot(1), LOOSE_BETS_2)).toBe("call");
+
+  // and the cap is not a licence: a pair under the board's top card still folds a shove
+  const eights = play(
+    start([2_300, 2_300, 2_300], ["8c 8h", "Ah Kh", "Qc Jd"], "9s 4s 2d 7h 3s", 1),
+    "f", "c", "x", "x", "x", "x", "x", "b2200",
+  );
+  const d = decide(bot(1), playerView(eights, 0), seededRng(7), LOOSE_BETS_2);
   expect(d.action.type).toBe("fold");
   expect(Number.isFinite(d.thinkMs)).toBe(true);
 });
 
-test("a limped preflop pot is not a bet, so no read touches it", () => {
-  const limped = play(dealt(), "c", "c");
-  expect(limped.currentBet).toBe(limped.bigBlind);
-  const at = (attentiveness: number, reads: Reads) => decide(bot(attentiveness), playerView(limped, 2), seededRng(7), reads);
+/**
+ * Seat 1, the small blind, facing a raise to 300 from seat 0 at 2300 chip stacks. The pot is 450 and
+ * the call 250, so the price is 250 / 700 = 0.357143, worth 0.035714; the commit is 250 / 2250 =
+ * 0.111111, worth 0.127778; the bar is 0.418492. K-J offsuit is Chen 7 plus its tie-break, 0.350338.
+ * A call here is a VPIP event, so the preflop bands are read-affected wherever a raise is faced; only
+ * opening and limped decisions are untouched by construction.
+ */
+const facingRaise = () => play(start([2_300, 2_300, 2_300], ["Ah Ad", "Kh Jd", "7s 2c"], "", 0), "r300");
 
-  const baseline = at(0, {});
-  for (const reads of [{}, LOOSE, TIGHT]) {
-    expect(at(0, reads)).toEqual(baseline);
-    expect(at(1, reads)).toEqual(baseline);
+test("a preflop call of a raise moves with the read on the raiser", () => {
+  const spot = facingRaise();
+  expect(spot.toAct).toBe(1);
+  expect(acts(spot, bot(0))).toBe("fold");
+  // -0.12, to 0.298492: K-J is now worth calling
+  expect(acts(spot, bot(1), LOOSE_BETS_0)).toBe("call");
+  // +0.135, to 0.553492
+  expect(acts(spot, bot(1), TIGHT_BETS_0)).toBe("fold");
+});
+
+test("a limped pot has no aggressor, so no read reaches the small blind's call", () => {
+  // seat 0 limps and seat 1 has 50 to call into a pot of 250: price 50 / 300 = 0.166667 worth
+  // 0.016667, commit 50 / 2250 = 0.022222 worth 0.025556, so the bar is 0.297222 and K-J at 0.350338
+  // calls. A shift of +0.135 from either record that names a tight seat would fold it, so this spot
+  // only stays a call while the gate holds.
+  const limped = play(start([2_300, 2_300, 2_300], ["Ah Ad", "Kh Jd", "7s 2c"], "", 0), "c");
+  expect(limped.toAct).toBe(1);
+  expect(limped.currentBet).toBe(limped.bigBlind);
+  expect(playerView(limped, 1).aggressor).toBeUndefined();
+
+  const baseline = decide(bot(0), playerView(limped, 1), seededRng(7), {});
+  expect(baseline.action.type).toBe("call");
+  for (const reads of EVERY_READ) {
+    expect(decide(bot(0), playerView(limped, 1), seededRng(7), reads)).toEqual(baseline);
+    expect(decide(bot(1), playerView(limped, 1), seededRng(7), reads)).toEqual(baseline);
+  }
+});
+
+test("a street checked to the bot has no aggressor either, and the bot's own bet does not move", () => {
+  // seat 0 with a gutshot on the flop, heads up after seat 1 folded and checked to: nothing to call,
+  // so the bar is the base 0.255 and the raise bar 0.405. Four outs are worth 0.164769, so the hand
+  // grades 0.314769 and it checks. The one live opponent reads 0.9 against a table mean of 0.5 in
+  // LOOSE_BETS_2, so a read taken off the live field instead of the aggressor would put the raise bar
+  // at 0.285 and turn this into a bet: the gate is what keeps it a check.
+  const flop = play(start([15_000, 15_000, 15_000], ["9c 8d", "Ah Kh", "Qc Jd"], "6h 5s 2c", 1), "f", "c", "x", "x");
+  expect(flop.toAct).toBe(0);
+  expect(flop.currentBet).toBe(0);
+  expect(playerView(flop, 0).aggressor).toBeUndefined();
+
+  const baseline = decide(bot(0, 0.5, 1), playerView(flop, 0), seededRng(7), {});
+  expect(baseline.action.type).toBe("check");
+  for (const reads of EVERY_READ) {
+    expect(decide(bot(0, 0.5, 1), playerView(flop, 0), seededRng(7), reads)).toEqual(baseline);
+    expect(decide(bot(1, 0.5, 1), playerView(flop, 0), seededRng(7), reads)).toEqual(baseline);
+  }
+});
+
+test("a bettor who reads like the table is no evidence, however attentive the bot", () => {
+  const spot = river("8c 8h");
+  const baseline = decide(bot(0), playerView(spot, 0), seededRng(7), {});
+  // every seat at 0.9, or every seat at 0.05: the bettor is the table and the shift is 0 either way
+  for (const level of [HIGH, LOW]) {
+    expect(decide(bot(1), playerView(spot, 0), seededRng(7), table(level, level, level))).toEqual(baseline);
   }
 });
 
 test("every extreme of looseness, attentiveness and the read still decides legally", () => {
-  const spots = [river(), play(dealt(), "r300"), play(dealt(), "c", "c", "x", "b300")];
+  const spots = [river("8c 8h"), facingRaise(), play(dealt(), "r300"), play(dealt(), "c", "c", "x", "b300")];
   for (const state of spots) {
     const v = playerView(state, state.toAct);
     for (const looseness of [0, 1]) {
       for (const attentiveness of [0, 1]) {
-        for (const reads of [{}, LOOSE, TIGHT, LOOSE_IN, TIGHT_IN]) {
+        for (const reads of EVERY_READ) {
           const d = decide(bot(attentiveness, looseness), v, seededRng(11), reads);
           expect(isLegal(v.legal, d.action)).toBe(true);
           expect(Number.isInteger(d.thinkMs) && d.thinkMs >= 0).toBe(true);

@@ -10,7 +10,7 @@ The first walk found the table right and the bots wrong: they stack off 150 big 
 2. A hand is worth what the hole cards add to the board, never what the board holds by itself.
 3. Sizes must look like a person chose them.
 4. Characters must be real in the play: a blurb says "calls too much" and the stats prove it.
-5. The engine stays pure and `decide(profile, view, rng)` keeps its signature.
+5. The engine stays pure and `decide` stays one pure function of its inputs.
 
 ## The baseline
 
@@ -41,8 +41,8 @@ Read from the view: `me = view.seats[view.seat]`, `toCall = legal.call ? legal.c
 
 ```
 raw      = 0.395 - 0.28 * looseness + 0.2 * price * (1 - stickiness) + 1.15 * commit
-bar      = min(raw, 0.9)
-raiseBar = bar + 0.016 preflop, bar + 0.15 postflop
+bar      = clamp(raw + readShift, 0, 0.9)                          (section K)
+raiseBar = clamp(raw, 0, 0.9) + 0.016 preflop, + 0.15 postflop     (the read moves the bar, not this)
 ```
 
 The bound is what makes the price weight safe to raise. Without it a shove sends the bar past every hand in the deck and the brain folds a flush to a bet it should never fold; with it, a hand of 0.92 or better continues for any price, and everything below still has to answer to the price. Under the bound, price does real work: at a half-pot bet the sticky end of the cast and the price-sensitive end differ by about a tenth of the scale, enough to fold one and call the other with the same hand.
@@ -115,7 +115,7 @@ Kitchen's knob values live with every other room's, in "The casts".
 
 ## Tilt and position
 
-The second walk found the regulars right and flat: nobody cares where they sit, and losing a big pot changes nothing. Overview section 5 names both. Each is one knob over the same brain, and `decide(profile, view, rng)` keeps its signature. Sections A to F are shipped and pinned by their spots; nothing here re-derives them. Position ships first and its stats are read before tilt starts, so no delta is ever diagnosed for two causes.
+The second walk found the regulars right and flat: nobody cares where they sit, and losing a big pot changes nothing. Overview section 5 names both. Each is one knob over the same brain, and `decide` stays one pure function of its inputs. Sections A to F are shipped and pinned by their spots; nothing here re-derives them. Position ships first and its stats are read before tilt starts, so no delta is ever diagnosed for two causes.
 
 ### G. Position
 
@@ -127,11 +127,11 @@ It is normalised by the opponents dealt in, `max(1, seats - 1)`, not by the oppo
 
 ```
 raw += POSITION_WEIGHT * position * behind / max(1, seats - 1)   (opening decision only)
-bar  = min(raw, BAR_CAP)                                          (unchanged, and after the shift)
+bar  = clamp(raw, 0, BAR_CAP)                                     (after the shift)
 POSITION_WEIGHT = 0.05
 ```
 
-The term sits inside the cap: a hand of 0.92 or better still continues for any price from any seat. `raiseBar` moves with `bar`, as before. The stack cap and the bluff are untouched. It is one line applied identically on both streets.
+The term sits inside the cap: a hand of 0.92 or better still continues for any price from any seat. `raiseBar` moves with the position term, as before; the read of section K is the one term that moves the bar without moving it. The stack cap and the bluff are untouched. It is one line applied identically on both streets.
 
 One Chen point at most, which is what makes it visible preflop. The shift is continuous but Chen is not, so what a seat is worth depends on where the bar already sits inside its point. The bar includes the price and the commitment of calling the blind, about 1.1 Chen points on top of `20 x base` (Mel 7.34, Doyle 5.66, Rita 4.82, Sam 3.98, Yuki 2.52), so Doyle really opens Chen 7 from a seat with no shift and Chen 8 under a shift of more than 0.24 of a point. In practice a full shift moves a profile one point tighter from every seat outside the blinds, where the cheaper price gives the point back, and a profile at zero opens the same range from every seat. That is the point of the knob: at the bottom of the ladder ignoring position is a flaw, and Kitchen is where most of the room does not read the seat, Mel at 0.8 and Rita at 0.45 against three who are at 0.1 or under.
 
@@ -336,46 +336,52 @@ between hands lives outside `decide` and outside the profile, and the caller kee
   over a dozen hands and firms up over fifty. The lookup is `Object.hasOwn`, so `constructor` and
   `__proto__` are nobody rather than a function.
 
-The read moves the bar, and only when a real bet is faced: `currentBet > bigBlind` preflop,
-`currentBet > 0` postflop, the condition `behind` already gates position on. An unopened or limped
-preflop pot is not a bet, so opening decisions and the whole preflop VPIP and PFR band structure are
-untouched by construction, and a spot pins that.
+The read is on one player: the seat that made the last bet or raise on the street being played, which
+the view now carries as `aggressor` (`docs/engine-design.md`, derived from the events, stored nowhere).
+That is the seat whose money the bot has to answer, so it is the seat worth reading. No bet faced means
+nothing to read and the shift is 0: an unopened or limped preflop pot, a postflop street nobody has
+bet, and a street the bot itself opened, since being re-raised puts someone else in the aggressor's
+seat. Opening and limped decisions are untouched by construction and two spots pin it. Facing a raise
+is not untouched: a call of a raise is a VPIP event, so the preflop bands do move with the read
+wherever a raise is faced, and only the opening and limped decisions are safe by construction.
 
-The read is relative: what is applied is the mean of `vpipOf` over the opponents whose status is not
-`folded`, all-in ones included (an all-in bettor is the most read-worthy opponent there is),
-against the mean of `vpipOf` over every other seat at the table, folded or not. The view carries no
-aggressor, so the whole live field is the honest set; an aggressor-specific read waits until the view
-can carry one. With no live opponent the shift is 0, written as its own case rather than left to a
-division.
+The aggressor is measured against the whole table, this bot included, because the table's norm is
+everyone at it. A read is about who deviates from the room and not about the room's own level: where
+everyone plays alike the shift is 0 whatever that level is, and a spot pins that.
 
 ```
-tableMean = mean vpipOf over every seat but this one, folded or not
-read      = mean vpipOf over the opponents not folded
-readShift = READ_WEIGHT * attentiveness * (tableMean - read)   (facing a bet only)
-raw      += readShift
-bar       = clamp(raw, 0, BAR_CAP)
+tableMean = mean vpipOf over every seat in the view, this bot included
+readShift = READ_WEIGHT * attentiveness * (tableMean - vpipOf(aggressor))   (facing a bet only)
+bar       = clamp(raw + readShift, 0, BAR_CAP)
+raiseBar  = clamp(raw, 0, BAR_CAP) + the street's margin
 READ_WEIGHT = 0.3
 ```
 
-Opponents looser than the table lower the bar: the bot calls down lighter and, since `raiseBar` rides
-on `bar`, value-raises thinner. Tighter ones raise it. Where everyone at the table plays alike the
-shift is 0 whatever the room's level, and a spot pins that. In a five-handed room, one live opponent
-at 0.9 against a table mean of 0.475 is a shift of -0.1275, two and a half times the width of the
-position term. The clamp gained a floor at 0: today's `raw` never goes below about 0.11, so the floor
-changes nothing that existed and only bounds the new term. Nothing else in `decide` moves: bluff
-gating, opening, sizing, the stack cap.
+A bettor looser than the table lowers the bar and the bot calls down lighter; a tighter one raises it
+and the bot gives credit. The read moves the bar and not the raise bar, which is the third lesson
+below. At the Nosebleeds a maniac reads about 0.94 against a table mean near 0.36, a shift of -0.17 at
+full attentiveness: over three times the width of the position term, and after the commitment the
+largest single term in the bar. The clamp gained a floor at 0: today's `raw` never goes below about
+0.11, so the floor changes nothing that existed and only bounds the new term. Nothing else in `decide`
+moves: bluff gating, opening, sizing, the stack cap.
 
-The read was first written against `POPULATION_VPIP` rather than the table, and that is the lesson
-worth keeping. Every room above the Grind plays a VPIP well under the 0.3 prior, so at the top of the
-ladder the term was not a difference between opponents at all: it was a standing instruction to the
-whole room to tighten, and the room tightened on itself. It cost the Nosebleeds their liveliness, and
-the mean pot fell from 11.9 big blinds to 8.7 at `READ_WEIGHT` 0.3, through the floor of 10 that
-`test/casts.test.ts` has asserted since the casts were written; the weight had to come down to 0.1 to
-hold the floor, which left barely any read at all. Against the table mean the level cancels and the
-weight is free again: at 0.3 the Nosebleeds pot is 11.90 big blinds on four 30000-hand seeds (0.17
-standard deviation, lowest 11.69), the floor holds by eleven standard deviations, and the maniac case
-below is twice what it was. `POPULATION_VPIP` stays what it always was, the shrinkage target inside
-`vpipOf`, and is no longer a comparison point.
+Three earlier forms failed, and each is worth keeping as a lesson. Written against `POPULATION_VPIP`
+rather than the table, the term was not a difference between opponents at all but a standing
+instruction to every room above the Grind to tighten, and the room tightened on itself: the Nosebleeds
+mean pot fell from 11.9 big blinds to 8.7 at `READ_WEIGHT` 0.3, through the floor of 10 that
+`test/casts.test.ts` has asserted since the casts were written. Written against the live field, the
+mean over the opponents who had not folded against the mean over every other seat, it was
+arithmetically 0 in every spot where nobody had folded, because the two sets were then the same set: a
+bot facing an open raise with the field intact, or any heads-up spot, read nothing at all.
+
+The third was the expensive one, and it is why the raise bar now comes off the unshifted `raw`.
+`raiseBar` had always been `bar` plus a margin, so a read that lowered the bar lowered the raise bar
+with it and an attentive bot re-raised thinner into the very player it had read as wide. Measured at
+the Nosebleeds over six 30000-hand seeds, that alone reversed the case the read exists for: the maniac
+made 14.7 BB/100 more against the attentive cast than against the same cast with attention off, and no
+weight from 0.3 down to 0.1 recovered it. With the read on the bar alone the same measurement is 48.2
+BB/100 the other way. Knowing a bettor's range is wide is a reason to pay it off lighter; it is never a
+reason to raise thinner into someone who does not fold.
 
 Knob `attentiveness` in `[0, 1]`: 0 never adjusts to anyone, 1 takes the full shift. Difficulty stays
 the subtraction of flaws, and inattention is the flaw that shrinks up the ladder. The adaptation is to
@@ -411,36 +417,53 @@ values, which is what the knob means: Mel notices, Sam does not.
   with the same seats and the same preflop line but different hole cards, deck, board and showdown
   produce deep-equal reads.
 - `vpipOf` against arithmetic written out in the test rather than derived from the code: unseen 0.3,
-  12 of 12 is 0.65, 120 of 120 is 0.93636, 0 of 20 is 0.1125, and `constructor`, `toString` and
-  `__proto__` all read as the prior.
-- The brain: seat 0 on the river with pocket eights under the board's top card (0.425), heads up
-  against seat 2 after seat 1 folded preflop, facing a 300 bet into 200 at 2300 chip stacks, where the
-  bar with no read is 0.44932. The two records are the same table read either way, one opponent at 0.9
-  and one at 0.05 for a table mean of 0.475; what differs is which of them folded. At attentiveness 1
-  a live read of 0.9 shifts -0.1275, to 0.32182, and the bot calls; a live read of 0.05 shifts +0.1275,
-  to 0.57682, and it folds; at attentiveness 0 it folds against both. The read values are chosen to be
-  exact: 72 of 72 shrinks to 0.9 and 0 of 60 to 0.05. The relative form has its own spot: at the same
-  river, a table where both opponents read alike decides identically to no read at all at
-  attentiveness 1, loose table and tight table both. Facing an all-in instead, `commit` is 1, the bar
-  sits at its bound whatever the read takes off it, and the pair folds. A limped preflop spot decides
-  identically across attentiveness and every read, which is the by-construction claim above. A sweep
-  of the extremes of looseness, attentiveness and the read decides legally with a finite think time in
-  every combination.
+  12 of 12 is 0.65, 120 of 120 is 0.93636, 0 of 20 is 0.1125, 14 of 20 is 0.55, and `constructor`,
+  `toString` and `__proto__` all read as the prior. A hand really dealt to seats called `__proto__`,
+  `toString` and `constructor` is observed under those keys like any other, which is what the
+  null-prototype accumulator in `observe` is for, and read back as its own record rather than as the
+  prior a name nobody owns reads as.
+- The view's own spots, in `test/bots.test.ts`: no aggressor in an unopened pot or a limped one, the
+  raiser after a raise, the last raiser after a re-raise and while that raise is called round, and
+  nobody again on the flop until a seat leads it.
+- The brain, all on one hand-authored river: seat 0 heads up against seat 2 after seat 1 folded
+  preflop, facing a 300 bet into 200 at 2300 chip stacks. The bar does not depend on the hand, so every
+  spot shares it, 0.449318 at looseness 0.5 and 0.491318 at 0.35, and only the hole cards move. Each
+  record hands the three seats reads of 0.55, 0.9 and 0.05 in some order, so the table mean is exactly
+  0.5 whichever, and the only thing that differs between records is which seat is doing the betting:
+  the shift is -0.12 against the loose bettor and +0.135 against the tight one. Both directions are
+  live. Pocket eights (0.425) fold as a baseline and call the loose bettor; a pair of sevens with a six
+  (0.516667) call as a baseline and fold to the tight one. Pocket fives (0.4125) at looseness 0.35 fold
+  at attentiveness 0.3 and call at 1, which a step function would fail. A pair of sevens with a king
+  (0.545833) is over the shifted bar and under the unshifted raise bar, so it calls where a read that
+  rode the raise bar would raise; the same hand folds when the bot's own read is counted into the table
+  mean and calls when it is not, which is what pins the table set. Facing a 2200 shove instead, `commit`
+  is 1 and the raw bar is 1.332826 after the read, so only the 0.9 cap makes the nut flush (0.92) a
+  call, and a pair under the board's top card still folds. Preflop, the small blind facing a raise to
+  300 folds K-J offsuit (0.350338) as a baseline and calls it against a loose raiser, which is the
+  read-affected preflop case. The two gate spots are the small blind's call in a limped pot and a
+  gutshot checked to on the flop, each identical across every record and both attentiveness levels.
+  A sweep of the extremes of looseness, attentiveness and the read decides legally with a finite think
+  time in every combination.
+- `test/app/driver.test.ts` pins that `step` forwards its fourth argument: the same preflop spot folds
+  with no reads and calls with them.
 - Behaviourally, in `test/casts.test.ts`: a maniac hero (looseness 1, aggression 1, attentiveness 0) at
   the Nosebleeds against the cast as authored, and against the same cast with every attentiveness
   forced to 0. The numbers are under "What the studies taught"; the assertion is that the gap is at
-  least 8 BB/100, five BB/100 under the lowest of six seeds.
+  least 25 BB/100, nearly seven under the lowest of six seeds.
 - The existing brain spots are unchanged, which is the proof that a call with no reads decides exactly
   as the call before them did.
 
 ### Decisions
 
-- VPIP and nothing else. An aggression frequency is the read a player forms second and it needs the
-  aggressor, which the view does not carry.
+- VPIP and nothing else. An aggression frequency is the read a player forms second, and now that the
+  view carries the aggressor it is possible; it is still a second counter and a second tuning, and this
+  one already pays.
 - One table-level record rather than memory per bot. What is observed is public; only the use of it is
   personal. Five copies of one fact would differ only by bugs.
-- The whole live field rather than the bettor. The alternative was to guess the aggressor from
-  `streetCommitted`, which is wrong every time a bet is called before the action comes back round.
+- The bettor rather than the whole live field. The live field was chosen when the view could not name
+  the aggressor and guessing it from `streetCommitted` was the only alternative, which is wrong every
+  time a bet is called before the action comes back round. Deriving it from the events costs one scan
+  and is exact, so the guess never had to be made.
 - The table as the comparison point rather than the population prior. A read is about who deviates
   from the room, not about the room; comparing to a fixed prior makes a tight room read itself as
   tight and tighten further, which is the finding above.
@@ -526,27 +549,31 @@ What the studies have taught, and what a tuner should not have to learn again:
   is left as it is.
 
 - Attentiveness (section K) is worth a great deal against a player who does not adapt and almost
-  nothing against a good one, which is what a read should do. A maniac hero (looseness 1, aggression
-  1, attentiveness 0) at the Nosebleeds loses 24.3 BB/100 more against the cast as authored than
-  against the same cast with every attentiveness forced to 0: six 30000-hand seeds, 7.0 standard
-  deviation across them, lowest 13.0, 24.9 on seed 1, and the case is asserted at 8 in
-  `test/casts.test.ts`. The rock hero (looseness 0.05, aggression 1) loses 1.0 more, with a 1.6
-  standard deviation that straddles zero: it is recorded as a study and not asserted, because there is
-  nothing much to read off a player who plays almost nothing. Section K carries why the read is
-  measured against the table and not against `POPULATION_VPIP`, which is what let `READ_WEIGHT` stay
-  at the 0.3 it was authored at.
-- The reads changed neither study's shape (2026-09-03, re-run after the relative form at `READ_WEIGHT`
-  0.3). `ladder-study` at 20000 hands and seed 1: the solid hero is +3.3 BB/100 at the Kitchen, +67.6
-  and +38.3 at the two rungs above it and between +0.3 and -12.9 at the five above those; the station
-  hero -22.5 at the Kitchen and -38.5 at the Nosebleeds; the maniac -63.5 and -59.6. One carrying seed
-  swings hard, and the solid hero's low rungs are where it swings most: the same cell read +30.2 at
-  the Kitchen before the reads, and it is a seat riding a stack either way. What holds is the shape,
-  that the station and the maniac lose everywhere and lose more at the top. `climb-study` for the
-  solid hero, 100 rolls of up to 20000 hands, margin 2, 100 hands a day: every roll sits at Club
-  Level, 88% at High Society, 50% at the Vault, 16% at Whale Waters, 4% at Nosebleeds, none ever busts
-  or waits, median roll $4435. Against the pre-reads run of the same cell (100%, 82%, 53%, 32%, 11%,
-  $5668) that is the same climb inside the noise of 100 rolls, which is what the reads had to leave
-  alone.
+  nothing against a good one, which is what a read should do. Measured 2026-09-03 on the aggressor
+  form at `READ_WEIGHT` 0.3, six 30000-hand seeds each: a maniac hero (looseness 1, aggression 1,
+  attentiveness 0) at the Nosebleeds loses 48.2 BB/100 more against the cast as authored than against
+  the same cast with every attentiveness forced to 0, standard deviation 10.2 across seeds, lowest
+  31.9, 47.0 on seed 1, and the case is asserted at 25 in `test/casts.test.ts`. The rock hero
+  (looseness 0.05, aggression 1) loses 0.5 more, with a 1.5 standard deviation that straddles zero: it
+  is recorded as a study and not asserted, because there is nothing much to read off a player who
+  plays almost nothing. Section K carries why the read is measured against the table rather than
+  `POPULATION_VPIP` and why it stays off the raise bar, which together are what let `READ_WEIGHT` stay
+  at the 0.3 it was authored at: the Nosebleeds mean pot is 11.88 big blinds on four 30000-hand seeds
+  (0.12 standard deviation, lowest 11.72), fifteen standard deviations clear of the floor of 10.
+- The reads changed neither study's shape (2026-09-03, re-run on the live-field form at `READ_WEIGHT`
+  0.3, and not re-run since the aggressor form replaced it). `ladder-study` at 20000 hands and seed 1:
+  the solid hero is +3.3 BB/100 at the Kitchen, +67.6 and +38.3 at the two rungs above it and between
+  +0.3 and -12.9 at the five above those; the station hero -22.5 at the Kitchen and -38.5 at the
+  Nosebleeds; the maniac -63.5 and -59.6. One carrying seed swings hard, and the solid hero's low rungs
+  are where it swings most: the same cell read +30.2 at the Kitchen before the reads, and it is a seat
+  riding a stack either way. What holds is the shape, that the station and the maniac lose everywhere
+  and lose more at the top. `climb-study` for the solid hero on the final form (aggressor against the
+  table, read off the raise bar), 100 rolls of up to 20000 hands, margin 2, 100 hands a day: every roll
+  sits at Club Level, 85% at High Society, 46% at the Vault, 23% at Whale Waters, 6% at Nosebleeds,
+  none ever busts or waits, median roll $4809. Against the pre-reads run of the same cell (100%, 82%,
+  53%, 32%, 11%, $5668) the low rungs are unchanged and the top two rungs and the median read a little
+  lower; 100 rolls do not separate that from run variance, so the most that can be said is that the
+  reads did not move the low rungs and did not obviously help or hurt the high ones.
 
 The history, if it is ever wanted: the pre-retune casts are at commit `61e5ea6`, the pre-draws brain
 at `5caaece` and the equal-stack brain at `9c258e8`, and the git history of this file holds the

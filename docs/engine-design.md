@@ -31,10 +31,10 @@ src/
   rules.ts      legalActions(state): the sole authority on what the actor may do
   pots.ts       build pots from committed amounts, award to winners, odd cent to first seat left of button
   reducer.ts    startHand(setup, rng), dealHand(setup, deck), apply(state, action): the only mutation path
-  view.ts       playerView(state, seat): the redacted view handed to bots
+  view.ts       playerView(state, seat): the redacted view handed to bots, including the street's aggressor
   bots/
-    profile.ts  { looseness, aggression } in [0,1]
-    decide.ts   decide(profile, view, rng) -> { action, thinkMs }; random bot for tests
+    *           one brain, eight knobs, forty regulars: decide(profile, view, rng, reads),
+                profiles, the casts, moods and reads. docs/bots-design.md is the source of truth
   index.ts      public API
 test/           one file per module (reducer and view are covered through scenarios, properties, and bots), plus helpers
 ```

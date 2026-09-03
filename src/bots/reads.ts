@@ -17,7 +17,7 @@ export type Reads = Readonly<Record<string, Read>>;
 export const POPULATION_VPIP = 0.3;
 /** Hands of evidence that weigh as much as the prior. */
 export const READ_PRIOR_HANDS = 12;
-/** The bar shift at attentiveness 1 for a live field one whole unit away from the table's own mean. */
+/** The bar shift at attentiveness 1 for a bettor one whole unit away from the table's own mean. */
 export const READ_WEIGHT = 0.3;
 
 /**
@@ -41,7 +41,9 @@ export function observe(reads: Reads, state: HandState): Reads {
     if (t === "call" || t === "bet" || t === "raise") voluntary.add(e.seat);
   }
 
-  const next: Record<string, Read> = { ...reads };
+  // no prototype, so a player id of "__proto__" is recorded as an own property like any other id
+  // rather than swallowed by the setter it would otherwise hit
+  const next: Record<string, Read> = Object.assign(Object.create(null) as Record<string, Read>, reads);
   started.setup.seats.forEach((seat, i) => {
     const prev = next[seat.playerId] ?? { dealt: 0, voluntary: 0 };
     next[seat.playerId] = { dealt: prev.dealt + 1, voluntary: prev.voluntary + (voluntary.has(i) ? 1 : 0) };

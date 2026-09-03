@@ -14,4 +14,4 @@ export { decide, randomAction, type Decision } from "./bots/decide.ts";
 export { validateProfile, type Profile } from "./bots/profile.ts";
 export { CAST, CASTS, castFor, memberOf, type CastMember } from "./bots/cast.ts";
 export { afterHand, inMood, type Mood } from "./bots/mood.ts";
-export { observe, POPULATION_VPIP, READ_PRIOR_HANDS, READ_WEIGHT, vpipOf, type Read, type Reads } from "./bots/reads.ts";
+export { observe, type Reads } from "./bots/reads.ts";

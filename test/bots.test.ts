@@ -49,6 +49,34 @@ test("view is only available for the seat to act", () => {
   expect(() => playerView(s, 1)).toThrow();
 });
 
+/** Button on seat 0: seat 1 is the small blind, seat 2 the big blind, seat 0 acts first preflop. */
+const three = () => start([15_000, 15_000, 15_000], holes);
+const aggressorOf = (s: HandState) => playerView(s, s.toAct).aggressor;
+
+test("the view names the seat that made the last bet or raise on the street being played", () => {
+  // blinds are not aggression, and neither is a call
+  expect(aggressorOf(three())).toBeUndefined();
+  expect(aggressorOf(play(three(), "c", "c"))).toBeUndefined();
+
+  expect(aggressorOf(play(three(), "r300"))).toBe(0);
+  expect(aggressorOf(play(three(), "r300", "r900"))).toBe(1);
+  // the re-raiser stays the aggressor while the raise is being called round
+  expect(aggressorOf(play(three(), "r300", "r900", "c"))).toBe(1);
+});
+
+test("a new street clears the aggressor until someone bets it", () => {
+  // the option checked, so the flop comes down with nobody having bet
+  const flop = play(three(), "c", "c", "x");
+  expect(flop.board.length).toBe(3);
+  expect(aggressorOf(flop)).toBeUndefined();
+  expect(aggressorOf(play(flop, "b300"))).toBe(1);
+
+  // and a preflop raiser is not the flop's aggressor
+  const afterRaise = play(three(), "r300", "c", "c");
+  expect(afterRaise.board.length).toBe(3);
+  expect(aggressorOf(afterRaise)).toBeUndefined();
+});
+
 test("chen scores match the published formula", () => {
   const score = (hand: string) => {
     const [a, b] = parseCards(hand) as [number, number];

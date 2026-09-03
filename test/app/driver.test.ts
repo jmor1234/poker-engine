@@ -1,12 +1,15 @@
 import { step } from "../../app/table/driver";
 import { CAST } from "../../src/bots/cast";
 import { decide, randomAction } from "../../src/bots/decide";
+import type { Profile } from "../../src/bots/profile";
+import type { Reads } from "../../src/bots/reads";
 import { buyInRange, LADDER } from "../../src/ladder";
 import { actionCap, apply } from "../../src/reducer";
 import { seededRng } from "../../src/rng";
 import { finishHand, HERO_SEAT, join, startNextHand } from "../../src/table";
 import type { HandState } from "../../src/types";
 import { playerView } from "../../src/view";
+import { play, start } from "../helpers";
 
 /**
  * The fact the engine does not already prove: `step` reaches the end of a hand from every seat, naming the seat the
@@ -59,4 +62,26 @@ test("step drives every bot turn of a seeded hand to completion", () => {
 
   expect(botTurns).toBeGreaterThan(100);
   expect(heroTurns).toBeGreaterThan(20);
+});
+
+/**
+ * The reads reach the brain. Seat 1 faces a raise to 300 from seat 0 at 2300 chip stacks, where the
+ * bar is 0.418492 and its K-J offsuit grades 0.350338: a fold. Reading the raiser at 0.9 against a
+ * table mean of 0.5 takes 0.12 off the bar, and the same seat calls. A `step` that dropped its fourth
+ * argument would fold in both.
+ */
+test("step hands its reads to the brain", () => {
+  const state = play(start([2_300, 2_300, 2_300], ["Ah Ad", "Kh Jd", "7s 2c"], "", 0), "r300");
+  expect(state.toAct).toBe(1);
+
+  const profile: Profile = { id: "b", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 1 };
+  const reads: Reads = { p0: { dealt: 72, voluntary: 72 }, p1: { dealt: 20, voluntary: 14 }, p2: { dealt: 60, voluntary: 0 } };
+  const acted = (r?: Reads) => {
+    const next = step(state, [profile], seededRng(7), r);
+    if (next.kind !== "bot") throw new Error(`expected a bot turn, got ${next.kind}`);
+    return next.action;
+  };
+
+  expect(acted()).toEqual({ type: "fold" });
+  expect(acted(reads)).toEqual({ type: "call" });
 });

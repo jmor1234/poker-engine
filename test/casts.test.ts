@@ -122,8 +122,8 @@ test("memberOf finds a member of any cast by id, and throws on an unknown one", 
  * The behavioural cases: the knobs are only worth writing down if the rooms play differently at the table. Two of
  * `scripts/ladder-study.ts`'s heroes sit in seat 0 against three rooms for the same seeded hands. Only facts a single
  * 30000-hand seed can see are pinned, with slack around what this run measures: the Nosebleeds pot is a real pot
- * (12.1 big blinds here, 11.9 on the mean of seeds 1 to 4 with a 0.17 standard deviation), no amount of calling beats
- * the top room (the station hero -34.4 here, -33.6 to -40.7 across those four seeds), and nobody stacks off preflop.
+ * (12.0 big blinds here, 11.9 on the mean of seeds 1 to 4 with a 0.12 standard deviation), no amount of calling beats
+ * the top room (the station hero -42.7 here), and nobody stacks off preflop.
  * The solid hero's climb is not asserted: it is 11.7 BB/100
  * between the Kitchen and the Nosebleeds on the six-seed mean and inside the noise of any one seed, so it lives in the
  * tables in `docs/bots-design.md` and in the deterministic shape above.
@@ -169,9 +169,10 @@ test("calling does not beat the top room: the station hero loses at the Noseblee
 /**
  * A maniac plays every hand and never adapts, so a room that notices gets to widen its call-downs against him. The
  * case is the same Nosebleeds cast twice, once as authored and once with every attentiveness forced to 0, and what is
- * asserted is the gap between the two. On six 30000-hand seeds the gap is 24.3 BB/100 with a standard deviation of
- * 7.0 across seeds and a minimum of 13.0 (24.9 on this one), so 8 sits five BB/100 under the lowest of them. That the
- * maniac loses either way is not the point: the point is that the reads are what make it a beating.
+ * asserted is the gap between the two. On six 30000-hand seeds (2026-09-03, the aggressor read) the gap is 48.2
+ * BB/100 with a standard deviation of 10.2 across seeds and a minimum of 31.9 (47.0 on this one), so 25 sits nearly
+ * seven BB/100 under the lowest of them. That the maniac loses either way is not the point: the point is that the
+ * reads are what make it a beating.
  */
 const MANIAC: Profile = { id: "hero", looseness: 1, aggression: 1, bluff: 0.5, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 };
 const unread = (rung: string): readonly Profile[] => castFor(rung).map((m) => ({ ...m, attentiveness: 0 }));
@@ -179,7 +180,7 @@ const unread = (rung: string): readonly Profile[] => castFor(rung).map((m) => ({
 test("the Nosebleeds take more off a maniac because they are paying attention", () => {
   const authored = bb100(runOf("nosebleeds", MANIAC, "nosebleeds-maniac"));
   const inattentive = bb100(runOf("nosebleeds", MANIAC, "nosebleeds-maniac-flat", unread("nosebleeds")));
-  expect(inattentive - authored).toBeGreaterThanOrEqual(8);
+  expect(inattentive - authored).toBeGreaterThanOrEqual(25);
 }, SLOW);
 
 test("nobody stacks off preflop at 150 big blinds, in any of the three rooms", () => {

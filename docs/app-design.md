@@ -84,7 +84,7 @@ Every table has its own five. `app/actions.ts` seats a new sitting with `castFor
 
 `driver.ts` exports one pure function so the pacing logic is testable without React:
 
-`step(state, profiles, rng)` returns `{kind: "done"}` when `state.street === "complete"`, `{kind: "hero"}` when `state.toAct === HERO_SEAT`, else `{kind: "bot", seat, action, thinkMs}` from `decide(profile, playerView(state, seat), rng)`.
+`step(state, profiles, rng, reads = {})` returns `{kind: "done"}` when `state.street === "complete"`, `{kind: "hero"}` when `state.toAct === HERO_SEAT`, else `{kind: "bot", seat, action, thinkMs}` from `decide(profile, playerView(state, seat), rng, reads)`. The reads are passed straight through; a test pins that a non-empty record changes what the bot does.
 
 `Table.tsx` owns `{account, session, hand, error}` and starts from the server's answer to `open()`:
 - Start: `startNextHand(session, seed)` with a random 32-bit seed from the browser (it throws for a busted hero; the screen shows Leave instead). One `seededRng(seed)` serves the bots for the hand.

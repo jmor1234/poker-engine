@@ -67,10 +67,12 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   // normalised by the opponents dealt in, so the shift measures the seat and does not jump back to
   // the full point once the field folds
   const seatShift = POSITION_WEIGHT * profile.position * (behind(view) / Math.max(1, view.seats.length - 1));
-  const readShift = readShiftOf(profile, view, reads);
-  const raw = BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift + readShift;
-  const bar = Math.min(Math.max(raw, 0), BAR_CAP);
-  const raiseBar = bar + (view.board.length === 0 ? PREFLOP_RAISE_MARGIN : RAISE_MARGIN);
+  const raw = BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift;
+  const clamp = (x: number) => Math.min(Math.max(x, 0), BAR_CAP);
+  const bar = clamp(raw + readShiftOf(profile, view, reads));
+  // the read moves what the bot will call and not what it will raise: a wide bettor is a reason to
+  // pay off lighter, and never a reason to raise thinner into someone who does not fold
+  const raiseBar = clamp(raw) + (view.board.length === 0 ? PREFLOP_RAISE_MARGIN : RAISE_MARGIN);
 
   const marginal = Math.abs(s - bar) < MARGINAL || Math.abs(s - raiseBar) < MARGINAL;
   const thinkMs = Math.round(400 + 1200 * profile.pace + rng.int(300) + (marginal ? rng.int(3000 * profile.pace) : 0));
@@ -118,23 +120,21 @@ export function behind(view: PlayerView): number {
 }
 
 /**
- * How far the read on the table moves this bot's bar, and 0 unless it is facing a real bet: an
- * unopened or limped preflop pot is not a bet, so opening decisions are untouched by construction.
- * The read is the mean over the opponents who have not folded, all-in ones included, because an
- * all-in bettor is the most read-worthy opponent there is; the view carries no aggressor, so that is
- * the honest set. It is compared against the table as a whole, every other seat folded or not,
- * because a read is about who deviates from the room and not about the room's own level: where
- * everyone plays alike the shift is zero whatever that level is. Opponents looser than the table
- * lower the bar, tighter ones raise it.
+ * How far the read moves this bot's bar. The read is on one player, the seat that made the last bet
+ * or raise on this street, because that is the seat whose money the bot has to answer. No bet faced
+ * means nothing to read, so an unopened or limped preflop pot and a checked-around street are 0; so
+ * is a street the bot itself opened, since being re-raised puts someone else in the aggressor's seat.
+ * The aggressor is measured against the whole table, this bot included, because the table's norm is
+ * everyone at it and a read is about who deviates from the room rather than about the room's own
+ * level: where everyone plays alike the shift is 0 whatever that level is. An aggressor looser than
+ * the table lowers the bar, a tighter one raises it.
  */
 function readShiftOf(profile: Profile, view: PlayerView, reads: Reads): number {
-  const facingBet = view.board.length === 0 ? view.currentBet > view.bigBlind : view.currentBet > 0;
-  if (!facingBet) return 0;
-  const table = view.seats.filter((s) => s.index !== view.seat);
-  const opponents = table.filter((s) => s.status !== "folded");
-  if (opponents.length === 0) return 0;
-  const mean = (seats: typeof table) => seats.reduce((total, s) => total + vpipOf(reads, s.playerId), 0) / seats.length;
-  return READ_WEIGHT * profile.attentiveness * (mean(table) - mean(opponents));
+  const aggressor = view.aggressor;
+  if (aggressor === undefined || aggressor === view.seat) return 0;
+  const tableMean = view.seats.reduce((total, s) => total + vpipOf(reads, s.playerId), 0) / view.seats.length;
+  const bettor = view.seats[aggressor] as PublicSeat;
+  return READ_WEIGHT * profile.attentiveness * (tableMean - vpipOf(reads, bettor.playerId));
 }
 
 /** Uniform over legal action types, biased toward min and max sizes to exercise side pots. Test driver. */
