@@ -13,6 +13,12 @@ export function dollars(amount: Cents): string {
   return `$${(amount / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** dollars() without the cents when there are none. Stakes and buy-ins are whole dollars often enough that the ".00" is
+ * only width, and width is what makes a two-column card wrap on a phone. */
+export function whole(amount: Cents): string {
+  return amount % 100 === 0 ? `$${(amount / 100).toLocaleString("en-US")}` : dollars(amount);
+}
+
 export function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }

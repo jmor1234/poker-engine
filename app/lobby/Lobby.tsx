@@ -1,15 +1,33 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { type CSSProperties, Fragment, useState } from "react";
 import type { Account } from "../../src/account";
 import { buyInRange, LADDER } from "../../src/ladder";
 import { open, sit } from "../actions";
-import { cents, dollars, messageOf } from "../format";
+import { cents, dollars, messageOf, whole } from "../format";
+
+/** Overview section 4's four groups, in ladder order, two rooms each. Position is the key; `LADDER` does not change. */
+const GROUPS = ["Low Stakes", "Mid Stakes", "High Stakes", "Elite"];
 
 /**
- * The ladder is the game: the bankroll, then eight rungs top to bottom with their price on them. A rung the roll
- * cannot reach is dimmed and still shows its minimum, so the next one is always in sight.
+ * One chip colour per rung and the rim around it, in ladder order: grey-white at the Kitchen up to black with a gold
+ * rim at Nosebleeds. This is the cheapest form of the spec's per-table chip art, and where the art will replace it.
+ */
+const CHIP_COLOURS: readonly (readonly [chip: string, rim: string])[] = [
+  ["#d8d5cb", "rgba(255,255,255,.14)"],
+  ["#c53339", "rgba(255,255,255,.14)"],
+  ["#2f6ed2", "rgba(255,255,255,.14)"],
+  ["#2f9e5b", "rgba(255,255,255,.14)"],
+  ["#7a4bc6", "rgba(255,255,255,.14)"],
+  ["#e0b23c", "rgba(255,255,255,.14)"],
+  ["#c2762c", "rgba(255,255,255,.14)"],
+  ["#1c1c20", "#f0c04a"],
+];
+
+/**
+ * The ladder is the game: the bankroll, then eight rooms in two columns under their group heading, each with its
+ * price on it. A room the roll cannot reach is locked and still shows its minimum, so the next one is always in sight.
  *
  * No sitting is held here. A successful `sit` refreshes the page, which re-reads on the server and renders the table;
  * this component's only state is which card is open and what is typed in it.
@@ -61,7 +79,9 @@ export function Lobby({ account, signOut }: { account: Account; signOut: () => P
         </div>
         <div className="bar-right">
           <form action={signOut}>
-            <button type="submit">Sign out</button>
+            <button type="submit" className="small">
+              Sign out
+            </button>
           </form>
         </div>
       </header>
@@ -69,73 +89,61 @@ export function Lobby({ account, signOut }: { account: Account; signOut: () => P
       {error ? (
         <p className="alert" role="alert">
           {error}
-          <button type="button" onClick={() => void onReload()} disabled={busy}>
+          <button type="button" className="small" onClick={() => void onReload()} disabled={busy}>
             Reload
           </button>
         </p>
       ) : null}
 
-      <ul className="ladder">
-        {LADDER.map((table) => {
+      <div className="ladder">
+        {LADDER.map((table, i) => {
           const { min, max } = buyInRange(table);
           const top = Math.min(max, account.bankroll);
           const live = account.bankroll >= min;
           const expanded = openTable === table.id;
+          const [chip, rim] = CHIP_COLOURS[i] ?? ["#d8d5cb", "rgba(255,255,255,.14)"];
           return (
-            <li key={table.id} className={`rung${live ? "" : " locked"}${expanded ? " open" : ""}`}>
-              <RungFace table={table} live={live} expanded={expanded} min={min} max={max} onPick={() => onPick(table.id, top)} />
-              {expanded ? (
-                <div className="buyin">
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={(min / 100).toFixed(2)}
-                    max={(top / 100).toFixed(2)}
-                    value={typed}
-                    aria-label={`buy-in at ${table.name}, in dollars`}
-                    onChange={(e) => setTyped(e.target.value)}
-                  />
-                  <button type="button" className="primary" onClick={() => void onSit(table.id, cents(typed, min, top))} disabled={busy}>
-                    Sit for {dollars(cents(typed, min, top))}
+            <Fragment key={table.id}>
+              {i % 2 === 0 ? <h2 className="group">{GROUPS[Math.floor(i / 2)]}</h2> : null}
+              <section className={`room${live ? "" : " locked"}${expanded ? " open" : ""}`}>
+                <span className="disc" style={{ "--chip": chip, "--rim": rim } as CSSProperties} aria-hidden="true" />
+                <span className="room-name">{table.name}</span>
+                <span className="room-blinds">
+                  {whole(table.smallBlind)} / {whole(table.bigBlind)}
+                </span>
+                <span className="room-price">
+                  {live ? `Buy-in ${whole(min)} – ${whole(max)}` : `Min buy-in ${whole(min)}`}
+                </span>
+                {live ? (
+                  <button type="button" className="neutral full" aria-expanded={expanded} onClick={() => onPick(table.id, top)}>
+                    {expanded ? "Close" : "Join"}
                   </button>
-                </div>
-              ) : null}
-            </li>
+                ) : (
+                  <button type="button" className="full locked-pill" disabled>
+                    Locked
+                  </button>
+                )}
+                {expanded ? (
+                  <div className="buyin">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min={(min / 100).toFixed(2)}
+                      max={(top / 100).toFixed(2)}
+                      value={typed}
+                      aria-label={`buy-in at ${table.name}, in dollars`}
+                      onChange={(e) => setTyped(e.target.value)}
+                    />
+                    <button type="button" className="primary" onClick={() => void onSit(table.id, cents(typed, min, top))} disabled={busy}>
+                      Sit for {dollars(cents(typed, min, top))}
+                    </button>
+                  </div>
+                ) : null}
+              </section>
+            </Fragment>
           );
         })}
-      </ul>
+      </div>
     </main>
-  );
-}
-
-function RungFace({
-  table,
-  live,
-  expanded,
-  min,
-  max,
-  onPick,
-}: {
-  table: (typeof LADDER)[number];
-  live: boolean;
-  expanded: boolean;
-  min: number;
-  max: number;
-  onPick: () => void;
-}) {
-  const face = (
-    <>
-      <span className="rung-name">{table.name}</span>
-      <span className="rung-blinds">
-        {dollars(table.smallBlind)} / {dollars(table.bigBlind)}
-      </span>
-      <span className="rung-price">{live ? `Buy in ${dollars(min)} to ${dollars(max)}` : `Min buy-in ${dollars(min)}`}</span>
-    </>
-  );
-  if (!live) return <div className="rung-face">{face}</div>;
-  return (
-    <button type="button" className="rung-face" aria-expanded={expanded} onClick={onPick}>
-      {face}
-    </button>
   );
 }

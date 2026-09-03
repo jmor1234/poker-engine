@@ -21,10 +21,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   } catch (e) {
     // The store or the rebuilt sitting refused. Say so on the page; signing out is the one move that always works.
     return (
-      <main>
-        <p role="alert">{e instanceof Error ? e.message : String(e)}</p>
+      <main className="screen narrow">
+        <p className="alert" role="alert">
+          {e instanceof Error ? e.message : String(e)}
+        </p>
         <form action={signOut}>
-          <button type="submit">Sign out</button>
+          <button type="submit" className="full">
+            Sign out
+          </button>
         </form>
       </main>
     );
@@ -35,23 +39,37 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
 function SignIn({ code, notice }: { code: string | undefined; notice: string | undefined }) {
   const message = errorText(code);
   return (
-    <main>
-      <form action={signIn}>
-        <label>
+    <main className="screen narrow">
+      <div>
+        <h1 className="wordmark">Bot-Ladder Poker</h1>
+        <p className="tagline">Hold&apos;em against characters. Play chips, real reads.</p>
+      </div>
+      <form action={signIn} className="auth-form">
+        <label className="field">
           Email
           <input type="email" name="email" autoComplete="email" required />
         </label>
-        <label>
+        <label className="field">
           Password
           <input type="password" name="password" autoComplete="current-password" required />
         </label>
-        <button type="submit">Sign in</button>
+        <button type="submit" className="primary">
+          Sign in
+        </button>
         <button type="submit" formAction={signUp}>
           Create account
         </button>
       </form>
-      {message ? <p role="alert">{message}</p> : null}
-      {!message && notice === "confirm" ? <p role="status">Check your email for a confirmation link. Sign in after you have clicked it.</p> : null}
+      {message ? (
+        <p className="alert" role="alert">
+          {message}
+        </p>
+      ) : null}
+      {!message && notice === "confirm" ? (
+        <p className="hint" role="status">
+          Check your email for a confirmation link. Sign in after you have clicked it.
+        </p>
+      ) : null}
     </main>
   );
 }

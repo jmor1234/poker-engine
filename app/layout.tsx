@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import "./table/table.css";
-import "./lobby/lobby.css";
+import "./ui.css";
 
 export const metadata = { title: "Poker" };
 

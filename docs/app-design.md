@@ -37,13 +37,12 @@ app/
   store.ts        "server-only": one lazy PostgresStore over connect(DATABASE_URL, 2, <cwd>/certs/supabase-ca.crt)
   actions.ts      "use server": open, sit, addChips, leave, settle
   format.ts       dollars <-> cents for both screens, one rounding, clamped to the range that was offered; and the fixed text for an auth code from the URL
+  ui.css          the one stylesheet: tokens, base elements, and every screen
   lobby/
-    Lobby.tsx     "use client": the bankroll and the eight rungs, each with its buy-in
-    lobby.css
+    Lobby.tsx     "use client": the bankroll and the eight rooms, each with its buy-in
   table/
     driver.ts     pure step(): who acts next, or the bot's decision
     Table.tsx     "use client": the hand loop, the screen, the action pills
-    table.css
 ```
 
 No `proxy.ts`. Server actions run with writable cookies, so the Supabase server client refreshes the session inside the action itself; a page load after the access token expired shows the sign-in form. No browser Supabase client: sign-up, sign-in and sign-out are server actions.
@@ -91,6 +90,14 @@ Every table has its own five. `app/actions.ts` seats a new sitting with `castFor
 - Loop: on `bot`, wait `thinkMs` then `apply`; on `hero`, render the pills from `playerView(state, HERO_SEAT).legal`; on `done`, show the result, call `settle(state)` once, replace `session` from the result, pause briefly, start the next hand. If `settle` fails, call `open()` once and take the sitting from its answer: a lost success answer and a real failure look the same here, and the re-read settles which it was without asking the player. Only a re-read that also fails is shown, with Reload. No retry of the settle itself.
 - The hero's hole cards are read from `hand.seats[0].holeCards` (the view is only available on the hero's turn).
 - Leave and Sign out are always visible; Leave is enabled whenever the hero is seated, and clicking it during a hand or its settle asks to leave after that hand instead (the button then reads "Leaving after this hand" and `settleOnce` calls `leave()` in place of dealing the next one).
+
+### Look
+
+One design system in one stylesheet, `app/ui.css`, imported once by `layout.tsx`. No images, no icon font, no Tailwind, no component library: every surface is colour, radius and type. Tokens live on `:root`: a near-black ground (`--bg`) with `--surface` and `--surface-2` above it, `--ink` and `--dim` for text, the felt three (`--felt`, `--felt-deep`, `--felt-rim`), `--win` green for money up and the primary action, `--leave` salmon, `--fold` red, `--gold` for the win moment, `--ring` for the acting seat, `--card` for a card face, and one colour per suit. Money is always tabular and semibold. Sizes are `clamp()`d so a 360px phone and a 1440px monitor both read.
+
+Buttons are pills: the bare `<button>` is the quiet one and a class names any other role (`primary`, `neutral`, `danger`, `leave`, plus `action` for thumb height, `full`, `small`). Every screen is one centred column, `min(100%, 30rem)`, padded with the safe-area insets. Focus is always visible.
+
+The signed-out page is that column at `22rem`: the wordmark `Bot-Ladder Poker`, one line under it, then the two fields, Sign in as the primary pill and Create account as the quiet pill beneath. The error page (the store or the rebuilt sitting refused) is the same column with the alert and Sign out.
 
 ### Screen
 
