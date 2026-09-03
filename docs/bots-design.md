@@ -369,10 +369,17 @@ What the studies have taught, and what a tuner should not have to learn again:
   kept it the shallow stack at a table of mountains; that alone cost the climb a fifth of its reach
   (Club Level 24% against 40%). A study that models the player has to let the player ride.
 
-The brain's remaining depth effect is the item that would let a roll survive: two identical brains at
-40 and 150 BB should be near zero against each other and are not (the flat-depth sweep in section J is
-the oracle). Whether the daily bonus belongs in the climb study is a product question: the spec plans
-for a roll to bust and rebuild from $50, and with it the low rungs stop killing anyone who shows up.
+- With the daily bonus, the economy the spec designed works. The climb study takes hands per day as
+  its last argument and pays `DAILY_BONUS` every that many hands; a roll that cannot sit waits for it.
+  At 100 hands a day, margin 2, 20000 hands: every solid roll sits at Club Level at some point, 82% at
+  High Society, 53% at the Vault, 32% at Whale Waters, 11% at Nosebleeds, none ever waits, median
+  roll $5668. The loose hero climbs less (74%, 44%, 18%, 7%; median $3235), so play still decides
+  where a roll stalls. At 200 hands a day the climb is slower (62% High Society, 31% the Vault, 8%
+  Whale Waters) and 3% of rolls wait at least once. The bonus is 50 BB per 100 hands at the Kitchen
+  and one at the Vault: it is the escalator through the low rungs, and from Club Level up the climb is
+  played on merit. The brain's remaining depth effect (section J: two identical brains at 40 and 150
+  BB are not near zero against each other) is a bot-versus-bot artifact a human does not inherit, and
+  is left as it is.
 
 The history, if it is ever wanted: the pre-retune casts are at commit `61e5ea6`, the pre-draws brain
 at `5caaece` and the equal-stack brain at `9c258e8`, and the git history of this file holds the

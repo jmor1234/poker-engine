@@ -7,10 +7,11 @@
 // The margin is the roll a rung asks for as a multiple of its maximum buy-in. The Kitchen maximum is
 // $150 and Back Room's is $300, so margin 1 seats the $500 gift at Back Room, which is the lobby's
 // own permission, and margin 2 keeps it at the Kitchen until $600, which is a careful player.
-// No daily bonus: the question here is whether a roll climbs, and the bonus is the recovery path
-// after it does not.
-//   node --experimental-strip-types scripts/climb-study.ts [profile] [runs] [hands] [margin]
-import { WELCOME_GIFT } from "../src/account.ts";
+// The daily bonus is off by default, so the read is whether play alone climbs. With hands per day
+// set, the roll gains the bonus every that many hands and a roll that cannot sit waits for it: the
+// busted row then counts rolls that had to wait at least once, and ended here means waiting at the end.
+//   node --experimental-strip-types scripts/climb-study.ts [profile] [runs] [hands] [margin] [hands per day]
+import { DAILY_BONUS, WELCOME_GIFT } from "../src/account.ts";
 import { castFor } from "../src/bots/cast.ts";
 import { decide } from "../src/bots/decide.ts";
 import { afterHand, inMood, type Mood } from "../src/bots/mood.ts";
@@ -34,10 +35,11 @@ const name = process.argv[2] ?? "solid";
 const runs = Number(process.argv[3] ?? 100);
 const maxHands = Number(process.argv[4] ?? 20_000);
 const margin = Number(process.argv[5] ?? 2);
+const handsPerDay = Number(process.argv[6] ?? 0);
 const heroFor = HEROES[name];
-if (!heroFor || ![runs, maxHands].every((n) => Number.isFinite(n) && n > 0) || !(Number.isFinite(margin) && margin >= 1)) {
-  console.error("node --experimental-strip-types scripts/climb-study.ts [profile] [runs] [hands] [margin]");
-  console.error(`profile is one of ${Object.keys(HEROES).join(", ")}; runs and hands are positive; margin is at least 1`);
+if (!heroFor || ![runs, maxHands].every((n) => Number.isFinite(n) && n > 0) || !(Number.isFinite(margin) && margin >= 1) || !(Number.isInteger(handsPerDay) && handsPerDay >= 0)) {
+  console.error("node --experimental-strip-types scripts/climb-study.ts [profile] [runs] [hands] [margin] [hands per day]");
+  console.error(`profile is one of ${Object.keys(HEROES).join(", ")}; runs and hands are positive; margin is at least 1; hands per day is 0 for no bonus`);
   process.exit(1);
 }
 
@@ -57,9 +59,11 @@ function rungFor(total: Cents): number | undefined {
 interface Run {
   /** Hands played when the run first sat at each rung; undefined for a rung it never reached. */
   firstSat: (number | undefined)[];
-  /** Hands played when the money ran out; undefined if it did not. */
-  deadAt: number | undefined;
-  /** The rung the run was sitting at when it ended, or undefined if it ended dead. */
+  /** Hands played when the roll first could not sit anywhere; undefined if it always could. */
+  bustedAt: number | undefined;
+  /** Times the roll could not sit anywhere. Without a bonus the first is the end of the run. */
+  busts: number;
+  /** The rung the run was sitting at when it ended, or undefined if it ended without a seat. */
   endedAt: number | undefined;
   final: Cents;
   hands: number;
@@ -71,7 +75,8 @@ function climb(seed: number): Run {
   const brain = seededRng(seed + 0x9e3779b9);
   const firstSat: (number | undefined)[] = LADDER.map(() => undefined);
   let bankroll: Cents = WELCOME_GIFT;
-  let deadAt: number | undefined;
+  let bustedAt: number | undefined;
+  let busts = 0;
   let hands = 0;
 
   let rung = rungFor(bankroll) as number;
@@ -86,15 +91,24 @@ function climb(seed: number): Run {
   firstSat[rung] = 0;
 
   for (; hands < maxHands; hands++) {
+    if (handsPerDay > 0 && hands > 0 && hands % handsPerDay === 0) bankroll += DAILY_BONUS;
     const stack = stacks[0] as number;
     if (stack < LEAVE_BELOW * table.bigBlind || (rungFor(bankroll + stack) as number) > rung) {
       // cash out and sit back down, at whatever rung the roll now affords
       bankroll += stack;
       stacks[0] = 0;
-      const next = rungFor(bankroll);
+      let next = rungFor(bankroll);
       if (next === undefined) {
-        deadAt = hands;
-        break;
+        busts++;
+        bustedAt ??= hands;
+        if (handsPerDay === 0) break;
+        // sit out until the bonus covers a Kitchen seat; a day that passes while waiting still counts
+        while (next === undefined && hands < maxHands) {
+          hands += handsPerDay - (hands % handsPerDay);
+          bankroll += DAILY_BONUS;
+          next = rungFor(bankroll);
+        }
+        if (next === undefined) break;
       }
       if (next !== rung) {
         rung = next;
@@ -131,7 +145,8 @@ function climb(seed: number): Run {
     button = (button + 1) % profiles.length;
   }
 
-  return { firstSat, deadAt, endedAt: deadAt === undefined ? rung : undefined, final: bankroll + (stacks[0] as number), hands };
+  const seated = hands >= maxHands && rungFor(bankroll + (stacks[0] as number)) !== undefined && (stacks[0] as number) > 0;
+  return { firstSat, bustedAt, busts, endedAt: seated ? rung : undefined, final: bankroll + (stacks[0] as number), hands: Math.min(hands, maxHands) };
 }
 
 const started = Date.now();
@@ -152,7 +167,8 @@ function median(xs: readonly number[]): number {
 /** A run has reached this rung by hand h if it had sat at it, or anywhere above it, by then. */
 const reachedBy = (r: Run, rung: number, h: number) => r.firstSat.some((at, i) => i >= rung && at !== undefined && at <= h);
 
-console.log(`climb study: ${name} hero, ${runs} runs, up to ${maxHands} hands each, margin ${margin}, start ${dollars(WELCOME_GIFT)}`);
+const bonus = handsPerDay > 0 ? `, ${dollars(DAILY_BONUS)} every ${handsPerDay} hands` : ", no daily bonus";
+console.log(`climb study: ${name} hero, ${runs} runs, up to ${maxHands} hands each, margin ${margin}, start ${dollars(WELCOME_GIFT)}${bonus}`);
 for (const [i, t] of LADDER.entries()) {
   const gate = dollars(margin * buyInRange(t).max);
   const kitchen = i === 0 ? `, or ${dollars(MIN_SIT)} when nothing else is affordable` : "";
@@ -175,11 +191,11 @@ console.table([
     ),
   ),
   row(
-    "dead",
-    (r, h) => r.deadAt !== undefined && r.deadAt <= h,
+    "busted",
+    (r, h) => r.bustedAt !== undefined && r.bustedAt <= h,
     (r) => r.endedAt === undefined,
   ),
 ]);
 
-console.log(`median final bankroll ${dollars(median(results.map((r) => r.final)))}`);
+console.log(`median final bankroll ${dollars(median(results.map((r) => r.final)))}, median busts ${median(results.map((r) => r.busts))}`);
 console.log(`${results.reduce((sum, r) => sum + r.hands, 0)} hands played in ${elapsed.toFixed(1)}s`);
