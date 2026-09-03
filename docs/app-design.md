@@ -12,7 +12,7 @@ Put a signed-in person at a table against five bots so pace and feel can be judg
 
 ## Trust posture, stated plainly
 
-The server authenticates the user and owns the sitting; it does not verify a hand's outcome. The browser runs the hand and settles a `HandState` the server trusts. What keeps that safe is not that there is one user, since anyone can sign up now: it is play chips and no shared economy, so a forged hand or a shopped seed still cheats only its own account. What sign-up adds is volume, any number of self-made accounts each able to post hands and write rows, bounded only by Supabase's sign-up and mail rate limits and by the confirmation step. The dev project is not public. The hand record carries the seed and every event, so server-side recomputation (`replay` and compare, server-chosen seeds, server-held hole cards) can be added without changing the record shape; that is the work to do before a public deployment.
+The server authenticates the user and owns the sitting; it does not verify a hand's outcome. The browser runs the hand and settles a `HandState` the server trusts. What keeps that safe is not that there is one user, since anyone can sign up now: it is play chips and no shared economy, so a forged hand or a shopped seed still cheats only its own account. What sign-up adds is volume, any number of self-made accounts each able to post hands and write rows, bounded only by Supabase's sign-up and mail rate limits and by the confirmation step. The dev project is not public. The hand record carries the seed and every event, so server-side recomputation (`replay` and compare, server-chosen seeds, server-held hole cards) can be added without changing the record shape; that is the work to do before a public deployment. It would also need the bots' own inputs, the moods and the reads, which the browser holds and never sends.
 
 ## One source of truth for the sitting
 
@@ -78,7 +78,7 @@ Errors propagate as thrown errors and the client shows the message with a Reload
 
 ### The five bots
 
-Every table has its own five. `app/actions.ts` seats a new sitting with `castFor(table.id)` and passes that lookup to `currentSession` as its `botsAt`. `app/table/Table.tsx` does not look the cast up at all: it resolves the sitting's own seat ids with `memberOf` once (`session.seats.slice(1).map((s) => memberOf(s.playerId))`) and reads profiles, moods, names and blurbs off that. A resumed sitting seats whoever its records say sat, and the screen must show those faces. The app holds no bot constants of its own. `docs/bots-design.md` is the source of truth for who they are.
+Every table has its own five. `app/actions.ts` seats a new sitting with `castFor(table.id)` and passes that lookup to `currentSession` as its `botsAt`. `app/table/Table.tsx` does not look the cast up at all: it resolves the sitting's own seat ids with `memberOf` once (`session.seats.slice(1).map((s) => memberOf(s.playerId))`) and reads profiles, moods, names and blurbs off that. Beside the moods it holds the table's reads (`docs/bots-design.md` section K) in a ref of its own, reset by the same session-id effect and advanced once per settled hand. Neither ever leaves the browser: they are not money, nothing stores them, and a refresh forgets both. A resumed sitting seats whoever its records say sat, and the screen must show those faces. The app holds no bot constants of its own. `docs/bots-design.md` is the source of truth for who they are.
 
 ### Hand driver
 

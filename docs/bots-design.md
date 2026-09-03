@@ -85,10 +85,11 @@ interface Profile {
   pace: number;        // 0 snap, 1 slow and tanky
   position: number;    // how much the seat moves the bar (G)
   tilt: number;        // how hard and how long a big loss shifts play (H)
+  attentiveness: number; // how much a read on the table moves the bar (K)
 }
 ```
 
-All seven in `[0, 1]`, all required; `validateProfile` iterates every knob (finite and in range).
+All eight in `[0, 1]`, all required; `validateProfile` iterates every knob (finite and in range).
 
 ## The Kitchen Table cast
 
@@ -305,6 +306,149 @@ used to call.
   A band read on carrying stacks moves with variance no seed controls; on reset stacks a moved band is
   attributable to the brain alone.
 
+## Reads
+
+The brain has style, and skill as the absence of flaws, and no model of anyone else: the bar it
+compares its hand to was the same whether the bet came from Mel, who folds all night, or Yuki, who
+bets everything. Overview 5.4 asks for a read to pay off, which means the table has to be able to
+form one too. The smallest true form of it is one number per player, how often they voluntarily
+enter a pot, learned across the hands of a sitting, moving the bar the brain already has.
+
+### K. Reads
+
+`src/bots/reads.ts`, a record and two pure functions, in the shape section H uses for tilt: state
+between hands lives outside `decide` and outside the profile, and the caller keeps it.
+
+- `Reads` is `Record<playerId, { dealt, voluntary }>`. One record for the whole table and not one per
+  bot: what a seat observes is public and identical for every seat, and what differs per bot is how
+  much of it they use. The hero is keyed like anyone else, because the hero is a player being read.
+- `observe(reads, state)`: one call over a completed hand, where `afterHand` is called. Every seat in
+  `events[0].setup.seats` is dealt one more, and a seat is voluntary this hand if it has a preflop
+  `action` event of type `call`, `bet` or `raise`, preflop being everything before the first
+  `streetDealt`. Once per hand however many times it did it. Blinds and checks are not voluntary and
+  postflop action is not counted, which makes this exactly the VPIP the harness measures and the cast
+  bands are written in: the prior and the reads speak one language. Nothing else is read, so the hole
+  cards, the deck and the showdown cannot reach it. It returns a new object and never mutates, and it
+  throws on a hand that did not start, as `afterHand` does.
+- `vpipOf(reads, playerId)`: `(POPULATION_VPIP * READ_PRIOR_HANDS + voluntary) / (READ_PRIOR_HANDS +
+  dealt)`, and the prior for a player never seen. `POPULATION_VPIP = 0.3` is what a stranger does;
+  `READ_PRIOR_HANDS = 12` is the hands of evidence that weigh as much as the prior, so a read forms
+  over a dozen hands and firms up over fifty. The lookup is `Object.hasOwn`, so `constructor` and
+  `__proto__` are nobody rather than a function.
+
+The read moves the bar, and only when a real bet is faced: `currentBet > bigBlind` preflop,
+`currentBet > 0` postflop, the condition `behind` already gates position on. An unopened or limped
+preflop pot is not a bet, so opening decisions and the whole preflop VPIP and PFR band structure are
+untouched by construction, and a spot pins that.
+
+The read is relative: what is applied is the mean of `vpipOf` over the opponents whose status is not
+`folded`, all-in ones included (an all-in bettor is the most read-worthy opponent there is),
+against the mean of `vpipOf` over every other seat at the table, folded or not. The view carries no
+aggressor, so the whole live field is the honest set; an aggressor-specific read waits until the view
+can carry one. With no live opponent the shift is 0, written as its own case rather than left to a
+division.
+
+```
+tableMean = mean vpipOf over every seat but this one, folded or not
+read      = mean vpipOf over the opponents not folded
+readShift = READ_WEIGHT * attentiveness * (tableMean - read)   (facing a bet only)
+raw      += readShift
+bar       = clamp(raw, 0, BAR_CAP)
+READ_WEIGHT = 0.3
+```
+
+Opponents looser than the table lower the bar: the bot calls down lighter and, since `raiseBar` rides
+on `bar`, value-raises thinner. Tighter ones raise it. Where everyone at the table plays alike the
+shift is 0 whatever the room's level, and a spot pins that. In a five-handed room, one live opponent
+at 0.9 against a table mean of 0.475 is a shift of -0.1275, two and a half times the width of the
+position term. The clamp gained a floor at 0: today's `raw` never goes below about 0.11, so the floor
+changes nothing that existed and only bounds the new term. Nothing else in `decide` moves: bluff
+gating, opening, sizing, the stack cap.
+
+The read was first written against `POPULATION_VPIP` rather than the table, and that is the lesson
+worth keeping. Every room above the Grind plays a VPIP well under the 0.3 prior, so at the top of the
+ladder the term was not a difference between opponents at all: it was a standing instruction to the
+whole room to tighten, and the room tightened on itself. It cost the Nosebleeds their liveliness, and
+the mean pot fell from 11.9 big blinds to 8.7 at `READ_WEIGHT` 0.3, through the floor of 10 that
+`test/casts.test.ts` has asserted since the casts were written; the weight had to come down to 0.1 to
+hold the floor, which left barely any read at all. Against the table mean the level cancels and the
+weight is free again: at 0.3 the Nosebleeds pot is 11.90 big blinds on four 30000-hand seeds (0.17
+standard deviation, lowest 11.69), the floor holds by eleven standard deviations, and the maniac case
+below is twice what it was. `POPULATION_VPIP` stays what it always was, the shrinkage target inside
+`vpipOf`, and is no longer a comparison point.
+
+Knob `attentiveness` in `[0, 1]`: 0 never adjusts to anyone, 1 takes the full shift. Difficulty stays
+the subtraction of flaws, and inattention is the flaw that shrinks up the ladder. The adaptation is to
+the opponents' tendencies and never to the bot's own identity, so a tight bot stays tight and simply
+calls the maniac lighter than it calls the rock. Readable identity is what makes a character worth
+reading, and it is preserved.
+
+Wiring, exactly as tilt's. `decide(profile, view, rng, reads = {})` takes a fourth argument with a
+default, so every existing call and spot is unchanged; `step(state, profiles, rng, reads = {})` passes
+it through. `Table.tsx` keeps a `readsRef`, reset by the same effect that resets the moods on
+`session?.sessionId`, and advances it with `observe` beside `afterHand` in the settle effect, once per
+`handId`; if the settle-failure path ever re-enters a hand, moods and reads must be re-derived and not
+incremented, and the comment there says so. A read never enters `HandState`, a saved record, a server
+action or a log: it lives in a ref and dies with the sitting, and a refresh forgets it the way it
+forgets a mood. Server-side verification would need it along with the moods, which "Not yet" records.
+The harness and `climb-study` carry and observe reads as they carry moods, so both studies read the
+game as they play it; `climb-study` starts them again when the hero changes rooms, because a new room
+is new people.
+
+### Cast values
+
+Attentiveness per member is in the tables under "The casts", authored to the same rule as every other
+knob: the cast mean is non-decreasing up the ladder and every room keeps a spread. Kitchen runs 0 to
+0.2 and the Nosebleeds 0.85 to 1. Within a room the tightest and most patient members hold the higher
+values, which is what the knob means: Mel notices, Sam does not.
+
+### Tests
+
+- `observe` against hands the reducer really dealt: a blind that folded is dealt 1 and voluntary 0; a
+  preflop caller and a preflop raiser 1 and 1; the big blind that checked its option and led the flop
+  1 and 0; a seat that called and then raised counts once; two hands accumulate; the input is not
+  mutated; a hand that never started throws. The differential case is what pins the inputs: two hands
+  with the same seats and the same preflop line but different hole cards, deck, board and showdown
+  produce deep-equal reads.
+- `vpipOf` against arithmetic written out in the test rather than derived from the code: unseen 0.3,
+  12 of 12 is 0.65, 120 of 120 is 0.93636, 0 of 20 is 0.1125, and `constructor`, `toString` and
+  `__proto__` all read as the prior.
+- The brain: seat 0 on the river with pocket eights under the board's top card (0.425), heads up
+  against seat 2 after seat 1 folded preflop, facing a 300 bet into 200 at 2300 chip stacks, where the
+  bar with no read is 0.44932. The two records are the same table read either way, one opponent at 0.9
+  and one at 0.05 for a table mean of 0.475; what differs is which of them folded. At attentiveness 1
+  a live read of 0.9 shifts -0.1275, to 0.32182, and the bot calls; a live read of 0.05 shifts +0.1275,
+  to 0.57682, and it folds; at attentiveness 0 it folds against both. The read values are chosen to be
+  exact: 72 of 72 shrinks to 0.9 and 0 of 60 to 0.05. The relative form has its own spot: at the same
+  river, a table where both opponents read alike decides identically to no read at all at
+  attentiveness 1, loose table and tight table both. Facing an all-in instead, `commit` is 1, the bar
+  sits at its bound whatever the read takes off it, and the pair folds. A limped preflop spot decides
+  identically across attentiveness and every read, which is the by-construction claim above. A sweep
+  of the extremes of looseness, attentiveness and the read decides legally with a finite think time in
+  every combination.
+- Behaviourally, in `test/casts.test.ts`: a maniac hero (looseness 1, aggression 1, attentiveness 0) at
+  the Nosebleeds against the cast as authored, and against the same cast with every attentiveness
+  forced to 0. The numbers are under "What the studies taught"; the assertion is that the gap is at
+  least 8 BB/100, five BB/100 under the lowest of six seeds.
+- The existing brain spots are unchanged, which is the proof that a call with no reads decides exactly
+  as the call before them did.
+
+### Decisions
+
+- VPIP and nothing else. An aggression frequency is the read a player forms second and it needs the
+  aggressor, which the view does not carry.
+- One table-level record rather than memory per bot. What is observed is public; only the use of it is
+  personal. Five copies of one fact would differ only by bugs.
+- The whole live field rather than the bettor. The alternative was to guess the aggressor from
+  `streetCommitted`, which is wrong every time a bet is called before the action comes back round.
+- The table as the comparison point rather than the population prior. A read is about who deviates
+  from the room, not about the room; comparing to a fixed prior makes a tight room read itself as
+  tight and tighten further, which is the finding above.
+- Shrinkage toward a prior rather than a hand-count gate. A gate is a cliff at hand twelve and a magic
+  number either way; shrinkage is the same idea with no edge and one constant.
+- Reads live with the sitting and never persist. A read the player cannot see, remembered across
+  sessions, is a difficulty change nobody asked for, and nothing about a read is money.
+
 ## The ladder's casts
 
 The lobby made the ladder real and left every rung seating the same five regulars, so climbing was plumbing, not yet a climb. Overview 5.2 and 5.3: each tier is its own room with its own faces, and difficulty is the subtraction of flaws from the one brain. This increment gives every table its own cast of five. Overview asks for eight per tier with five drawn per sitting; five fixed per table is the smallest thing that makes each room a different room, and rotation is a later increment that adds members, not mechanism. Sections A to H above are shipped and untouched here: the brain never learned about tables.
@@ -346,8 +490,8 @@ What the studies have taught, and what a tuner should not have to learn again:
   which hid the depth effect section J describes. None of it is a target now, which is why the hero
   lines and rung bands the retune aimed at are no longer written here.
 - The shape a retune keeps is deterministic and the tests hold it: across rungs 1..8 cast means,
-  aggression and position non-decreasing, stickiness and tilt non-increasing; looseness free; and in
-  every room a looseness spread of at least 0.15 spanning at least two Chen steps.
+  aggression, position and attentiveness non-decreasing, stickiness and tilt non-increasing; looseness
+  free; and in every room a looseness spread of at least 0.15 spanning at least two Chen steps.
 - Pot floors and sink counts (a member under -10 BB/100 is a sink, and none under -30) were design
   intentions, read on the equal-stack harness. Whether they still hold is re-read under carrying
   stacks whenever the ladder is next tuned.
@@ -381,6 +525,29 @@ What the studies have taught, and what a tuner should not have to learn again:
   BB are not near zero against each other) is a bot-versus-bot artifact a human does not inherit, and
   is left as it is.
 
+- Attentiveness (section K) is worth a great deal against a player who does not adapt and almost
+  nothing against a good one, which is what a read should do. A maniac hero (looseness 1, aggression
+  1, attentiveness 0) at the Nosebleeds loses 24.3 BB/100 more against the cast as authored than
+  against the same cast with every attentiveness forced to 0: six 30000-hand seeds, 7.0 standard
+  deviation across them, lowest 13.0, 24.9 on seed 1, and the case is asserted at 8 in
+  `test/casts.test.ts`. The rock hero (looseness 0.05, aggression 1) loses 1.0 more, with a 1.6
+  standard deviation that straddles zero: it is recorded as a study and not asserted, because there is
+  nothing much to read off a player who plays almost nothing. Section K carries why the read is
+  measured against the table and not against `POPULATION_VPIP`, which is what let `READ_WEIGHT` stay
+  at the 0.3 it was authored at.
+- The reads changed neither study's shape (2026-09-03, re-run after the relative form at `READ_WEIGHT`
+  0.3). `ladder-study` at 20000 hands and seed 1: the solid hero is +3.3 BB/100 at the Kitchen, +67.6
+  and +38.3 at the two rungs above it and between +0.3 and -12.9 at the five above those; the station
+  hero -22.5 at the Kitchen and -38.5 at the Nosebleeds; the maniac -63.5 and -59.6. One carrying seed
+  swings hard, and the solid hero's low rungs are where it swings most: the same cell read +30.2 at
+  the Kitchen before the reads, and it is a seat riding a stack either way. What holds is the shape,
+  that the station and the maniac lose everywhere and lose more at the top. `climb-study` for the
+  solid hero, 100 rolls of up to 20000 hands, margin 2, 100 hands a day: every roll sits at Club
+  Level, 88% at High Society, 50% at the Vault, 16% at Whale Waters, 4% at Nosebleeds, none ever busts
+  or waits, median roll $4435. Against the pre-reads run of the same cell (100%, 82%, 53%, 32%, 11%,
+  $5668) that is the same climb inside the noise of 100 rolls, which is what the reads had to leave
+  alone.
+
 The history, if it is ever wanted: the pre-retune casts are at commit `61e5ea6`, the pre-draws brain
 at `5caaece` and the equal-stack brain at `9c258e8`, and the git history of this file holds the
 superseded tables.
@@ -389,87 +556,87 @@ superseded tables.
 
 `src/bots/cast.ts` holds `CASTS`, one entry per `LADDER` id; `CAST` is the Kitchen entry under its old name so everything written before the ladder still reads. `castFor(tableId)` checks `Object.hasOwn` and throws its own error, so `constructor` is an unknown table and not a function. Knobs were authored first and read against the studies; names and blurbs were written last, against the settled numbers. A blurb names the flaw (low rungs) or the style (high rungs) the knobs make true, in the voice of a regular describing them to a newcomer, and never names a knob.
 
-Columns are looseness, aggression, bluff, stickiness, pace, position, tilt.
+Columns are looseness, aggression, bluff, stickiness, pace, position, tilt, attentiveness.
 
 #### 1 Kitchen: the regulars
 
-| Name | Blurb | L | A | B | S | Pa | Po | T |
-|---|---|---|---|---|---|---|---|---|
-| Mel | Folds all night and shows you aces when she finally plays. | 0.1 | 0.3 | 0 | 0.25 | 0.35 | 0.8 | 0.6 |
-| Doyle | Raises when he plays and plays only what he can raise. | 0.4 | 0.7 | 0.1 | 0.62 | 0.45 | 0.1 | 0.3 |
-| Rita | Solid, patient, hard to read. | 0.55 | 0.5 | 0.08 | 0.62 | 0.6 | 0.45 | 0.1 |
-| Sam | Will call you down with anything that touched the board. | 0.7 | 0.15 | 0.03 | 0.84 | 0.15 | 0.05 | 0.4 |
-| Yuki | Bets, bets again, and sometimes has it. | 0.96 | 0.68 | 0.5 | 0.89 | 0.2 | 0 | 1 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At |
+|---|---|---|---|---|---|---|---|---|---|
+| Mel | Folds all night, misses nothing, and shows you aces when she finally plays. | 0.1 | 0.3 | 0 | 0.25 | 0.35 | 0.8 | 0.6 | 0.2 |
+| Doyle | Raises when he plays and plays only what he can raise. | 0.4 | 0.7 | 0.1 | 0.62 | 0.45 | 0.1 | 0.3 | 0.1 |
+| Rita | Solid, patient, hard to read. | 0.55 | 0.5 | 0.08 | 0.62 | 0.6 | 0.45 | 0.1 | 0.15 |
+| Sam | Will call you down with anything that touched the board. | 0.7 | 0.15 | 0.03 | 0.84 | 0.15 | 0.05 | 0.4 | 0.05 |
+| Yuki | Bets, bets again, and sometimes has it. | 0.96 | 0.68 | 0.5 | 0.89 | 0.2 | 0 | 1 | 0 |
 
 #### 2 Back Room: still flawed, a little less obviously
 
-| Name | Blurb | L | A | B | S | Pa | Po | T |
-|---|---|---|---|---|---|---|---|---|
-| Bruno | Bruno has never seen a hand he did not like, and losing one only makes it worse. | 0.72 | 0.5 | 0.2 | 0.58 | 0.25 | 0.3 | 0.6 |
-| Faye | Faye calls. What it costs her does not really come into it. | 0.64 | 0.2 | 0.02 | 0.78 | 0.15 | 0.2 | 0.5 |
-| Otto | Otto is a perfectly sensible player right up until a pot goes wrong. | 0.55 | 0.55 | 0.1 | 0.6 | 0.5 | 0.5 | 0.35 |
-| Cleo | Cleo actually notices where she is sitting, which puts her ahead of most of this table. | 0.42 | 0.65 | 0.12 | 0.62 | 0.6 | 0.45 | 0.2 |
-| Hank | Hank folds for an hour, loses one pot, and spends the next one playing like Bruno. | 0.34 | 0.7 | 0.06 | 0.54 | 0.4 | 0.35 | 0.7 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At |
+|---|---|---|---|---|---|---|---|---|---|
+| Bruno | Bruno has never seen a hand he did not like, and losing one only makes it worse. | 0.72 | 0.5 | 0.2 | 0.58 | 0.25 | 0.3 | 0.6 | 0.1 |
+| Faye | Faye calls. What it costs her does not really come into it. | 0.64 | 0.2 | 0.02 | 0.78 | 0.15 | 0.2 | 0.5 | 0.12 |
+| Otto | Otto is a perfectly sensible player right up until a pot goes wrong. | 0.55 | 0.55 | 0.1 | 0.6 | 0.5 | 0.5 | 0.35 | 0.2 |
+| Cleo | Cleo actually notices where she is sitting, which puts her ahead of most of this table. | 0.42 | 0.65 | 0.12 | 0.62 | 0.6 | 0.45 | 0.2 | 0.28 |
+| Hank | Hank folds for an hour, loses one pot, and spends the next one playing like Bruno. | 0.34 | 0.7 | 0.06 | 0.54 | 0.4 | 0.35 | 0.7 | 0.3 |
 
 #### 3 The Grind: fewer calling stations
 
-| Name | Blurb | L | A | B | S | Pa | Po | T |
-|---|---|---|---|---|---|---|---|---|
-| Vance | Vance is the reason the rest of us still drive out here on a Tuesday. | 0.66 | 0.3 | 0.06 | 0.7 | 0.2 | 0.25 | 0.55 |
-| Tess | Tess bets whether or not the flop helped her, and good luck telling which. | 0.58 | 0.78 | 0.25 | 0.6 | 0.35 | 0.62 | 0.4 |
-| Junie | Junie grinds. No hands you will remember, and no mistakes either. | 0.48 | 0.64 | 0.12 | 0.6 | 0.55 | 0.58 | 0.25 |
-| Pike | Pike opens from the good seats and folds from the bad ones, and takes his time over both. | 0.41 | 0.66 | 0.12 | 0.58 | 0.65 | 0.72 | 0.2 |
-| Aldo | Aldo plays nothing for an hour and then everything for twenty minutes. | 0.35 | 0.62 | 0.08 | 0.58 | 0.45 | 0.48 | 0.5 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At |
+|---|---|---|---|---|---|---|---|---|---|
+| Vance | Vance is the reason the rest of us still drive out here on a Tuesday. | 0.66 | 0.3 | 0.06 | 0.7 | 0.2 | 0.25 | 0.55 | 0.2 |
+| Tess | Tess bets whether or not the flop helped her, and good luck telling which. | 0.58 | 0.78 | 0.25 | 0.6 | 0.35 | 0.62 | 0.4 | 0.28 |
+| Junie | Junie grinds. No hands you will remember, and no mistakes either. | 0.48 | 0.64 | 0.12 | 0.6 | 0.55 | 0.58 | 0.25 | 0.38 |
+| Pike | Pike opens from the good seats and folds from the bad ones, and takes his time over both. | 0.41 | 0.66 | 0.12 | 0.58 | 0.65 | 0.72 | 0.2 | 0.45 |
+| Aldo | Aldo plays nothing for an hour and then everything for twenty minutes. | 0.35 | 0.62 | 0.08 | 0.58 | 0.45 | 0.48 | 0.5 | 0.35 |
 
 #### 4 Club Level: competent, one gambler
 
-| Name | Blurb | L | A | B | S | Pa | Po | T |
-|---|---|---|---|---|---|---|---|---|
-| Delia | Delia is the gamble in this game, and she is quick about it. | 0.72 | 0.78 | 0.25 | 0.58 | 0.2 | 0.4 | 0.45 |
-| Rourke | Rourke pays off more than he should and still wins the pots that matter. | 0.52 | 0.74 | 0.12 | 0.6 | 0.5 | 0.76 | 0.3 |
-| Kit | Kit is quiet, reads the seat before the cards, and is rarely in the wrong pot. | 0.42 | 0.78 | 0.15 | 0.58 | 0.6 | 0.88 | 0.15 |
-| Nils | Nils folds most of it and raises the rest, and there is very little in between. | 0.36 | 0.84 | 0.18 | 0.56 | 0.3 | 0.86 | 0.3 |
-| Beatrix | Beatrix will not pay you off, and she is never out of position for long. | 0.3 | 0.74 | 0.1 | 0.54 | 0.7 | 1 | 0.1 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At |
+|---|---|---|---|---|---|---|---|---|---|
+| Delia | Delia is the gamble in this game, and she is quick about it. | 0.72 | 0.78 | 0.25 | 0.58 | 0.2 | 0.4 | 0.45 | 0.35 |
+| Rourke | Rourke pays off more than he should and still wins the pots that matter. | 0.52 | 0.74 | 0.12 | 0.6 | 0.5 | 0.76 | 0.3 | 0.42 |
+| Kit | Kit is quiet, reads the table before the cards, and is rarely in the wrong pot. | 0.42 | 0.78 | 0.15 | 0.58 | 0.6 | 0.88 | 0.15 | 0.55 |
+| Nils | Nils folds most of it and raises the rest, and there is very little in between. | 0.36 | 0.84 | 0.18 | 0.56 | 0.3 | 0.86 | 0.3 | 0.5 |
+| Beatrix | Beatrix will not pay you off, and she is never out of position for long. | 0.3 | 0.74 | 0.1 | 0.54 | 0.7 | 1 | 0.1 | 0.52 |
 
 #### 5 High Society: polished, one who tilts
 
-| Name | Blurb | L | A | B | S | Pa | Po | T |
-|---|---|---|---|---|---|---|---|---|
-| Ingrid | Ingrid plays the widest range in the room and takes a beat personally. | 0.63 | 0.72 | 0.3 | 0.54 | 0.3 | 0.55 | 0.4 |
-| Casper | Casper leans on you from the good seats and is nowhere to be found from the bad ones. | 0.59 | 0.82 | 0.32 | 0.52 | 0.45 | 0.85 | 0.2 |
-| Odile | Odile raises. If you want a cheap flop, wait for the hands she throws away. | 0.55 | 0.9 | 0.42 | 0.5 | 0.15 | 0.8 | 0.1 |
-| Marek | Marek is the patient one, and he will follow you one street further than you wanted. | 0.51 | 0.7 | 0.22 | 0.48 | 0.65 | 0.75 | 0.25 |
-| Thane | Thane plays the seat as hard as the cards and lets go the moment the price turns. | 0.47 | 0.8 | 0.26 | 0.46 | 0.55 | 1 | 0.05 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At |
+|---|---|---|---|---|---|---|---|---|---|
+| Ingrid | Ingrid plays the widest range in the room and takes a beat personally. | 0.63 | 0.72 | 0.3 | 0.54 | 0.3 | 0.55 | 0.4 | 0.45 |
+| Casper | Casper leans on you from the good seats and is nowhere to be found from the bad ones. | 0.59 | 0.82 | 0.32 | 0.52 | 0.45 | 0.85 | 0.2 | 0.55 |
+| Odile | Odile raises. If you want a cheap flop, wait for the hands she throws away. | 0.55 | 0.9 | 0.42 | 0.5 | 0.15 | 0.8 | 0.1 | 0.6 |
+| Marek | Marek is the patient one, and he will follow you one street further than you wanted. | 0.51 | 0.7 | 0.22 | 0.48 | 0.65 | 0.75 | 0.25 | 0.7 |
+| Thane | Thane plays the seat as hard as the cards and lets go the moment the price turns. | 0.47 | 0.8 | 0.26 | 0.46 | 0.55 | 1 | 0.05 | 0.65 |
 
 #### 6 The Vault: where the pressure begins
 
-| Name | Blurb | L | A | B | S | Pa | Po | T |
-|---|---|---|---|---|---|---|---|---|
-| Solveig | Solveig sees more flops than anyone here and still leaves ahead most nights. | 0.58 | 0.86 | 0.32 | 0.52 | 0.5 | 0.75 | 0.3 |
-| Emil | Emil is fast, wide and relentless, and the pressure is the entire idea. | 0.54 | 0.93 | 0.5 | 0.5 | 0.2 | 0.9 | 0.1 |
-| Petra | Petra bets every street she is allowed to and makes you prove it each time. | 0.51 | 0.95 | 0.35 | 0.48 | 0.35 | 0.85 | 0.2 |
-| Auguste | Auguste never rattles and never hurries, and you will not bluff him off a hand he likes. | 0.48 | 0.88 | 0.32 | 0.46 | 0.7 | 0.85 | 0 |
-| Wren | Wren folds all the way round to the button and then owns the pot. | 0.42 | 0.9 | 0.34 | 0.44 | 0.6 | 1 | 0.1 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At |
+|---|---|---|---|---|---|---|---|---|---|
+| Solveig | Solveig sees more flops than anyone here and still leaves ahead most nights. | 0.58 | 0.86 | 0.32 | 0.52 | 0.5 | 0.75 | 0.3 | 0.6 |
+| Emil | Emil is fast, wide and relentless, and the pressure is the entire idea. | 0.54 | 0.93 | 0.5 | 0.5 | 0.2 | 0.9 | 0.1 | 0.68 |
+| Petra | Petra bets every street she is allowed to and makes you prove it each time. | 0.51 | 0.95 | 0.35 | 0.48 | 0.35 | 0.85 | 0.2 | 0.72 |
+| Auguste | Auguste never rattles and never hurries, and you will not bluff him off a hand he likes. | 0.48 | 0.88 | 0.32 | 0.46 | 0.7 | 0.85 | 0 | 0.8 |
+| Wren | Wren folds all the way round to the button and then owns the pot. | 0.42 | 0.9 | 0.34 | 0.44 | 0.6 | 1 | 0.1 | 0.78 |
 
 #### 7 Whale Waters: fast, relentless, and they let go cheap
 
-| Name | Blurb | L | A | B | S | Pa | Po | T |
-|---|---|---|---|---|---|---|---|---|
-| Bram | Bram is a rich man enjoying himself, and everyone here is very polite to him. | 0.6 | 0.88 | 0.34 | 0.5 | 0.15 | 0.8 | 0.25 |
-| Nikita | Nikita picks her seat, picks her spot, and there is no talking her out of either. | 0.55 | 0.96 | 0.5 | 0.48 | 0.4 | 0.95 | 0.05 |
-| Hollis | Hollis plays a narrow game very hard and drops it the second it stops being cheap. | 0.51 | 0.93 | 0.35 | 0.46 | 0.55 | 0.9 | 0.15 |
-| Zaid | Zaid raises or he folds, from the seat he wants, and nothing at the table changes that. | 0.48 | 0.98 | 0.35 | 0.44 | 0.25 | 1 | 0 |
-| Lucia | Lucia waits out the whole table and then takes exactly one pot off you. | 0.44 | 0.92 | 0.32 | 0.42 | 0.65 | 0.95 | 0.1 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At |
+|---|---|---|---|---|---|---|---|---|---|
+| Bram | Bram is a rich man enjoying himself, and everyone here is very polite to him. | 0.6 | 0.88 | 0.34 | 0.5 | 0.15 | 0.8 | 0.25 | 0.7 |
+| Nikita | Nikita picks her seat, picks her spot, and there is no talking her out of either. | 0.55 | 0.96 | 0.5 | 0.48 | 0.4 | 0.95 | 0.05 | 0.82 |
+| Hollis | Hollis plays a narrow game very hard and drops it the second it stops being cheap. | 0.51 | 0.93 | 0.35 | 0.46 | 0.55 | 0.9 | 0.15 | 0.85 |
+| Zaid | Zaid raises or he folds, from the seat he wants, and nothing at the table changes that. | 0.48 | 0.98 | 0.35 | 0.44 | 0.25 | 1 | 0 | 0.88 |
+| Lucia | Lucia waits out the whole table and then takes exactly one pot off you. | 0.44 | 0.92 | 0.32 | 0.42 | 0.65 | 0.95 | 0.1 | 0.9 |
 
 #### 8 Nosebleeds: the fewest flaws this brain allows
 
-| Name | Blurb | L | A | B | S | Pa | Po | T |
-|---|---|---|---|---|---|---|---|---|
-| Adair | Adair plays the widest game up here and is quick enough to get away with it. | 0.61 | 0.9 | 0.35 | 0.49 | 0.25 | 0.9 | 0.15 |
-| Roshan | Roshan raises nearly everything he plays and has done it before you finish sitting down. | 0.55 | 0.98 | 0.5 | 0.47 | 0.1 | 1 | 0.05 |
-| Yvette | Yvette is the even one, which in this room is the hardest way to play. | 0.52 | 0.95 | 0.35 | 0.45 | 0.5 | 0.95 | 0.1 |
-| Colm | Colm folds anything the price argues against and puts the rest straight in your face. | 0.48 | 0.97 | 0.35 | 0.43 | 0.35 | 1 | 0 |
-| Ines | Ines turns up in a hand maybe twice an hour, and it costs you both times. | 0.45 | 0.94 | 0.32 | 0.41 | 0.7 | 0.95 | 0.1 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At |
+|---|---|---|---|---|---|---|---|---|---|
+| Adair | Adair plays the widest game up here and is quick enough to get away with it. | 0.61 | 0.9 | 0.35 | 0.49 | 0.25 | 0.9 | 0.15 | 0.85 |
+| Roshan | Roshan raises nearly everything he plays and has done it before you finish sitting down. | 0.55 | 0.98 | 0.5 | 0.47 | 0.1 | 1 | 0.05 | 0.9 |
+| Yvette | Yvette is the even one, which in this room is the hardest way to play. | 0.52 | 0.95 | 0.35 | 0.45 | 0.5 | 0.95 | 0.1 | 0.93 |
+| Colm | Colm folds anything the price argues against and puts the rest straight in your face. | 0.48 | 0.97 | 0.35 | 0.43 | 0.35 | 1 | 0 | 0.97 |
+| Ines | Ines turns up in a hand maybe twice an hour, and it costs you both times. | 0.45 | 0.94 | 0.32 | 0.41 | 0.7 | 0.95 | 0.1 | 1 |
 
 ### Wiring
 
@@ -479,16 +646,16 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt.
 
 ### Tests
 
-`test/casts.test.ts`, one file, deterministic throughout. It does not restate the knob table: a band per knob per rung is the same numbers written twice. What is asserted is identity, the shape across rungs, and three behavioural cases. The Chen step is the arithmetic the looseness boundaries came from (`ceil(7.9 - 5.6 * looseness)`, checked against the boundaries section C lists).
+`test/casts.test.ts`, one file, deterministic throughout. It does not restate the knob table: a band per knob per rung is the same numbers written twice. What is asserted is identity, the shape across rungs, and four behavioural cases. The Chen step is the arithmetic the looseness boundaries came from (`ceil(7.9 - 5.6 * looseness)`, checked against the boundaries section C lists).
 
 - Ids: the forty pinned literally as one list in room order, so a rename or a reshuffle fails; each `bot-` plus the lowercase name; `CAST` is the Kitchen array; every `LADDER` id has a cast of five; no member in two casts; `castFor` and `memberOf` both throw on an unknown id and on `constructor`.
 - Names: one word each, unique across all forty, no two in a room sharing a first letter.
 - Every knob of every member inside `[0, 1]`.
 - A read exists in every room: a looseness spread of at least 0.15 and at least two preflop opening steps.
-- The shape, across rungs 1..8 cast means: aggression and position non-decreasing, stickiness and tilt non-increasing, equality allowed. Looseness is not constrained and no longer falls.
+- The shape, across rungs 1..8 cast means: aggression, position and attentiveness non-decreasing, stickiness and tilt non-increasing, equality allowed. Looseness is not constrained and no longer falls.
 - Seating, in `test/play.test.ts`: `join` seats `castFor(table.id)` in order for every table; a sitting with a hand behind it resumes with the ids its records name even when the table's cast says otherwise; and a sitting whose second record seats a different five is refused by `currentSession` (`seat identity changed`), never folded into a stack.
 - The bluff cap: nobody above 0.5, and at most one member of a room above 0.35. This is the constraint the station criterion turns on, so it is asserted rather than left to the tables.
-- The behavioural cases, two of `ladder-study`'s heroes in seat 0 against Kitchen, High Society and the Nosebleeds for 30000 seeded hands through `test/bots/simulate.ts`, lazily on the first test that asks: the Nosebleeds' mean pot is at least 10 big blinds (11.9 as it runs), the station hero loses at least 20 BB/100 at the Nosebleeds (-39.9 as it runs), and no seat in any of the three goes all in preflop in as much as 1% of hands. Each margin is several standard errors inside what is measured. The solid hero's climb from the Kitchen to the Nosebleeds is not asserted: it is smaller than one seed's noise, so the deterministic shape above is what protects it.
+- The behavioural cases, two of `ladder-study`'s heroes in seat 0 against Kitchen, High Society and the Nosebleeds for 30000 seeded hands through `test/bots/simulate.ts`, lazily on the first test that asks: the Nosebleeds' mean pot is at least 10 big blinds (11.9 as it runs), the station hero loses at least 20 BB/100 at the Nosebleeds (-39.9 as it runs), and no seat in any of the three goes all in preflop in as much as 1% of hands. Each margin is several standard errors inside what is measured. The solid hero's climb from the Kitchen to the Nosebleeds is not asserted: it is smaller than one seed's noise, so the deterministic shape above is what protects it. The fourth case is the maniac against the Nosebleeds with and without their attentiveness, described under section K.
 - Kitchen's knobs answer to the contract test (`test/bots-stats.test.ts`) as well as to this file: a cast edit that breaks one of its bands is retuned, and a band moves only with a written reason.
 - The walk: Back Room's faces and blurbs on the screen, one hand that reads like a blurb, then the lobby again.
 
@@ -502,7 +669,7 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt.
 
 ## Not yet
 
-Cast rotation (eight per room, five drawn); a visible tilt cue; server-side verification would need the bots' inputs, mood included. Multiway adjustment, backdoor draws, boat draws, equity against a range, art, opponent modelling, per-bot history.
+Cast rotation (eight per room, five drawn); a visible tilt cue; server-side verification would need the bots' inputs, moods and reads included. Multiway adjustment, backdoor draws, boat draws, art, aggression reads, adaptive bluffing, equity against a range.
 
 ## Decisions
 

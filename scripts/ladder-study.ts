@@ -18,7 +18,7 @@ if (!positive(hands) || !positive(seed)) {
 
 /** The three heroes. Solid is a made-up reference player; the other two borrow a regular's knobs. */
 const HEROES: { label: string; profile: Profile }[] = [
-  { label: "solid", profile: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0 } },
+  { label: "solid", profile: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0 } },
   { label: "station", profile: knobsOf("bot-sam") },
   { label: "maniac", profile: knobsOf("bot-yuki") },
 ];
@@ -30,9 +30,10 @@ function positive(n: number): boolean {
   return Number.isFinite(n) && n > 0;
 }
 
+/** Attentiveness is not borrowed: the heroes are fixed reference players, so the room is what changes between rows. */
 function knobsOf(id: string): Profile {
   const { looseness, aggression, bluff, stickiness, pace, position, tilt } = memberOf(id);
-  return { id: "hero", looseness, aggression, bluff, stickiness, pace, position, tilt };
+  return { id: "hero", looseness, aggression, bluff, stickiness, pace, position, tilt, attentiveness: 0 };
 }
 
 console.log(`ladder study: ${hands} hands per rung, seed ${seed}, hero in seat 0 against each cast, stacks carry, a busted seat re-buys the maximum\n`);

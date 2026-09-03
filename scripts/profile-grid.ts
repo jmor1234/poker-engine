@@ -32,7 +32,7 @@ const grid: Profile[] = [];
 for (const looseness of LOOSENESS) {
   for (const aggression of AGGRESSION) {
     for (const stickiness of STICKINESS) {
-      grid.push({ id: "hero", looseness, aggression, bluff: 0.1, stickiness, pace: 0, position: 1, tilt: 0 });
+      grid.push({ id: "hero", looseness, aggression, bluff: 0.1, stickiness, pace: 0, position: 1, tilt: 0, attentiveness: 0 });
     }
   }
 }

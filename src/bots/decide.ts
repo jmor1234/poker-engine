@@ -3,6 +3,7 @@ import { evaluate } from "../evaluate.ts";
 import type { Rng } from "../rng.ts";
 import type { Action, LegalActions, PlayerView, PublicSeat } from "../types.ts";
 import type { Profile } from "./profile.ts";
+import { READ_WEIGHT, type Reads, vpipOf } from "./reads.ts";
 
 export interface Decision {
   action: Action;
@@ -52,7 +53,7 @@ const DRAW_SKIP = 0.88;
  * continuing and with how much of the stack the call costs, which is what keeps a medium hand out of
  * a big pot. Always legal.
  */
-export function decide(profile: Profile, view: PlayerView, rng: Rng): Decision {
+export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Reads = {}): Decision {
   const legal = view.legal;
   const me = view.seats[view.seat] as PublicSeat;
   const toCall = legal.call ? legal.call.to - me.streetCommitted : 0;
@@ -66,8 +67,9 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng): Decision {
   // normalised by the opponents dealt in, so the shift measures the seat and does not jump back to
   // the full point once the field folds
   const seatShift = POSITION_WEIGHT * profile.position * (behind(view) / Math.max(1, view.seats.length - 1));
-  const raw = BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift;
-  const bar = Math.min(raw, BAR_CAP);
+  const readShift = readShiftOf(profile, view, reads);
+  const raw = BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift + readShift;
+  const bar = Math.min(Math.max(raw, 0), BAR_CAP);
   const raiseBar = bar + (view.board.length === 0 ? PREFLOP_RAISE_MARGIN : RAISE_MARGIN);
 
   const marginal = Math.abs(s - bar) < MARGINAL || Math.abs(s - raiseBar) < MARGINAL;
@@ -113,6 +115,26 @@ export function behind(view: PlayerView): number {
     if (seat === last) break;
   }
   return count;
+}
+
+/**
+ * How far the read on the table moves this bot's bar, and 0 unless it is facing a real bet: an
+ * unopened or limped preflop pot is not a bet, so opening decisions are untouched by construction.
+ * The read is the mean over the opponents who have not folded, all-in ones included, because an
+ * all-in bettor is the most read-worthy opponent there is; the view carries no aggressor, so that is
+ * the honest set. It is compared against the table as a whole, every other seat folded or not,
+ * because a read is about who deviates from the room and not about the room's own level: where
+ * everyone plays alike the shift is zero whatever that level is. Opponents looser than the table
+ * lower the bar, tighter ones raise it.
+ */
+function readShiftOf(profile: Profile, view: PlayerView, reads: Reads): number {
+  const facingBet = view.board.length === 0 ? view.currentBet > view.bigBlind : view.currentBet > 0;
+  if (!facingBet) return 0;
+  const table = view.seats.filter((s) => s.index !== view.seat);
+  const opponents = table.filter((s) => s.status !== "folded");
+  if (opponents.length === 0) return 0;
+  const mean = (seats: typeof table) => seats.reduce((total, s) => total + vpipOf(reads, s.playerId), 0) / seats.length;
+  return READ_WEIGHT * profile.attentiveness * (mean(table) - mean(opponents));
 }
 
 /** Uniform over legal action types, biased toward min and max sizes to exercise side pots. Test driver. */

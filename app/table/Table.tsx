@@ -5,6 +5,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { Account } from "../../src/account";
 import { type CastMember, memberOf } from "../../src/bots/cast";
 import { afterHand, inMood, type Mood } from "../../src/bots/mood";
+import { observe, type Reads } from "../../src/bots/reads";
 import { type Card, RANKS, rank, suit } from "../../src/cards";
 import { category } from "../../src/evaluate";
 import { buyInRange } from "../../src/ladder";
@@ -44,6 +45,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const rngRef = useRef<Rng | null>(null);
   const settledRef = useRef<string | null>(null);
   const moodsRef = useRef<Mood[]>([]);
+  const readsRef = useRef<Reads>({});
   const pauseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const busted = session !== undefined && seatStack(session) === 0;
@@ -58,10 +60,11 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     if (!session) setBlurbSeat(null);
   }, [session]);
 
-  // Tilt belongs to the sitting too, so a bust-and-re-sit starts everyone cold. A refresh forgets it: nothing about a
-  // mood is money.
+  // Tilt and the reads belong to the sitting too, so a bust-and-re-sit starts everyone cold and unread. A refresh
+  // forgets both: nothing about a mood or a read is money, and neither ever leaves the browser.
   useEffect(() => {
     moodsRef.current = [];
+    readsRef.current = {};
   }, [session?.sessionId]);
 
   // A refresh mid-hand abandons that hand: nothing was settled, so the sitting is exactly as it was at hand start.
@@ -80,7 +83,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   useEffect(() => {
     const rng = rngRef.current;
     if (!hand || hand.street === "complete" || !rng) return;
-    const next = step(hand, members.map((m, i) => inMood(m, moodsRef.current[i + 1] ?? 0)), rng);
+    const next = step(hand, members.map((m, i) => inMood(m, moodsRef.current[i + 1] ?? 0)), rng, readsRef.current);
     if (next.kind !== "bot") return;
     const timer = setTimeout(() => setHand((h) => (h === hand ? apply(h, next.action, next.thinkMs) : h)), next.thinkMs);
     return () => clearTimeout(timer);
@@ -92,8 +95,11 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     if (!hand || hand.street !== "complete" || settledRef.current === handIdOf(hand)) return;
     settledRef.current = handIdOf(hand);
     void settleOnce(hand);
-    // Seat 0 is the hero, who has no profile and never tilts.
+    // Seat 0 is the hero, who has no profile and never tilts, though the hero is read like anyone else. Both of these
+    // count a hand once, which is what the settledRef gate above buys: if the settle-failure path ever re-enters a
+    // hand, moods and reads must be re-derived from the sitting's hands, not incremented again here.
     moodsRef.current = afterHand([undefined, ...members], moodsRef.current, hand);
+    readsRef.current = observe(readsRef.current, hand);
   }, [hand]);
 
   useEffect(

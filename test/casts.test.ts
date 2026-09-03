@@ -35,7 +35,7 @@ const chenStep = (looseness: number) => Math.ceil(7.9 - 5.6 * looseness);
 
 const everyone: CastMember[] = Object.values(CASTS).flat();
 const mean = (xs: number[]) => xs.reduce((t, x) => t + x, 0) / xs.length;
-const meanOf = (rung: (typeof RUNGS)[number], knob: "aggression" | "position" | "stickiness" | "tilt") =>
+const meanOf = (rung: (typeof RUNGS)[number], knob: "aggression" | "attentiveness" | "position" | "stickiness" | "tilt") =>
   mean(castFor(rung).map((m) => m[knob]));
 
 test("the Chen mapping this file asserts against is the one the doc names", () => {
@@ -94,12 +94,13 @@ test("bluff is capped: nobody above 0.5, and at most one member of a room above 
   }
 });
 
-test("up the ladder the rooms get more aggressive, more positional, less sticky and steadier", () => {
+test("up the ladder the rooms get more aggressive, more positional, more attentive, less sticky and steadier", () => {
   for (let i = 1; i < RUNGS.length; i++) {
     const prev = RUNGS[i - 1] as (typeof RUNGS)[number];
     const rung = RUNGS[i] as (typeof RUNGS)[number];
     expect(meanOf(rung, "aggression"), rung).toBeGreaterThanOrEqual(meanOf(prev, "aggression"));
     expect(meanOf(rung, "position"), rung).toBeGreaterThanOrEqual(meanOf(prev, "position"));
+    expect(meanOf(rung, "attentiveness"), rung).toBeGreaterThanOrEqual(meanOf(prev, "attentiveness"));
     expect(meanOf(rung, "stickiness"), rung).toBeLessThanOrEqual(meanOf(prev, "stickiness"));
     expect(meanOf(rung, "tilt"), rung).toBeLessThanOrEqual(meanOf(prev, "tilt"));
   }
@@ -121,26 +122,31 @@ test("memberOf finds a member of any cast by id, and throws on an unknown one", 
  * The behavioural cases: the knobs are only worth writing down if the rooms play differently at the table. Two of
  * `scripts/ladder-study.ts`'s heroes sit in seat 0 against three rooms for the same seeded hands. Only facts a single
  * 30000-hand seed can see are pinned, with slack around what this run measures: the Nosebleeds pot is a real pot
- * (11.9 big blinds here), no amount of calling beats the top room (the station hero -39.9 here, -32.2 on the six-seed
- * mean at 50000 hands), and nobody stacks off preflop. The solid hero's climb is not asserted: it is 11.7 BB/100
+ * (12.1 big blinds here, 11.9 on the mean of seeds 1 to 4 with a 0.17 standard deviation), no amount of calling beats
+ * the top room (the station hero -34.4 here, -33.6 to -40.7 across those four seeds), and nobody stacks off preflop.
+ * The solid hero's climb is not asserted: it is 11.7 BB/100
  * between the Kitchen and the Nosebleeds on the six-seed mean and inside the noise of any one seed, so it lives in the
  * tables in `docs/bots-design.md` and in the deterministic shape above.
  */
 const HANDS = 30_000;
 const SEED = 1;
-const HERO: Profile = { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0 };
-/** The station hero: Sam's knobs, as `ladder-study` borrows them. A player who calls everything down. */
+const HERO: Profile = { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0 };
+/**
+ * The station hero: Sam's knobs, as `ladder-study` borrows them. A player who calls everything down.
+ * Attentiveness is not borrowed: every hero here is a fixed reference player who does not adapt, so the room is the
+ * only thing that changes between runs.
+ */
 const station = (): Profile => {
   const { looseness, aggression, bluff, stickiness, pace, position, tilt } = memberOf("bot-sam");
-  return { id: "hero", looseness, aggression, bluff, stickiness, pace, position, tilt };
+  return { id: "hero", looseness, aggression, bluff, stickiness, pace, position, tilt, attentiveness: 0 };
 };
 const played = new Map<string, ReturnType<typeof simulateTable>>();
 
-/** Run a hero against a room once, on the first test that asks for it. */
-function runOf(rung: string, hero: Profile = HERO, key = rung): ReturnType<typeof simulateTable> {
+/** Run a hero against a room once, on the first test that asks for it. `cast` is the room unless a case replaces it. */
+function runOf(rung: string, hero: Profile = HERO, key = rung, cast: readonly Profile[] = castFor(rung)): ReturnType<typeof simulateTable> {
   let run = played.get(key);
   if (!run) {
-    run = simulateTable([hero, ...castFor(rung)], HANDS, SEED);
+    run = simulateTable([hero, ...cast], HANDS, SEED);
     played.set(key, run);
   }
   return run;
@@ -149,8 +155,8 @@ function runOf(rung: string, hero: Profile = HERO, key = rung): ReturnType<typeo
 const bb100 = (run: ReturnType<typeof simulateTable>) =>
   ((run.rows[0] as (typeof run.rows)[number]).net / run.table.bigBlind) * 100;
 
-/** Four 30000-hand runs, so these carry their own timeout. */
-const SLOW = 120_000;
+/** Six 30000-hand runs, so these carry their own timeout. */
+const SLOW = 180_000;
 
 test("the top room is alive: the Nosebleeds pot is still a real pot", () => {
   expect(runOf("nosebleeds").table.meanPot / runOf("nosebleeds").table.bigBlind).toBeGreaterThanOrEqual(10);
@@ -158,6 +164,22 @@ test("the top room is alive: the Nosebleeds pot is still a real pot", () => {
 
 test("calling does not beat the top room: the station hero loses at the Nosebleeds", () => {
   expect(bb100(runOf("nosebleeds", station(), "nosebleeds-station"))).toBeLessThanOrEqual(-20);
+}, SLOW);
+
+/**
+ * A maniac plays every hand and never adapts, so a room that notices gets to widen its call-downs against him. The
+ * case is the same Nosebleeds cast twice, once as authored and once with every attentiveness forced to 0, and what is
+ * asserted is the gap between the two. On six 30000-hand seeds the gap is 24.3 BB/100 with a standard deviation of
+ * 7.0 across seeds and a minimum of 13.0 (24.9 on this one), so 8 sits five BB/100 under the lowest of them. That the
+ * maniac loses either way is not the point: the point is that the reads are what make it a beating.
+ */
+const MANIAC: Profile = { id: "hero", looseness: 1, aggression: 1, bluff: 0.5, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 };
+const unread = (rung: string): readonly Profile[] => castFor(rung).map((m) => ({ ...m, attentiveness: 0 }));
+
+test("the Nosebleeds take more off a maniac because they are paying attention", () => {
+  const authored = bb100(runOf("nosebleeds", MANIAC, "nosebleeds-maniac"));
+  const inattentive = bb100(runOf("nosebleeds", MANIAC, "nosebleeds-maniac-flat", unread("nosebleeds")));
+  expect(inattentive - authored).toBeGreaterThanOrEqual(8);
 }, SLOW);
 
 test("nobody stacks off preflop at 150 big blinds, in any of the three rooms", () => {

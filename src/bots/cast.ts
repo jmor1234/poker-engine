@@ -19,7 +19,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
     {
       id: "bot-mel",
       name: "Mel",
-      blurb: "Folds all night and shows you aces when she finally plays.",
+      blurb: "Folds all night, misses nothing, and shows you aces when she finally plays.",
       looseness: 0.1,
       aggression: 0.3,
       bluff: 0,
@@ -27,6 +27,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.35,
       position: 0.8,
       tilt: 0.6,
+      attentiveness: 0.2,
     },
     {
       id: "bot-doyle",
@@ -39,6 +40,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.45,
       position: 0.1,
       tilt: 0.3,
+      attentiveness: 0.1,
     },
     {
       id: "bot-rita",
@@ -51,6 +53,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.6,
       position: 0.45,
       tilt: 0.1,
+      attentiveness: 0.15,
     },
     {
       id: "bot-sam",
@@ -63,6 +66,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.15,
       position: 0.05,
       tilt: 0.4,
+      attentiveness: 0.05,
     },
     {
       id: "bot-yuki",
@@ -75,6 +79,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.2,
       position: 0,
       tilt: 1,
+      attentiveness: 0,
     },
   ],
 
@@ -90,6 +95,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.25,
       position: 0.3,
       tilt: 0.6,
+      attentiveness: 0.1,
     },
     {
       id: "bot-faye",
@@ -102,6 +108,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.15,
       position: 0.2,
       tilt: 0.5,
+      attentiveness: 0.12,
     },
     {
       id: "bot-otto",
@@ -114,6 +121,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.5,
       position: 0.5,
       tilt: 0.35,
+      attentiveness: 0.2,
     },
     {
       id: "bot-cleo",
@@ -126,6 +134,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.6,
       position: 0.45,
       tilt: 0.2,
+      attentiveness: 0.28,
     },
     {
       id: "bot-hank",
@@ -138,6 +147,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.4,
       position: 0.35,
       tilt: 0.7,
+      attentiveness: 0.3,
     },
   ],
 
@@ -153,6 +163,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.2,
       position: 0.25,
       tilt: 0.55,
+      attentiveness: 0.2,
     },
     {
       id: "bot-tess",
@@ -165,6 +176,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.35,
       position: 0.62,
       tilt: 0.4,
+      attentiveness: 0.28,
     },
     {
       id: "bot-junie",
@@ -177,6 +189,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.55,
       position: 0.58,
       tilt: 0.25,
+      attentiveness: 0.38,
     },
     {
       id: "bot-pike",
@@ -189,6 +202,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.65,
       position: 0.72,
       tilt: 0.2,
+      attentiveness: 0.45,
     },
     {
       id: "bot-aldo",
@@ -201,6 +215,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.45,
       position: 0.48,
       tilt: 0.5,
+      attentiveness: 0.35,
     },
   ],
 
@@ -216,6 +231,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.2,
       position: 0.4,
       tilt: 0.45,
+      attentiveness: 0.35,
     },
     {
       id: "bot-rourke",
@@ -228,11 +244,12 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.5,
       position: 0.76,
       tilt: 0.3,
+      attentiveness: 0.42,
     },
     {
       id: "bot-kit",
       name: "Kit",
-      blurb: "Kit is quiet, reads the seat before the cards, and is rarely in the wrong pot.",
+      blurb: "Kit is quiet, reads the table before the cards, and is rarely in the wrong pot.",
       looseness: 0.42,
       aggression: 0.78,
       bluff: 0.15,
@@ -240,6 +257,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.6,
       position: 0.88,
       tilt: 0.15,
+      attentiveness: 0.55,
     },
     {
       id: "bot-nils",
@@ -252,6 +270,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.3,
       position: 0.86,
       tilt: 0.3,
+      attentiveness: 0.5,
     },
     {
       id: "bot-beatrix",
@@ -264,6 +283,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.7,
       position: 1,
       tilt: 0.1,
+      attentiveness: 0.52,
     },
   ],
 
@@ -279,6 +299,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.3,
       position: 0.55,
       tilt: 0.4,
+      attentiveness: 0.45,
     },
     {
       id: "bot-casper",
@@ -291,6 +312,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.45,
       position: 0.85,
       tilt: 0.2,
+      attentiveness: 0.55,
     },
     {
       id: "bot-odile",
@@ -303,6 +325,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.15,
       position: 0.8,
       tilt: 0.1,
+      attentiveness: 0.6,
     },
     {
       id: "bot-marek",
@@ -315,6 +338,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.65,
       position: 0.75,
       tilt: 0.25,
+      attentiveness: 0.7,
     },
     {
       id: "bot-thane",
@@ -327,6 +351,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.55,
       position: 1,
       tilt: 0.05,
+      attentiveness: 0.65,
     },
   ],
 
@@ -342,6 +367,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.5,
       position: 0.75,
       tilt: 0.3,
+      attentiveness: 0.6,
     },
     {
       id: "bot-emil",
@@ -354,6 +380,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.2,
       position: 0.9,
       tilt: 0.1,
+      attentiveness: 0.68,
     },
     {
       id: "bot-petra",
@@ -366,6 +393,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.35,
       position: 0.85,
       tilt: 0.2,
+      attentiveness: 0.72,
     },
     {
       id: "bot-auguste",
@@ -378,6 +406,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.7,
       position: 0.85,
       tilt: 0,
+      attentiveness: 0.8,
     },
     {
       id: "bot-wren",
@@ -390,6 +419,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.6,
       position: 1,
       tilt: 0.1,
+      attentiveness: 0.78,
     },
   ],
 
@@ -405,6 +435,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.15,
       position: 0.8,
       tilt: 0.25,
+      attentiveness: 0.7,
     },
     {
       id: "bot-nikita",
@@ -417,6 +448,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.4,
       position: 0.95,
       tilt: 0.05,
+      attentiveness: 0.82,
     },
     {
       id: "bot-hollis",
@@ -429,6 +461,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.55,
       position: 0.9,
       tilt: 0.15,
+      attentiveness: 0.85,
     },
     {
       id: "bot-zaid",
@@ -441,6 +474,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.25,
       position: 1,
       tilt: 0,
+      attentiveness: 0.88,
     },
     {
       id: "bot-lucia",
@@ -453,6 +487,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.65,
       position: 0.95,
       tilt: 0.1,
+      attentiveness: 0.9,
     },
   ],
 
@@ -468,6 +503,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.25,
       position: 0.9,
       tilt: 0.15,
+      attentiveness: 0.85,
     },
     {
       id: "bot-roshan",
@@ -480,6 +516,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.1,
       position: 1,
       tilt: 0.05,
+      attentiveness: 0.9,
     },
     {
       id: "bot-yvette",
@@ -492,6 +529,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.5,
       position: 0.95,
       tilt: 0.1,
+      attentiveness: 0.93,
     },
     {
       id: "bot-colm",
@@ -504,6 +542,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.35,
       position: 1,
       tilt: 0,
+      attentiveness: 0.97,
     },
     {
       id: "bot-ines",
@@ -516,6 +555,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       pace: 0.7,
       position: 0.95,
       tilt: 0.1,
+      attentiveness: 1,
     },
   ],
 };

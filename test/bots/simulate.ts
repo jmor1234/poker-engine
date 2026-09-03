@@ -1,6 +1,7 @@
 import { decide } from "../../src/bots/decide.ts";
 import { afterHand, inMood, type Mood } from "../../src/bots/mood.ts";
 import type { Profile } from "../../src/bots/profile.ts";
+import { observe, type Reads } from "../../src/bots/reads.ts";
 import { apply, startHand } from "../../src/reducer.ts";
 import { seededRng } from "../../src/rng.ts";
 import { playerView } from "../../src/view.ts";
@@ -15,6 +16,7 @@ export const GUEST: Profile = {
   pace: 0.3,
   position: 0.5,
   tilt: 0.5,
+  attentiveness: 0,
 };
 
 /** A pot this big, in big blinds, is a big pot. */
@@ -109,6 +111,7 @@ export function simulateTable(
   let showdownHands = 0;
   let bigPots = 0;
   let moods: Mood[] = new Array<Mood>(n).fill(0);
+  let reads: Reads = {};
   let stacks = profiles.map(() => stack);
 
   for (let h = 0; h < hands; h++) {
@@ -135,7 +138,7 @@ export function simulateTable(
       const preflop = s.street === "preflop";
       const seat = s.toAct;
       if (preflop && s.currentBet > bigBlind) faced[seat] = true;
-      const d = decide(hot[seat] as Profile, playerView(s, seat), brain);
+      const d = decide(hot[seat] as Profile, playerView(s, seat), brain, reads);
       thought[seat] = (thought[seat] as number) + d.thinkMs;
       decisions[seat] = (decisions[seat] as number) + 1;
       if (preflop && d.action.type !== "fold" && d.action.type !== "check") {
@@ -147,6 +150,7 @@ export function simulateTable(
     }
 
     moods = afterHand(profiles, moods, s);
+    reads = observe(reads, s);
 
     const shown = s.events.flatMap((e) => (e.type === "showdown" ? e.hands.map((x) => x.seat) : []));
     const pot = s.events.reduce((t, e) => (e.type === "potAwarded" ? t + e.amount : t), 0);

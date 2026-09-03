@@ -15,9 +15,11 @@ export interface Profile {
   position: number;
   /** How hard and how long a big loss shifts play. 0 never tilts. */
   tilt: number;
+  /** How much a read on the opponents moves the bar. 0 never adjusts to anyone. */
+  attentiveness: number;
 }
 
-export const PROFILE_KNOBS = ["looseness", "aggression", "bluff", "stickiness", "pace", "position", "tilt"] as const;
+export const PROFILE_KNOBS = ["looseness", "aggression", "bluff", "stickiness", "pace", "position", "tilt", "attentiveness"] as const;
 
 export function validateProfile(p: Profile): Profile {
   for (const k of PROFILE_KNOBS) {

@@ -16,6 +16,7 @@ import { castFor } from "../src/bots/cast.ts";
 import { decide } from "../src/bots/decide.ts";
 import { afterHand, inMood, type Mood } from "../src/bots/mood.ts";
 import type { Profile } from "../src/bots/profile.ts";
+import { observe, type Reads } from "../src/bots/reads.ts";
 import { buyInRange, LADDER, type TableConfig } from "../src/ladder.ts";
 import { apply, startHand } from "../src/reducer.ts";
 import { seededRng } from "../src/rng.ts";
@@ -26,9 +27,9 @@ import { playerView } from "../src/view.ts";
 const LEAVE_BELOW = 20;
 
 const HEROES: Readonly<Record<string, Profile>> = {
-  solid: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0 },
-  loose: { id: "hero", looseness: 0.55, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0 },
-  sticky: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.4, pace: 0, position: 1, tilt: 0 },
+  solid: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0 },
+  loose: { id: "hero", looseness: 0.55, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0 },
+  sticky: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.4, pace: 0, position: 1, tilt: 0, attentiveness: 0 },
 };
 
 const name = process.argv[2] ?? "solid";
@@ -83,6 +84,8 @@ function climb(seed: number): Run {
   let table = LADDER[rung] as TableConfig;
   let profiles: readonly Profile[] = [HERO, ...castFor(table.id)];
   let moods: Mood[] = profiles.map(() => 0);
+  // reads belong to the sitting: a new room is new people, so they start again with the moods
+  let reads: Reads = {};
   let stacks: Cents[] = profiles.map(() => 0);
   let button = 0;
   let buyIn = Math.min(buyInRange(table).max, bankroll);
@@ -115,6 +118,7 @@ function climb(seed: number): Run {
         table = LADDER[rung] as TableConfig;
         profiles = [HERO, ...castFor(table.id)];
         moods = profiles.map(() => 0);
+        reads = {};
         stacks = profiles.map(() => buyInRange(table).max);
         stacks[0] = 0;
         button = 0;
@@ -137,10 +141,11 @@ function climb(seed: number): Run {
       deal,
     );
     while (s.street !== "complete") {
-      const d = decide(hot[s.toAct] as Profile, playerView(s, s.toAct), brain);
+      const d = decide(hot[s.toAct] as Profile, playerView(s, s.toAct), brain, reads);
       s = apply(s, d.action, d.thinkMs);
     }
     moods = afterHand(profiles, moods, s);
+    reads = observe(reads, s);
     stacks = s.seats.map((seat) => seat.stack);
     button = (button + 1) % profiles.length;
   }

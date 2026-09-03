@@ -235,7 +235,7 @@ test("checked to on the flop, a bot bets a flush draw at its aggression, with th
   expect(v.legal.check).toBe(true);
   expect(strength(v)).toBeCloseTo(0.5, 2);
   const drawer = (aggression: number) =>
-    validateProfile({ id: `draw-${aggression}`, looseness: 0.4, aggression, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0 });
+    validateProfile({ id: `draw-${aggression}`, looseness: 0.4, aggression, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
   const betRate = (aggression: number) =>
     Array.from({ length: 200 }, (_, i) => decide(drawer(aggression), v, seededRng(i + 1)).action.type)
       .filter((t) => t === "bet").length / 200;
@@ -413,7 +413,7 @@ test("Yuki bluffs heads up with nothing on some seeds, Mel never does", () => {
 });
 
 test("the pair boundary: an overpair calls a fifth-pot bet, a pair under the board's top card folds", () => {
-  const tight = validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0 });
+  const tight = validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
   const spot = (hand: string) =>
     playerView(play(start([1000, 1000, 1000], [hand, "Kh Qh", "7s 2c"], "Jh 5s 3d"), "c", "c", "x", "b100", "c"), 0);
   expect(decide(tight, spot("Ah Ad"), seededRng(1)).action.type).toBe("call");
@@ -449,7 +449,7 @@ test("stickiness decides a big price on a medium hand", () => {
   expect(strength(v)).toBeCloseTo(0.53, 2);
   const at = (stickiness: number) =>
     decide(
-      validateProfile({ id: `stick-${stickiness}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness, pace: 0, position: 0, tilt: 0 }),
+      validateProfile({ id: `stick-${stickiness}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness, pace: 0, position: 0, tilt: 0, attentiveness: 0 }),
       v,
       seededRng(7),
     ).action.type;
@@ -463,7 +463,7 @@ test("pace decides how long a bot takes, and tanks only when the decision is clo
   const close = view("6c 5d");
   const clear = view("Kc 4d");
   const paced = (pace: number) =>
-    validateProfile({ id: `pace-${pace}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness: 0.9, pace, position: 0, tilt: 0 });
+    validateProfile({ id: `pace-${pace}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness: 0.9, pace, position: 0, tilt: 0, attentiveness: 0 });
   const times = (pace: number, v: PlayerView) =>
     Array.from({ length: 50 }, (_, i) => decide(paced(pace), v, seededRng(i + 1)).thinkMs);
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -475,7 +475,7 @@ test("pace decides how long a bot takes, and tanks only when the decision is clo
 });
 
 test("sizes are the ones a person picks: three blinds, five into two limpers, three times the open, two thirds of the pot", () => {
-  const maniac = validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 0, stickiness: 1, pace: 0, position: 0, tilt: 0 });
+  const maniac = validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 0, stickiness: 1, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
   const raise = (s: HandState) => decide(maniac, playerView(s, s.toAct), seededRng(7)).action;
 
   const open = start([15_000, 15_000, 15_000], ["As Ad", "Kh Qh", "7s 2c"]);
@@ -663,9 +663,9 @@ test("every decision is legal, sized in whole cents, and respects the stack cap"
   const rng = seededRng(3);
   const profiles = [
     ...CAST,
-    validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0 }),
-    validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 1, stickiness: 1, pace: 1, position: 0, tilt: 0 }),
-    validateProfile({ id: "seat-aware", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0, position: 1, tilt: 0 }),
+    validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0, attentiveness: 0 }),
+    validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 1, stickiness: 1, pace: 1, position: 0, tilt: 0, attentiveness: 0 }),
+    validateProfile({ id: "seat-aware", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0, position: 1, tilt: 0, attentiveness: 0 }),
     inMood(yuki, 1),
   ];
   for (const profile of profiles) {
@@ -788,7 +788,7 @@ test("position folds a hand from the first seat that the same bot with no shift 
 });
 
 const moody = (tilt: number) =>
-  validateProfile({ id: `tilt-${tilt}`, looseness: 0.5, aggression: 0.5, bluff: 0, stickiness: 0.5, pace: 0.5, position: 0, tilt });
+  validateProfile({ id: `tilt-${tilt}`, looseness: 0.5, aggression: 0.5, bluff: 0, stickiness: 0.5, pace: 0.5, position: 0, tilt, attentiveness: 0 });
 
 /**
  * Three handed, blinds 50/100. Seat 0 opens, seat 2 re-raises and seat 0 folds: seat 0 is out exactly
@@ -860,7 +860,7 @@ test("a hot profile is still a valid profile at the edges of every knob", () => 
     for (const aggression of [0, 0.5, 1]) {
       for (const pace of [0, 0.5, 1]) {
         for (const tilt of [0, 0.5, 1]) {
-          const p = validateProfile({ id: "grid", looseness, aggression, bluff: 0.5, stickiness: 0.5, pace, position: 0.5, tilt });
+          const p = validateProfile({ id: "grid", looseness, aggression, bluff: 0.5, stickiness: 0.5, pace, position: 0.5, tilt, attentiveness: 0 });
           const hot = inMood(p, 1);
           expect(validateProfile(hot)).toBe(hot);
         }
@@ -886,8 +886,8 @@ test("a hot Mel plays a hand the cold Mel folds", () => {
 });
 
 test("every profile knob is validated", () => {
-  expect([...PROFILE_KNOBS]).toEqual(["looseness", "aggression", "bluff", "stickiness", "pace", "position", "tilt"]);
-  const ok = { id: "b", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0.5, position: 0.5, tilt: 0.5 };
+  expect([...PROFILE_KNOBS]).toEqual(["looseness", "aggression", "bluff", "stickiness", "pace", "position", "tilt", "attentiveness"]);
+  const ok = { id: "b", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0.5, position: 0.5, tilt: 0.5, attentiveness: 0.5 };
   expect(validateProfile(ok)).toBe(ok);
   for (const knob of PROFILE_KNOBS) {
     expect(() => validateProfile({ ...ok, [knob]: 1.2 })).toThrow(knob);
