@@ -1,7 +1,7 @@
 // The climb: a hero starts on the welcome gift and plays the ladder the way the lobby allows it,
-// sitting where the roll affords, carrying the stack, re-buying from the roll, moving up when the
-// next rung is covered with a margin and down when it is not, until the money is gone or the hands
-// run out. This is the product loop, so it reports a distribution of outcomes and not a BB/100.
+// sitting where the roll affords, riding the stack, re-buying from the roll when short, moving up
+// the moment the roll covers the next rung with a margin and down when a short stack cannot re-buy
+// where it sits, until the money is gone or the hands run out. This is the product loop, so it reports a distribution of outcomes and not a BB/100.
 // Stacks carry between hands, so this drives the reducer directly rather than the harness; every
 // rung plays at its own real blinds against its own cast.
 // The margin is the roll a rung asks for as a multiple of its maximum buy-in. The Kitchen maximum is
@@ -21,9 +21,8 @@ import { seededRng } from "../src/rng.ts";
 import type { Cents } from "../src/types.ts";
 import { playerView } from "../src/view.ts";
 
-/** Leave the table below this many big blinds, or once the stack has grown to that many. */
+/** Stand up below this many big blinds; a deep stack is never cashed out except to move up. */
 const LEAVE_BELOW = 20;
-const LEAVE_ABOVE = 300;
 
 const HEROES: Readonly<Record<string, Profile>> = {
   solid: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0 },
@@ -88,7 +87,7 @@ function climb(seed: number): Run {
 
   for (; hands < maxHands; hands++) {
     const stack = stacks[0] as number;
-    if (stack < LEAVE_BELOW * table.bigBlind || stack >= LEAVE_ABOVE * table.bigBlind) {
+    if (stack < LEAVE_BELOW * table.bigBlind || (rungFor(bankroll + stack) as number) > rung) {
       // cash out and sit back down, at whatever rung the roll now affords
       bankroll += stack;
       stacks[0] = 0;

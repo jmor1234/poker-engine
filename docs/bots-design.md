@@ -351,20 +351,28 @@ What the studies have taught, and what a tuner should not have to learn again:
 - Pot floors and sink counts (a member under -10 BB/100 is a sink, and none under -30) were design
   intentions, read on the equal-stack harness. Whether they still hold is re-read under carrying
   stacks whenever the ladder is next tuned.
-- The climb study (2026-09-03; 100 rolls of up to 20000 hands per cell) says the loop does not close.
-  The solid hero at margin 2: 72% of $500 rolls dead within 20000 hands, 45% ever sit at the Grind, 7%
-  at High Society, none at Nosebleeds, median roll $19.75 at the end. Margin 1 dies faster (99%) and
-  climbs no higher. A looser or a stickier hero lands within a few points of the same table, so the
-  outcome is variance and the casts, not the hero's decisions. A roll that never leaves the Kitchen
-  (margin 1000) is dead 54% of the time with a median of $52.47: the base is what is broken, and the
-  Kitchen's nominal +4.3 BB/100 is a mean carried by a few runaway rolls while the median player
-  loses. The rungs do order: every reached-by column falls monotonically up the ladder.
+- The climb study (2026-09-03; 100 rolls of up to 20000 hands per cell, the hero rides its stack and
+  stands up only to move up or when short) says most rolls die and the game tells players apart. At
+  margin 2: the solid hero is dead 67% of the time within 20000 hands, 57% of its rolls sit at the
+  Grind, 40% at Club Level, 20% at High Society, 11% at the Vault, none at Nosebleeds, median roll
+  $21.08 at the end; the sticky hero 72% dead, the loose hero 89%. Margin 1 kills every solid roll.
+  A roll pinned at the Kitchen (margin 1000) is dead 59% of the time. The rungs order: every
+  reached-by column falls monotonically up the ladder. Two hypotheses about the base were tested and
+  refuted the same day. The casts are not too good: on three 20000-hand seeds Sam loses 15 to 23
+  BB/100 and Yuki 37 to 39, and the big winner is whichever seat rides a mountain (the hero at +86
+  on one seed, Mel at +79 on another). The commit weight is not the fix: at 0.5 the climb is faster
+  (71% reach the Grind, 37% High Society) and 72% die; at 0 every seat stacks off and 88% die; scaled
+  by depth it is within noise of the baseline. What decides a roll is variance against three buy-ins
+  and the brain's residual depth effect (section J: the shallower of two identical brains loses 13 to
+  16 BB/100), which ratchets a losing roll down. The hero's tightness is the one knob that moved it.
+- The first version of the climb study cashed the hero out at 300 BB and re-sat it with 150, which
+  kept it the shallow stack at a table of mountains; that alone cost the climb a fifth of its reach
+  (Club Level 24% against 40%). A study that models the player has to let the player ride.
 
-The first thing to fix is the base of the ladder, not a knob in the brain. The loop exists only if a
-roll of three Kitchen buy-ins grows against the Kitchen cast, which means a decent player has to
-beat that room by a wide margin, and the climb study reads that directly. The commit weight (at
-`commit` 1 the bar pins at 0.9, so a seat folds everything but aces to a shove for the whole
-effective stack, section J) is the brain's item after that, if the study still asks for it.
+The brain's remaining depth effect is the item that would let a roll survive: two identical brains at
+40 and 150 BB should be near zero against each other and are not (the flat-depth sweep in section J is
+the oracle). Whether the daily bonus belongs in the climb study is a product question: the spec plans
+for a roll to bust and rebuild from $50, and with it the low rungs stop killing anyone who shows up.
 
 The history, if it is ever wanted: the pre-retune casts are at commit `61e5ea6`, the pre-draws brain
 at `5caaece` and the equal-stack brain at `9c258e8`, and the git history of this file holds the
