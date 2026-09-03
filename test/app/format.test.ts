@@ -1,4 +1,4 @@
-import { cents, dollars } from "../../app/format";
+import { cents, dollars, errorText } from "../../app/format";
 
 /**
  * The one conversion between what a person types and what the server is asked to move. Expected values are hand-
@@ -21,4 +21,16 @@ test("dollars a person typed become whole cents inside the offered range", () =>
 test("dollars groups thousands, which the top rungs need", () => {
   expect(dollars(1_500_000)).toBe("$15,000.00");
   expect(dollars(60_00)).toBe("$60.00");
+});
+
+/** A code from the URL only ever picks fixed text. Written out here, not imported, so a reworded message is caught. */
+test("an auth code maps to fixed text and everything else to the fallback", () => {
+  expect(errorText(undefined)).toBe(undefined);
+  expect(errorText("signin")).toBe("That email and password did not match.");
+  expect(errorText("signup")).toBe("Could not create that account. Try another email or a longer password.");
+  expect(errorText("nonsense")).toBe("Sign-in failed. Try again.");
+  // Inherited names are unknown codes, not values off Object's prototype.
+  expect(errorText("__proto__")).toBe("Sign-in failed. Try again.");
+  expect(errorText("constructor")).toBe("Sign-in failed. Try again.");
+  expect(errorText("toString")).toBe("Sign-in failed. Try again.");
 });

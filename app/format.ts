@@ -16,3 +16,18 @@ export function dollars(amount: Cents): string {
 export function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
+
+/** Error codes the auth redirects can carry. The URL never supplies text, only a key into this table. */
+const ERRORS: Record<string, string> = {
+  signin: "That email and password did not match.",
+  signup: "Could not create that account. Try another email or a longer password.",
+};
+
+/**
+ * The fixed text for a code from the URL, or undefined when there is no code. hasOwn, not a plain lookup: `__proto__`
+ * and every other inherited name must fall through to the default text, not to a value off Object's prototype.
+ */
+export function errorText(code: string | undefined): string | undefined {
+  if (code === undefined) return undefined;
+  return Object.hasOwn(ERRORS, code) ? ERRORS[code] : "Sign-in failed. Try again.";
+}

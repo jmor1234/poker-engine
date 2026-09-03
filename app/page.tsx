@@ -1,16 +1,15 @@
 import { open } from "./actions";
-import { currentUserId, signIn, signOut } from "./auth";
+import { currentUserId, signIn, signOut, signUp } from "./auth";
+import { errorText } from "./format";
 import { Lobby } from "./lobby/Lobby";
 import { Table } from "./table/Table";
 
-/** Error codes the sign-in redirect can carry. The URL never supplies text, only a key into this table. */
-const ERRORS: Record<string, string> = {
-  signin: "That email and password did not match.",
-};
-
-export default async function Page({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const userId = await currentUserId();
-  if (!userId) return <SignIn code={(await searchParams).error} />;
+  if (!userId) {
+    const { error, notice } = await searchParams;
+    return <SignIn code={error} notice={notice} />;
+  }
   try {
     const { account, session } = await open();
     // The one place the two screens meet: a sitting or the ladder, decided on the server from stored state.
@@ -28,10 +27,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   }
 }
 
-/** Sign-in only. The one account is made by hand in the Supabase dashboard, so the welcome gift cannot be farmed. */
-function SignIn({ code }: { code: string | undefined }) {
-  // hasOwn, not a plain lookup: `?error=__proto__` must fall through to the default text, not to an inherited value.
-  const message = code === undefined ? undefined : Object.hasOwn(ERRORS, code) ? ERRORS[code] : "Sign-in failed. Try again.";
+/** Sign in, or create an account, confirmed by email. */
+function SignIn({ code, notice }: { code: string | undefined; notice: string | undefined }) {
+  const message = errorText(code);
   return (
     <main>
       <form action={signIn}>
@@ -44,8 +42,12 @@ function SignIn({ code }: { code: string | undefined }) {
           <input type="password" name="password" autoComplete="current-password" required />
         </label>
         <button type="submit">Sign in</button>
+        <button type="submit" formAction={signUp}>
+          Create account
+        </button>
       </form>
       {message ? <p role="alert">{message}</p> : null}
+      {!message && notice === "confirm" ? <p role="status">Check your email for a confirmation link, then sign in.</p> : null}
     </main>
   );
 }

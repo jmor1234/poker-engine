@@ -64,17 +64,21 @@ test("every server action authenticates, and none takes a user id or a session f
       checked++;
       expect(`${name}: ${params}`).not.toMatch(/userId/);
       expect(`${name}: ${params}`).not.toMatch(/:\s*Session\b/);
-      // Sign-in and sign-out are the two actions that exist to establish a user, so they cannot demand one.
-      if (name === "signIn" || name === "signOut") continue;
+      // Sign-up, sign-in and sign-out are the three actions that exist to establish a user, so they cannot demand one.
+      if (name === "signIn" || name === "signUp" || name === "signOut") continue;
       expect(`${name}: ${body}`).toMatch(/await requireUserId\(\)/);
     }
   }
-  expect(checked).toBe(7);
+  expect(checked).toBe(8);
   expect(exportedFunctions(readFileSync(join(APP, "actions.ts"), "utf8")).map((f) => f.name)).toEqual(["open", "sit", "addChips", "leave", "settle"]);
+  const auth = exportedFunctions(readFileSync(join(APP, "auth.ts"), "utf8"));
+  expect(auth.filter((f) => f.body.includes('"use server"')).map((f) => f.name)).toEqual(["signIn", "signUp", "signOut"]);
 });
 
 test("auth reads a verified token", () => {
   const auth = readFileSync(join(APP, "auth.ts"), "utf8");
   expect(auth).toMatch(/getClaims\(\)/);
   expect(auth).not.toMatch(/getSession/);
+  // No redirect target from this side: the confirmation link goes to the project's Site URL, out of a caller's reach.
+  expect(auth).not.toMatch(/emailRedirectTo/);
 });

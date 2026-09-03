@@ -57,6 +57,20 @@ export async function signIn(form: FormData): Promise<void> {
   redirect("/");
 }
 
+export async function signUp(form: FormData): Promise<void> {
+  "use server";
+  const supabase = await client();
+  // No options object, so the confirmation link goes to the project's Site URL, which no user input can reach.
+  const { error } = await supabase.auth.signUp({
+    email: String(form.get("email") ?? ""),
+    password: String(form.get("password") ?? ""),
+  });
+  // A weak password, a bad address, a rate limit. An already-registered address is not one of these: it lands on the
+  // same notice as a fresh address, or the form is an oracle for whether an account exists.
+  if (error && error.code !== "user_already_exists" && error.code !== "email_exists") redirect("/?error=signup");
+  redirect("/?notice=confirm");
+}
+
 export async function signOut(): Promise<void> {
   "use server";
   const supabase = await client();

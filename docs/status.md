@@ -1,10 +1,10 @@
 # Status
 
-Last updated 2026-09-02; `git log -1 -- docs/status.md` names the commit. Update this file whenever an increment lands. Read `overview.md` and `CLAUDE.md` first, then this.
+Last updated 2026-09-03; `git log -1 -- docs/status.md` names the commit. Update this file whenever an increment lands. Read `overview.md` and `CLAUDE.md` first, then this.
 
 ## Where we are
 
-The game exists end to end: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a lobby that is the ladder, a table screen with top-up and re-buy, and forty bots across eight rooms that play poker, read the seat, tilt, and bet and call their draws. 258 tests green, 29 of them against the live database. Every layer has a design doc in `docs/` that is the source of truth for its decisions.
+The game exists end to end: engine, table, account, store (memory and Supabase Postgres), the play loop, a Next.js app with Supabase Auth and server actions, a lobby that is the ladder, a table screen with top-up and re-buy, and forty bots across eight rooms that play poker, read the seat, tilt, and bet and call their draws. 260 tests green, 29 of them against the live database. Every layer has a design doc in `docs/` that is the source of truth for its decisions.
 
 Seven browser walks so far, each cashing out to the cent and each finding the regulars playing like their blurbs. The seventh (2026-09-03, the Kitchen Table on the shipped brain, `d2d0636`) played eighteen hands with every hand start conserving chips to the cent, saw a split pot paid to the cent, topped up $44.25 between hands to exactly $150.00, and left mid-hand to a lobby bankroll of $684.25, the cash-out exact; the server log showed no errors. A hidden tab throttles page timers, so a scripted walk drives its clicks from a Web Worker. The user does not play-test; the studies are how the game is evaluated, and a walk checks that the screen shows what the engine did.
 
@@ -19,7 +19,7 @@ This session measured the loop itself. `scripts/climb-study.ts` plays a roll up 
 - Account: one applier for every bankroll change, monotonic UTC-day bonus, safe-integer money and time. `docs/account-design.md`.
 - Store: version compare-and-set, idempotency keys per entry, same-key-different-entry refused, hand saves keyed and divergence-checked. Contract suite runs unchanged on memory and Postgres. `docs/store-design.md`, `docs/postgres-store-design.md`.
 - Play: `openAccount`, `claimBonus`, `sitDown`, `topUp`, `leaveTable`, `settleHand`, `currentSession`. Retries cannot post twice; a closed sitting cannot be funded; the open sitting is derived from the ledger and records, never held by a client. `docs/play-design.md`.
-- App: sign-in only (the one user is created in the Supabase dashboard); every server action authenticates with `getClaims` and rebuilds the sitting server-side; the browser sends a `HandState` to settle and nothing else money-shaped. `docs/app-design.md`, `docs/lobby-design.md`.
+- App: sign-up and sign-in, email and password, the account confirmed by email; every server action authenticates with `getClaims` and rebuilds the sitting server-side; the browser sends a `HandState` to settle and nothing else money-shaped. `docs/app-design.md`, `docs/lobby-design.md`.
 - Bots: one brain (`src/bots/decide.ts`), seven knobs, forty regulars. Draws graded as equity, proved against an evaluator enumeration. Stack-relative decisions read the effective stack, proved identical to the old brain at equal stacks. `docs/bots-design.md`.
 
 ## Decisions worth knowing before touching anything
@@ -32,7 +32,7 @@ This session measured the loop itself. `scripts/climb-study.ts` plays a roll up 
 - The join entry names the table (`ledger.table_id`); `currentSession` reads it from there and refuses a join with none. Deploy order is schema first, code second.
 - Top-ups are keyed `<sid>:add:<move>` with the move index supplied by the client; a retry is refused as not the next move, and `resume` seats every top-up before folding the hands.
 - Every action re-reads the whole ledger and refolds the sitting's records. Fine at v1 sizes; a stored session row is the fix when it is not.
-- Drizzle is not used; three tables and eight queries do not justify it. The runtime connects as the DB owner role; a least-privilege role is a deployment task. Auth stays, trimmed to sign-in only.
+- Drizzle is not used; three tables and eight queries do not justify it. The runtime connects as the DB owner role; a least-privilege role is a deployment task. Auth stays: sign-up and sign-in on email and password, no shortcut to undo.
 - Bot studies play the game: stacks carry and a busted seat re-buys the maximum (`test/bots/simulate.ts` with `carry`). The two assertion suites (`test/casts.test.ts`, `test/bots-stats.test.ts`) stay on reset stacks, where their invariants mean something and a moved band is attributable to the brain alone. A single carrying seed is noise: a seat can ride a stack it won.
 - Known and shipped: a bot facing a shove for the whole effective stack has `commit` 1, the bar pins at 0.9, and it folds everything but aces. That is the brain's short-stack rule reaching deep seats through the effective stack; a person at the table can see it. It is the brain's next item after the base of the ladder is fixed.
 - The climb study is the product's success metric: `node --experimental-strip-types scripts/climb-study.ts [profile] [runs] [hands] [margin] [hands per day]`, ten to fifteen minutes for 100 rolls of 20000 hands. Margin 1 is the lobby's own permission, 2 a careful player, a huge margin pins the hero at the Kitchen. Hands per day 0 (the default) reads play alone; 100 is a casual player with the daily bonus, and that is the designed economy.
@@ -42,13 +42,13 @@ This session measured the loop itself. `scripts/climb-study.ts` plays a roll up 
 - Section 5, bots as characters: one brain, forty regulars in eight rooms, five fixed per table. Tapping a bot's name shows its blurb. Still missing: rotation (eight per room, five drawn), a visible tilt cue, multiway adjustment, and art.
 - Section 6, the table experience: lobby and table, text-glyph cards, top-up and re-buy, no avatars, no chip-colour art, no session stats, no bot profiles beyond the blurb tap.
 - Section 7.3, review surface: the store reads exist; no screens.
-- Section 8, accounts: sign-in only, no sign-up, no settings.
+- Section 8, accounts: sign-up and sign-in exist, no settings. The fresh sign-up walk (create an account, receive the mail, confirm, sign in, see $500) is pending.
 
 ## What matters next
 
 The product is one loop: start on the welcome gift, climb eight rooms on a bankroll against characters, with the tension of risking the roll to move up. The climb study measures it, and with the daily bonus the loop closes: the low rungs are an escalator, the climb from Club Level up is played on merit, and a better player gets further. The economy is done. Every study hero is a bot wearing knobs, so what a person feels at the table is the one thing no study can read, and the remaining questions are answered there.
 
-Next, in the order a first outside player needs them: walk the table on the shipped brain in the browser; sign-up, because until it exists nobody but the one hand-made account can sit down and the remaining questions are answered by people at the table; then what makes the characters land there, a visible tilt cue and rotation (eight regulars per room, five drawn); then session stats and the review surface. Not the brain, not the casts, not the commit weight, not the depth effect: the first two are read-complete, the last two were tested or reasoned out this week and are recorded in `docs/bots-design.md`.
+Next, in the order a first outside player needs them: walk the table on the shipped brain in the browser; then what makes the characters land there, a visible tilt cue and rotation (eight regulars per room, five drawn); then session stats and the review surface. Not the brain, not the casts, not the commit weight, not the depth effect: the first two are read-complete, the last two were tested or reasoned out this week and are recorded in `docs/bots-design.md`.
 
 History, if a number is ever needed: the pre-retune casts are at `61e5ea6`, the pre-draws brain at `5caaece`, the equal-stack brain at `9c258e8`; the superseded ladder tables are in the git history of `docs/bots-design.md` before the consolidation that followed `0003352`. The Kitchen-only bankroll study the climb study replaced is at `09fc1a6`.
 
@@ -56,6 +56,7 @@ History, if a number is ever needed: the pre-retune casts are at `61e5ea6`, the 
 
 - The app and the test suite share one database but not one schema. The app connects with `search_path=app` (a constant in `app/store.ts`); the suite connects with the default `public`, where its `test_database_marker` lives. `npm run db:schema:app -- --schema app` creates and applies the app's schema; the user runs it.
 - `.env.local` (gitignored) has `DATABASE_URL` and `TEST_DATABASE_URL`, both the session-mode pooler URL of the one Supabase project `poker-engine` (us-west-2), plus the two public Supabase values. That project is development-only and holds no user data; production will be a separate project whose URL never goes in `TEST_DATABASE_URL`. The direct `db.<ref>.supabase.co` host is IPv6-only and fails from this machine.
+- Three Supabase dashboard settings decide how sign-up behaves and code reads none of them: Confirm email (on is the supported configuration), the password minimum (Supabase's default is six characters), and the Site URL the confirmation link returns to, which must point at the dev server for a local walk. Their current values are unverified until the sign-up walk.
 - `certs/supabase-ca.crt` is Supabase's public root CA, committed on purpose. The app reads it from `<cwd>/certs`.
 - `next build` and `next dev` rewrite `tsconfig.json` and `next-env.d.ts` on every start; revert both and delete `.next/` before committing. After a schema change, restart `next dev`. Start it detached on port 3001 with its log in the scratchpad; stop it before committing so it cannot rewrite again.
 - Walking with the browser tools: keep the Poker tab in front (a hidden tab is throttled); the extension's synthetic clicks sometimes miss on this page, so drive the buttons from page JavaScript and read the page text between actions.

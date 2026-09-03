@@ -12,7 +12,7 @@ Put a signed-in person at a table against five bots so pace and feel can be judg
 
 ## Trust posture, stated plainly
 
-The server authenticates the user and owns the sitting; it does not verify a hand's outcome. The browser runs the hand and settles a `HandState` the server trusts, exactly as `docs/status.md` records for the play layer: play chips, one user, no shared economy, so the only person a forged hand or a shopped seed can cheat is the player. The hand record carries the seed and every event, so server-side recomputation (`replay` and compare, server-chosen seeds, server-held hole cards) can be added later without changing the record shape. Deferred, not forgotten.
+The server authenticates the user and owns the sitting; it does not verify a hand's outcome. The browser runs the hand and settles a `HandState` the server trusts. What keeps that safe is not that there is one user, since anyone can sign up now: it is play chips and no shared economy, so a forged hand or a shopped seed still cheats only its own account. What sign-up adds is volume, any number of self-made accounts each able to post hands and write rows, bounded only by Supabase's sign-up and mail rate limits and by the confirmation step. The dev project is not public. The hand record carries the seed and every event, so server-side recomputation (`replay` and compare, server-chosen seeds, server-held hole cards) can be added without changing the record shape; that is the work to do before a public deployment.
 
 ## One source of truth for the sitting
 
@@ -32,8 +32,8 @@ One package, one deploy. Next.js 16 (App Router) lives in `app/` beside `src/`. 
 ```
 app/
   layout.tsx      html/body, one global stylesheet
-  page.tsx        server component: signed out renders the sign-in form; signed in, open() decides <Table> or <Lobby>
-  auth.ts         server-side Supabase client from cookies; requireUserId(); signIn/signOut server actions
+  page.tsx        server component: signed out renders the sign-in and sign-up form; signed in, open() decides <Table> or <Lobby>
+  auth.ts         server-side Supabase client from cookies; requireUserId(); signIn/signUp/signOut server actions
   store.ts        "server-only": one lazy PostgresStore over connect(DATABASE_URL, 2, <cwd>/certs/supabase-ca.crt)
   actions.ts      "use server": open, sit, addChips, leave, settle
   format.ts       dollars <-> cents for both screens: one rounding, clamped to the range that was offered
@@ -46,11 +46,19 @@ app/
     table.css
 ```
 
-No `proxy.ts`. Server actions run with writable cookies, so the Supabase server client refreshes the session inside the action itself; a page load after the access token expired shows the sign-in form. No browser Supabase client: sign-in and sign-out are server actions.
+No `proxy.ts`. Server actions run with writable cookies, so the Supabase server client refreshes the session inside the action itself; a page load after the access token expired shows the sign-in form. No browser Supabase client: sign-up, sign-in and sign-out are server actions.
 
 ### Auth
 
-Supabase Auth, email + password, sign-in only. The one account is created by hand in the Supabase dashboard; there is no sign-up form, so the welcome gift cannot be farmed. `userId` is the Supabase user id (UUIDs pass `assertUserId`); `requireUserId()` reads it with `getClaims()`, which verifies the token signature (`getSession` would not), and throws when absent. Every action calls it first. A failed sign-in redirects with a short error code that the page maps to fixed text; nothing from the URL is rendered. Env: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, plus the existing `DATABASE_URL`.
+Supabase Auth, email + password: anyone can create an account, confirm it by email, and sign in. One form with two fields and two submit buttons; `signUp` and `signIn` read the fields the same way. `userId` is the Supabase user id (UUIDs pass `assertUserId`); `requireUserId()` reads it with `getClaims()`, which verifies the token signature (`getSession` would not), and throws when absent. Every action calls it first.
+
+`signUp` calls `supabase.auth.signUp({ email, password })` with no options object, so the confirmation link goes to the project's Site URL and no user input can steer it. Two outcomes, and only two: an error whose code is neither `user_already_exists` nor `email_exists` redirects to `/?error=signup` (a weak password, a bad address, a rate limit); everything else, a fresh sign-up and an already-registered address alike, redirects to `/?notice=confirm`. Those two paths must be indistinguishable from outside or the form answers whether an address has an account. Supabase obfuscates the already-registered case itself only when both Confirm email and Confirm phone are on, so the code does not lean on it.
+
+Confirm email on is the supported configuration and the Supabase default: a fresh sign-up has no session, and the notice is what the user needs. With it off the sign-up already has a session in the cookies, so the redirect lands on the lobby and the query string is ignored; that signs a user in against an unverified address and is the degraded configuration. The setting is the dashboard's, not code's.
+
+Nothing from Supabase's response is rendered, ever. Every redirect carries a short code and `errorText` in `app/format.ts` maps codes to fixed strings, own properties only, so `?error=__proto__` gets the fallback text. Password rules and rate limits are Supabase's; the form does not duplicate them. Sign-up gives nothing to farm: the chips are play chips, and the welcome gift is untouched by this change, still posted by a new account's first `open()`. Two first loads of a new account racing can hit a version conflict on the account's creation and show the error page once; a refresh resolves it, and the play layer is unchanged.
+
+Env: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, plus the existing `DATABASE_URL`.
 
 ### Server actions (`app/actions.ts`)
 
@@ -103,7 +111,7 @@ Cards are text glyphs with suit colors; no images. One CSS file, a handful of cl
 - `test/table.test.ts` gains `resume`: hand-authored sequences where the resumed session equals the session `finishHand` produced step by step (including a busted-bot refill and button wrap), and refusals for a foreign, gapped, or reordered record list.
 - `test/play.test.ts` gains `currentSession`: none open, one open before any hand, one open after hands, closed after leave, and the two-open-sittings refusal.
 - `test/app/driver.test.ts`: on seeded hands, `step` drives every bot turn to termination and reports `seat === state.toAct`. One fact the engine does not already prove; `thinkMs` provenance is `decide`'s own test.
-- `test/app/boundary.test.ts`: structural grep assertions on the boundary. No file under `app/` other than `store.ts` references `src/db` in any import form (static, type, or dynamic); every `"use server"` file's exported functions call `requireUserId`, with `signIn`/`signOut` the named exceptions; no action parameter is typed `Session` or named `userId`; `app/auth.ts` calls `getClaims` and never `getSession`.
+- `test/app/boundary.test.ts`: structural grep assertions on the boundary. No file under `app/` other than `store.ts` references `src/db` in any import form (static, type, or dynamic); every `"use server"` file's exported functions call `requireUserId`, with `signIn`/`signUp`/`signOut` the three named exceptions; no action parameter is typed `Session` or named `userId`; both action modules' exports are pinned by name, so a fourth auth action cannot slip into the exemption list; `app/auth.ts` calls `getClaims`, never `getSession`, and never names `emailRedirectTo`.
 - Existing suites unchanged and green.
 - No Playwright. The check is a person walking the rendered table, part of this delivery.
 
@@ -129,7 +137,8 @@ Cards are text glyphs with suit colors; no images. One CSS file, a handful of cl
 
 - The server rebuilds the sitting from stored records instead of the client holding it: one source of truth, and every lost-response and tamper path on the session disappears at once. The reconstruction is a fold over data the store already indexes; no new table.
 
-- Auth stays despite adding the most code: overview section 8 forbids auth shortcuts that need undoing, and an env user id is one. It is trimmed to sign-in only.
+- Auth stays despite adding the most code: overview section 8 forbids auth shortcuts that need undoing, and an env user id is one. Sign-up is email and password confirmed by email, the ordinary form, with no shortcut to undo.
+- One form with two submit buttons over a mode switch: two fields, one set of markup, and no state to hold. The cost is one autocomplete hint for both paths, and it goes to `current-password` because signing in is the common path.
 - Server actions over route handlers: same trust boundary, less code, typed end to end.
 - The screen split is a server decision, not client state: `page.tsx` renders `<Lobby>` or `<Table>` from what `open()` answers, and each screen calls `router.refresh()` when its answer changes which of the two applies (a sit, a leave). Neither screen holds the other's data and no client state has to be handed across.
 - Password sign-in over magic link: fewer steps per sign-in during tuning.
