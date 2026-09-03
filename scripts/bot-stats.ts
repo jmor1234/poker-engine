@@ -3,7 +3,7 @@
 // Kitchen stakes, so a difference between rooms is the players and not the blinds. Stacks carry from
 // hand to hand and every seat re-buys the maximum when it busts, the hero's seat included: that is the
 // table layer's rule for bots and not for the hero, who re-buys from a bankroll, so what a roll
-// survives is scripts/bankroll-study.ts's job.
+// survives is scripts/climb-study.ts's job.
 //   npm run bots:stats -- [hands] [seed] [tableId]
 import { castFor } from "../src/bots/cast.ts";
 import { GUEST, simulate } from "../test/bots/simulate.ts";

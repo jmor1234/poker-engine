@@ -318,13 +318,14 @@ The lobby made the ladder real and left every rung seating the same five regular
 ### What the studies taught
 
 Four tools measure the casts. `scripts/ladder-study.ts` sits a hero in seat 0 against every room;
-`scripts/profile-grid.ts` sweeps sixty hero profiles against one room; `scripts/bankroll-study.ts`
-plays a roll from the welcome gift at the Kitchen; `npm run bots:stats` prints one room's per-seat
-rates. Every rung plays at Kitchen stakes in all of them, so a difference between two rooms is the
-players and not the blinds.
+`scripts/profile-grid.ts` sweeps sixty hero profiles against one room; `scripts/climb-study.ts`
+plays a roll up the ladder from the welcome gift; `npm run bots:stats` prints one room's per-seat
+rates. The other three play every rung at Kitchen stakes, so a difference between two rooms is the
+players and not the blinds; the climb study plays each rung at its real blinds, because it moves the
+hero between rungs on a bankroll and the stakes are what the hero is climbing.
 
 All four carry stacks from hand to hand, and a seat that busts re-buys the table maximum, the hero's
-seat included. `bankroll-study` is the exception that makes it honest: there the hero re-buys from a
+seat included. `climb-study` is the exception that makes it honest: there the hero re-buys from a
 bankroll and leaves when the bankroll is gone. A carrying run is high-variance, because a seat can
 ride a stack it won for hundreds of hands. So a single seed is noise, and any claim about the
 ordering of the rungs has to be a claim about many seeds, or better, about bankroll trajectories.
@@ -350,11 +351,20 @@ What the studies have taught, and what a tuner should not have to learn again:
 - Pot floors and sink counts (a member under -10 BB/100 is a sink, and none under -30) were design
   intentions, read on the equal-stack harness. Whether they still hold is re-read under carrying
   stacks whenever the ladder is next tuned.
+- The climb study (2026-09-03; 100 rolls of up to 20000 hands per cell) says the loop does not close.
+  The solid hero at margin 2: 72% of $500 rolls dead within 20000 hands, 45% ever sit at the Grind, 7%
+  at High Society, none at Nosebleeds, median roll $19.75 at the end. Margin 1 dies faster (99%) and
+  climbs no higher. A looser or a stickier hero lands within a few points of the same table, so the
+  outcome is variance and the casts, not the hero's decisions. A roll that never leaves the Kitchen
+  (margin 1000) is dead 54% of the time with a median of $52.47: the base is what is broken, and the
+  Kitchen's nominal +4.3 BB/100 is a mean carried by a few runaway rolls while the median player
+  loses. The rungs do order: every reached-by column falls monotonically up the ladder.
 
-The first tuning item is the commit weight. At `commit` 1 the bar pins at its 0.9 bound, so a seat
-folds everything but aces to a shove for the whole effective stack. That is the shipped brain's
-answer to a short opponent's all-in, at every depth (section J), and it is the knob to look at before
-any cast knob moves.
+The first thing to fix is the base of the ladder, not a knob in the brain. The loop exists only if a
+roll of three Kitchen buy-ins grows against the Kitchen cast, which means a decent player has to
+beat that room by a wide margin, and the climb study reads that directly. The commit weight (at
+`commit` 1 the bar pins at 0.9, so a seat folds everything but aces to a shove for the whole
+effective stack, section J) is the brain's item after that, if the study still asks for it.
 
 The history, if it is ever wanted: the pre-retune casts are at commit `61e5ea6`, the pre-draws brain
 at `5caaece` and the equal-stack brain at `9c258e8`, and the git history of this file holds the

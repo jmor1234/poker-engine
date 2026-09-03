@@ -1,0 +1,186 @@
+// The climb: a hero starts on the welcome gift and plays the ladder the way the lobby allows it,
+// sitting where the roll affords, carrying the stack, re-buying from the roll, moving up when the
+// next rung is covered with a margin and down when it is not, until the money is gone or the hands
+// run out. This is the product loop, so it reports a distribution of outcomes and not a BB/100.
+// Stacks carry between hands, so this drives the reducer directly rather than the harness; every
+// rung plays at its own real blinds against its own cast.
+// The margin is the roll a rung asks for as a multiple of its maximum buy-in. The Kitchen maximum is
+// $150 and Back Room's is $300, so margin 1 seats the $500 gift at Back Room, which is the lobby's
+// own permission, and margin 2 keeps it at the Kitchen until $600, which is a careful player.
+// No daily bonus: the question here is whether a roll climbs, and the bonus is the recovery path
+// after it does not.
+//   node --experimental-strip-types scripts/climb-study.ts [profile] [runs] [hands] [margin]
+import { WELCOME_GIFT } from "../src/account.ts";
+import { castFor } from "../src/bots/cast.ts";
+import { decide } from "../src/bots/decide.ts";
+import { afterHand, inMood, type Mood } from "../src/bots/mood.ts";
+import type { Profile } from "../src/bots/profile.ts";
+import { buyInRange, LADDER, type TableConfig } from "../src/ladder.ts";
+import { apply, startHand } from "../src/reducer.ts";
+import { seededRng } from "../src/rng.ts";
+import type { Cents } from "../src/types.ts";
+import { playerView } from "../src/view.ts";
+
+/** Leave the table below this many big blinds, or once the stack has grown to that many. */
+const LEAVE_BELOW = 20;
+const LEAVE_ABOVE = 300;
+
+const HEROES: Readonly<Record<string, Profile>> = {
+  solid: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0 },
+  loose: { id: "hero", looseness: 0.55, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0 },
+  sticky: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.4, pace: 0, position: 1, tilt: 0 },
+};
+
+const name = process.argv[2] ?? "solid";
+const runs = Number(process.argv[3] ?? 100);
+const maxHands = Number(process.argv[4] ?? 20_000);
+const margin = Number(process.argv[5] ?? 2);
+const heroFor = HEROES[name];
+if (!heroFor || ![runs, maxHands].every((n) => Number.isFinite(n) && n > 0) || !(Number.isFinite(margin) && margin >= 1)) {
+  console.error("node --experimental-strip-types scripts/climb-study.ts [profile] [runs] [hands] [margin]");
+  console.error(`profile is one of ${Object.keys(HEROES).join(", ")}; runs and hands are positive; margin is at least 1`);
+  process.exit(1);
+}
+
+const HERO = heroFor as Profile;
+/** A sitting the lobby forbids does not exist here: below a rung's minimum there is no seat. */
+const MIN_SIT = buyInRange(LADDER[0] as TableConfig).min;
+const CHECKPOINTS = [...new Set([2_000, 5_000, 10_000, maxHands])].filter((h) => h <= maxHands).sort((a, b) => a - b);
+
+/** The highest rung this much money can sit at with the margin, the Kitchen if only its minimum is covered. */
+function rungFor(total: Cents): number | undefined {
+  for (let i = LADDER.length - 1; i >= 0; i--) {
+    if (total >= margin * buyInRange(LADDER[i] as TableConfig).max) return i;
+  }
+  return total >= MIN_SIT ? 0 : undefined;
+}
+
+interface Run {
+  /** Hands played when the run first sat at each rung; undefined for a rung it never reached. */
+  firstSat: (number | undefined)[];
+  /** Hands played when the money ran out; undefined if it did not. */
+  deadAt: number | undefined;
+  /** The rung the run was sitting at when it ended, or undefined if it ended dead. */
+  endedAt: number | undefined;
+  final: Cents;
+  hands: number;
+}
+
+/** One roll from the welcome gift, played up the ladder until the hand budget runs out or the money does. */
+function climb(seed: number): Run {
+  const deal = seededRng(seed);
+  const brain = seededRng(seed + 0x9e3779b9);
+  const firstSat: (number | undefined)[] = LADDER.map(() => undefined);
+  let bankroll: Cents = WELCOME_GIFT;
+  let deadAt: number | undefined;
+  let hands = 0;
+
+  let rung = rungFor(bankroll) as number;
+  let table = LADDER[rung] as TableConfig;
+  let profiles: readonly Profile[] = [HERO, ...castFor(table.id)];
+  let moods: Mood[] = profiles.map(() => 0);
+  let stacks: Cents[] = profiles.map(() => 0);
+  let button = 0;
+  let buyIn = Math.min(buyInRange(table).max, bankroll);
+  bankroll -= buyIn;
+  stacks[0] = buyIn;
+  firstSat[rung] = 0;
+
+  for (; hands < maxHands; hands++) {
+    const stack = stacks[0] as number;
+    if (stack < LEAVE_BELOW * table.bigBlind || stack >= LEAVE_ABOVE * table.bigBlind) {
+      // cash out and sit back down, at whatever rung the roll now affords
+      bankroll += stack;
+      stacks[0] = 0;
+      const next = rungFor(bankroll);
+      if (next === undefined) {
+        deadAt = hands;
+        break;
+      }
+      if (next !== rung) {
+        rung = next;
+        table = LADDER[rung] as TableConfig;
+        profiles = [HERO, ...castFor(table.id)];
+        moods = profiles.map(() => 0);
+        stacks = profiles.map(() => buyInRange(table).max);
+        stacks[0] = 0;
+        button = 0;
+      }
+      buyIn = Math.min(buyInRange(table).max, bankroll);
+      bankroll -= buyIn;
+      stacks[0] = buyIn;
+      if (firstSat[rung] === undefined) firstSat[rung] = hands;
+    }
+    stacks = stacks.map((s, i) => (i !== 0 && s === 0 ? buyInRange(table).max : s));
+
+    const hot = profiles.map((p, i) => inMood(p, moods[i] ?? 0));
+    let s = startHand(
+      {
+        smallBlind: table.smallBlind,
+        bigBlind: table.bigBlind,
+        button,
+        seats: profiles.map((p, i) => ({ playerId: p.id, stack: stacks[i] as number })),
+      },
+      deal,
+    );
+    while (s.street !== "complete") {
+      const d = decide(hot[s.toAct] as Profile, playerView(s, s.toAct), brain);
+      s = apply(s, d.action, d.thinkMs);
+    }
+    moods = afterHand(profiles, moods, s);
+    stacks = s.seats.map((seat) => seat.stack);
+    button = (button + 1) % profiles.length;
+  }
+
+  return { firstSat, deadAt, endedAt: deadAt === undefined ? rung : undefined, final: bankroll + (stacks[0] as number), hands };
+}
+
+const started = Date.now();
+const results: Run[] = [];
+for (let seed = 1; seed <= runs; seed++) results.push(climb(seed));
+const elapsed = (Date.now() - started) / 1000;
+
+const pct = (n: number) => `${((n / results.length) * 100).toFixed(1)}%`;
+const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+function median(xs: readonly number[]): number {
+  if (xs.length === 0) return 0;
+  const sorted = [...xs].sort((a, b) => a - b);
+  const mid = sorted.length / 2;
+  return sorted.length % 2 ? (sorted[Math.floor(mid)] as number) : ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
+}
+
+/** A run has reached this rung by hand h if it had sat at it, or anywhere above it, by then. */
+const reachedBy = (r: Run, rung: number, h: number) => r.firstSat.some((at, i) => i >= rung && at !== undefined && at <= h);
+
+console.log(`climb study: ${name} hero, ${runs} runs, up to ${maxHands} hands each, margin ${margin}, start ${dollars(WELCOME_GIFT)}`);
+for (const [i, t] of LADDER.entries()) {
+  const gate = dollars(margin * buyInRange(t).max);
+  const kitchen = i === 0 ? `, or ${dollars(MIN_SIT)} when nothing else is affordable` : "";
+  console.log(`  ${t.name}: blinds ${dollars(t.smallBlind)}/${dollars(t.bigBlind)}, sits on ${gate}${kitchen}`);
+}
+console.log();
+
+const row = (label: string, hit: (r: Run, h: number) => boolean, ended: (r: Run) => boolean) => ({
+  rung: label,
+  ...Object.fromEntries(CHECKPOINTS.map((h) => [`reached by ${h}`, pct(results.filter((r) => hit(r, h)).length)])),
+  "ended here": pct(results.filter(ended).length),
+});
+
+console.table([
+  ...LADDER.map((t, i) =>
+    row(
+      t.name,
+      (r, h) => reachedBy(r, i, h),
+      (r) => r.endedAt === i,
+    ),
+  ),
+  row(
+    "dead",
+    (r, h) => r.deadAt !== undefined && r.deadAt <= h,
+    (r) => r.endedAt === undefined,
+  ),
+]);
+
+console.log(`median final bankroll ${dollars(median(results.map((r) => r.final)))}`);
+console.log(`${results.reduce((sum, r) => sum + r.hands, 0)} hands played in ${elapsed.toFixed(1)}s`);

@@ -76,7 +76,7 @@ export interface TableStats {
  * not who ran good. `carry = true` plays the game: a seat keeps what it ended the last hand with and
  * a seat at zero re-buys the maximum, the way `advance` in `src/table.ts` refills a busted bot. Every
  * seat re-buys here, the hero's seat included, so a carrying run measures win rate with unlimited
- * re-buys; how a real bankroll survives is `scripts/bankroll-study.ts`'s job.
+ * re-buys; how a real bankroll survives is `scripts/climb-study.ts`'s job.
  */
 export function simulate(profiles: readonly Profile[], hands: number, seed: number, stack = 15_000, carry = false): SeatStats[] {
   return simulateTable(profiles, hands, seed, stack, carry).rows;
