@@ -43,10 +43,9 @@ preflop:  bar = 0.395 - 0.28 * looseness + 0.2 * price * (1 - stickiness) + 1.15
 postflop: bar = price * (1 - 0.5 * stickiness)   the break-even price, less what a sticky player waves away
               + 0.15 * (1 - looseness)           what a tight player wants over break-even
               + 1.15 * commit                    a large share of the stack needs more certainty
-              + seatShift                        section G
 bar      = min(bar, 0.95)
 raiseBar = bar + 0.016                           preflop
-raiseBar = max(bar + 0.17, 0.6 - 0.15 * looseness)   postflop
+raiseBar = max(bar + 0.17, 0.6 - 0.15 * looseness + seatShift)   postflop, section G
 ```
 
 No term is negative and the bar needs no floor: every knob is in `[0, 1]`, `validateProfile` and `inMood`
@@ -63,9 +62,15 @@ off with a coin flip. It double-counts the price only in that both rise with `to
 
 With a check available the price is 0 and the bar is inert, check against check, so what decides a bet is
 the raise bar's other half: a bot bets or raises when the hand is ahead of what the callers represent six
-times in ten, less `0.15 * looseness`. That is the value floor, and it is why a loose player value-bets a
-hand a tight one checks. Facing a bet the floor is usually the lower of the two and the raise bar is the
-bar plus the margin, the extra certainty a raise wants over a call.
+times in ten, less `0.15 * looseness` and plus `seatShift`. That is the value floor, and it is why a loose
+player value-bets a hand a tight one checks, and why a bot out of position needs a stronger hand to bet
+than the same bot on the button. Facing a bet the floor is usually the lower of the two and the raise bar
+is the bar plus the margin, the extra certainty a raise wants over a call.
+
+`seatShift` is on the postflop raise bar and not on the postflop bar, because postflop the seat is only
+counted with a check available (`behind` returns 0 once a bet is faced) and there the price and the
+commitment are both 0: on the bar itself the term never decides anything. Preflop it stays on the bar
+verbatim, where the blind is a price to answer to and the bar is what answers.
 
 The 0.95 bound is what makes the price safe to answer to at all. Without it a shove sends the bar past every hand in the deck and the brain folds a flush to a bet it should never fold; with it, a hand that is 95% to be best continues for any price, and everything below still has to answer to the price.
 
@@ -80,7 +85,7 @@ Preflop the bar is quantized by Chen, so the five profiles are placed one Chen p
 
 ### D. The stack cap
 
-On every street, and on the bot's own bets and raises as well as its calls: a bot may not cross 40% of the effective stack (section J). Exempt above 0.65 preflop (Q-Q and better) and 0.92 postflop, which is the top 13% of postflop decisions: the same share the old 0.75 exempted, measured (section L). The depth gate and the cap both measure that one number, and it is recomputed at every decision from the opponents still in the hand: when the largest opponent folds the bound shrinks, so the cap can move down or turn off in the middle of a hand. A bot whose effective stack is under 20 big blinds is not capped at all. At equal starting stacks the effective stack is `stack + handCommitted` and this is unchanged.
+On every street, and on the bot's own bets and raises as well as its calls: a bot may not cross 40% of the effective stack (section J). Exempt above 0.65 preflop (Q-Q and better) and 0.92 postflop. 0.92 was set at the 0.870 quantile of the grading of the day, the share the old 0.75 exempted; under read widths the same measurement puts it at the 0.895 quantile, so what it exempts today is about the top tenth of postflop decisions (section L). The depth gate and the cap both measure that one number, and it is recomputed at every decision from the opponents still in the hand: when the largest opponent folds the bound shrinks, so the cap can move down or turn off in the middle of a hand. A bot whose effective stack is under 20 big blinds is not capped at all. At equal starting stacks the effective stack is `stack + handCommitted` and this is unchanged.
 
 Neither exemption moved with the bar: both are thresholds on the grade and on the price, not distances on the bar, so rescaling the bar left them where they were. Two escapes keep the cap from becoming a fold button. A call priced at 0.15 or better (six to one) is never refused by it. And a bot already past the cap is not folded by it for a further call at any price: the cap gates crossing, not staying.
 
@@ -148,12 +153,13 @@ The shift applies only to the opening decision of a street, when no raise is fac
 It is normalised by the opponents dealt in, `max(1, seats - 1)`, not by the opponents still active: so it is 0 when closing the action and 1 when nobody has folded and everybody is still to act. Normalising by the live count would put every seat that is folded around to back at the full point, because then every remaining opponent is behind you, and the button would open as tight as the first seat. The constant denominator is what makes the term a seat measure.
 
 ```
-raw += POSITION_WEIGHT * position * behind / max(1, seats - 1)   (opening decision only)
-bar  = clamp(raw, 0, BAR_CAP)                                     (after the shift)
+seatShift = POSITION_WEIGHT * position * behind / max(1, seats - 1)   (opening decision only)
+preflop:  raw += seatShift, then bar = min(raw, BAR_CAP)
+postflop: raiseBar = max(bar + RAISE_MARGIN, VALUE_FLOOR - EDGE * looseness + seatShift)
 POSITION_WEIGHT = 0.05
 ```
 
-The term sits inside the cap: a hand at 0.95 or better still continues for any price from any seat. `raiseBar` moves with the position term, as before; the read of section K is the one term that moves the bar without moving it. The stack cap and the bluff are untouched. It is one line applied identically on both streets.
+Preflop the term sits inside the cap: a hand at 0.95 or better still continues for any price from any seat, and `raiseBar` moves with it. Postflop it sits on the value floor instead, which is section C: with a check available the price and the commitment are 0 and the floor is the only thing deciding, so on the bar the term is arithmetically inert and only the floor can carry it. So the shift is one expression used on two streets rather than one line applied identically to both, and what it says on each is the same sentence: out of position a bot needs a stronger hand. The stack cap and the bluff are untouched.
 
 One Chen point at most, which is what makes it visible preflop. The shift is continuous but Chen is not, so what a seat is worth depends on where the bar already sits inside its point. The bar includes the price and the commitment of calling the blind, about 1.1 Chen points on top of `20 x base` (Mel 7.34, Doyle 5.66, Rita 4.82, Sam 3.98, Yuki 2.52), so Doyle really opens Chen 7 from a seat with no shift and Chen 8 under a shift of more than 0.24 of a point. In practice a full shift moves a profile one point tighter from every seat outside the blinds, where the cheaper price gives the point back, and a profile at zero opens the same range from every seat. That is the point of the knob: at the bottom of the ladder ignoring position is a flaw, and Kitchen is where most of the room does not read the seat, Mel at 0.8 and Rita at 0.45 against three who are at 0.1 or under.
 
@@ -367,7 +373,7 @@ between hands lives outside `decide` and outside the profile, and the caller kee
   aggression frequency, bets and raises over the decisions where the player stayed in the hand.
   Blinds are their own event type, so nothing has to exclude them.
   A decision taken while somebody else's bet or raise stands on the street is `pressured`, and a fold
-  among those is `folded`. The aggressor is tracked exactly as the view derives it, reset by each
+  among those is `folded`. The aggressor is `observe`'s own, reset by each
   `streetDealt` and set by each `bet` or `raise`, so a limped preflop pot and a checked-round street
   put nobody under pressure and the blinds never make one. A raise back at a bet is a pressured
   decision that is not a fold, which is what makes the reading about giving up and not about
@@ -415,8 +421,8 @@ NARROW = 0.6, MIN_WIDTH = 0.03, POPULATION_VPIP = 0.3
 ```
 
 `bets_i` is how many bets and raises that seat has made this hand on every street, preflop included,
-which `PlayerView` carries per seat beside the aggressor. A seat that has never bet represents
-everything it plays; each bet narrows what is left to 0.6 of it; and the read scales the whole thing
+which `PlayerView` carries per seat. A seat that has never bet represents everything it plays; each
+bet narrows what is left to 0.6 of it; and the read scales the whole thing
 by how loose that seat is against the population, so a seat at three times the prior sits on the
 upper clamp through two bets and a rock at a sixth of it represents a tenth of the deck after one.
 
@@ -556,9 +562,10 @@ values, which is what the knob means: Mel notices, Sam does not.
   `toString` and `constructor` is observed under those keys like any other, which is what the
   null-prototype accumulator in `observe` is for, and read back as its own record rather than as the
   prior a name nobody owns reads as.
-- The view's own spots, in `test/bots.test.ts`: no aggressor in an unopened pot or a limped one, the
-  raiser after a raise, the last raiser after a re-raise and while that raise is called round, and
-  nobody again on the flop until a seat leads it.
+- The aggressor `observe` tracks, in `test/bots/reads.test.ts`, read through the pressured counts it
+  decides: nobody is under pressure in an unopened or a limped pot, a bet puts the seats answering it
+  under one, each new street clears it, and a preflop raiser is not the flop's aggressor. These were
+  the view's own spots until `PlayerView.aggressor` was deleted for want of a consumer.
 - The brain, mostly on one hand-authored river: seat 0 heads up against seat 2 after seat 1 folded
   preflop, facing a 500 bet into 200 at 2300 chip stacks. Nothing a read says moves the bar any more,
   so the bar is 0.648864 at looseness 0.5 whatever the record, and what changes is the grade. The
@@ -1213,7 +1220,7 @@ Postflop a hand is worth the share of what an opponent's line represents that it
 
 `boardTable(board)` is every combo the board leaves, ranked on it, beside the board it was built from. Nothing sorts it: `relative` scans it linearly, so a sort would only cost a board table what it saves nobody. It is memoised in one entry keyed on the sorted board's cards, so `decide` needs no new argument and a stale table cannot be served: a different board is a different key. The memo is a cache of a pure function of the board. `relative(holeRank, table, width, hole)` is, over the combos with `percentile <= width` that share no card with the bot's own two, the fraction ranking below the hand plus half of those equal; width 1 is strength against a random hand. An empty filtered set throws. That is an invariant and not a fallback: `MIN_WIDTH` admits 36 combos and a board plus two hole cards removes a handful.
 
-`widthOf(bets, read, attentiveness)` is `clamp(NARROW ^ bets * (1 + attentiveness * (read / POPULATION_VPIP - 1)), MIN_WIDTH, 1)`. `bets` is how many bets and raises that seat has made this hand on every street, preflop included, which `PlayerView` now carries per seat, derived from the events beside the aggressor. A seat that has never bet represents everything it plays; there are no caller or raiser tiers, because the count of bets is the line. Final: `NARROW` 0.6, `MIN_WIDTH` 0.03. One thing the first measurement already says about them: a seat read at three times the population prior sits on the upper clamp through two bets, so a maniac is not narrowed at all until his third.
+`widthOf(bets, read, attentiveness)` is `clamp(NARROW ^ bets * (1 + attentiveness * (read / POPULATION_VPIP - 1)), MIN_WIDTH, 1)`. `bets` is how many bets and raises that seat has made this hand on every street, preflop included, which `PlayerView` carries per seat, derived from the events. A seat that has never bet represents everything it plays; there are no caller or raiser tiers, because the count of bets is the line. Final: `NARROW` 0.6, `MIN_WIDTH` 0.03. One thing the first measurement already says about them: a seat read at three times the population prior sits on the upper clamp through two bets, so a maniac is not narrowed at all until his third.
 
 The oracles own nothing the code owns. The percentile table is rebuilt in the test from `chen` alone and checked at both ends, for monotonicity, for its 101 classes, for the class 2-2 and A-2 offsuit share and for the 36 combos inside `MIN_WIDTH`; every rank in a board table is checked against the engine's `evaluate`, and the table's size and its exclusion of the board with it; the memo is checked to answer a permuted board with the same object and a rebuilt board with equal content. `relative` at width 1 is checked against an independent enumeration written in the test from the engine's `evaluate` over seven spots. Hand-authored: a royal flush is 1 at every width; seven-deuce on a broadway board is under 0.15 against a random hand, under 0.02 against the top fifth and exactly 0 against the top 3%, which does not empty the set; middle pair on a dry flop is between 0.7 and 0.85 against a random hand and falls at every narrower width, since a tight range is overpairs and top pair where a random hand is mostly nothing. An adversarial matrix over four widths, five boards and two hands proves the filtered set is never empty at `MIN_WIDTH` and every value finite and in [0, 1]; `relative` is checked not to touch the table, which every seat shares.
 
@@ -1279,7 +1286,7 @@ The old grade is a staircase: its 0.05, 0.20 and 0.30 quantiles are all exactly 
 
 Two hand-tunes followed, and only two. The offset shipped at 0.13 rather than the measured 0.138, which is where Sam still pays off bottom pair to a half-pot bet: that is his blurb and a spot pins it. And `BAR_CAP` is one constant serving both streets, so it cannot simply take its own quantile: the new grade's 0.974 quantile, where the old 0.9 sat, is 0.988, and a flush that is not the nuts falls under that as soon as there is more than one opponent to get past, which would fold it to a shove. Preflop the bound has to stay between K-K at 0.80 and A-A at 1.0 for the short-stack rule to be what it was. 0.95 satisfies both, and what it says on the new scale is the clean sentence the old bound was reaching for.
 
-Under read widths the same measurement moves again, and the constants were left where they are. Over 15,154 postflop decisions of 4000 Kitchen hands driven by this brain, the grade has a mean of 0.5379 and a standard deviation of 0.2878, against 0.5673 and 0.2894 at width 1 and 0.4291 and 0.2502 under the ladder. The spread is what `RAISE_MARGIN` was scaled by and it has not moved; the offset the postflop shift was set from is 0.109 rather than 0.138, so `POSTFLOP_SHIFT` at 0.13 now sits about two hundredths high, and `CAP_EXEMPT_POSTFLOP` at 0.92 sits at the 0.895 quantile where it was set at 0.87. Both drifts are inside what one increment of study can tell apart from noise, and this increment did not tune: what they cost is part of what the studies below measure.
+Under read widths the same measurement moves again, and the constants were left where they are. Over 15,154 postflop decisions of 4000 Kitchen hands driven by this brain, the grade has a mean of 0.5379 and a standard deviation of 0.2878, against 0.5673 and 0.2894 at width 1 and 0.4291 and 0.2502 under the ladder. The spread is what `RAISE_MARGIN` was scaled by and it has not moved; the offset the postflop shift was set from is 0.109 rather than 0.138, so `POSTFLOP_SHIFT` at 0.13 sat about two hundredths high, which the pot-odds bar below settled by removing it, and `CAP_EXEMPT_POSTFLOP` at 0.92 sits at the 0.895 quantile where it was set at 0.87. Both drifts are inside what one increment of study can tell apart from noise, and this increment did not tune: what they cost is part of what the studies below measure.
 
 The calibration was then checked where it matters, on the postflop action mix over 3000 Kitchen hands under each brain: fold 0.134 to 0.117, check 0.501 to 0.533, call 0.122 to 0.121, bet 0.199 to 0.193, raise 0.043 to 0.037. The brain folds, calls and bets at very nearly the frequencies it did, on a grade that says something different about which hands.
 
@@ -1289,9 +1296,9 @@ The suites are the oracle and the constants moved to them. Where a spot's stated
 
 Deleted: `made` and every assertion that called it. With it went three claims the ladder made and relative strength contradicts, each replaced by the opposite assertion with its reason: that every overpair beats every top pair (top pair of aces with a king kicker beats more of the field than queens on 9-5-2, and the test now says so); that a pocket pair is graded the same whatever the board (sevens are 0.53 under two overcards and 0.68 under one); that a pair of fives on 8-8-5 is worth less than the same fives on 9-5-2 (on the paired board they are two pair and beat more).
 
-Rewritten with new arithmetic: every value assertion on `strength` postflop; the draw table and its orderings, including the fifteen-out draw, which now sits under top pair with no kicker rather than over it; the outs oracle, whose gate is the evaluator's category and whose cap claim is now measured over the high-card spots rather than derived; "two pair on the board is nothing", which is not nothing but an ace-king kicker beating half the field, so the spot keeps Mel's fold and moves the whole-cast fold onto 7-2 on the same board; the pair boundary, where the nines the old bar folded for sitting under the jack are 0.70 against two hands that have not bet and are called, and bottom pair at 0.41 is the fold; the two stack-cap spots, whose "medium hand" was top pair with the best kicker heads up, 0.97 to be best and exempt now, and is second pair at 0.81; the semi-bluff spot, which is heads up now, where the flush draw is 0.69 and over the raise bar, with the three-way version of itself checking beside it; "the price sorts the draws", where a pot-sized bet asking for a third folds a 0.17 gutshot for the whole cast; the stickiness spot, whose big price came down from five times the pot to three quarters of it because the postflop bar sits 0.13 higher; and the read spots, whose river bet went from 300 to 500 for the same reason.
+Rewritten with new arithmetic: every value assertion on `strength` postflop; the draw table and its orderings, including the fifteen-out draw, which now sits under top pair with no kicker rather than over it; the outs oracle, whose gate is the evaluator's category and whose cap claim is now measured over the high-card spots rather than derived; "two pair on the board is nothing", which is not nothing but an ace-king kicker beating half the field, so the spot kept Mel's fold then and moved the whole-cast fold onto 7-2 on the same board; the pair boundary, where the nines the old bar folded for sitting under the jack are 0.70 against two hands that have not bet and are called, and bottom pair at 0.41 is the fold; the two stack-cap spots, whose "medium hand" was top pair with the best kicker heads up, 0.97 to be best and exempt now, and is second pair at 0.81; the semi-bluff spot, which is heads up now, where the flush draw is 0.69 and over the raise bar, with the three-way version of itself checking beside it; "the price sorts the draws", where a pot-sized bet asking for a third folds a 0.17 gutshot for the whole cast; the stickiness spot, whose big price came down from five times the pot to three quarters of it because the postflop bar sits 0.13 higher; and the read spots, whose river bet went from 300 to 500 for the same reason.
 
-Widths moved the same values again, since a seat that has bet now represents 0.6 of the ordering rather than all of it, and every number above is the width-1 one. What is live in the suite today: bottom pair on the pair-boundary flop is 0.43 and the nines are 0.69; the ace-king on the two-pair board is 0.496; second pair against a seat that raised and bet is 0.667, and the stack-cap spot that pinned "only the cap refuses this" had to be raised to top pair with a ten kicker (0.898), because at 0.667 the bar refuses the call by itself and the spot would prove nothing about the cap; the stickiness spot came down again, from three quarters of the pot to two thirds; the bare flop flush draw into two is 0.495 and the same draw against a seat that raised and bet is 0.566. The read spots are rewritten as width spots on a king-high board, which is section K.
+Widths moved the same values again, since a seat that has bet now represents 0.6 of the ordering rather than all of it, and every number above is the width-1 one. What is live in the suite today: bottom pair on the pair-boundary flop is 0.43 and the nines are 0.69; the ace-king on the two-pair board is 0.496; second pair against a seat that raised and bet is 0.667, and the stack-cap spot that pinned "only the cap refuses this" had to be raised to top pair with a ten kicker (0.898), because at 0.667 the bar refuses the call by itself and the spot would prove nothing about the cap; the stickiness spot came down again then, from three quarters of the pot to two thirds, and the pot-odds bar below put it back to three quarters; the bare flop flush draw into two is 0.495 and the same draw against a seat that raised and bet is 0.566. The read spots are rewritten as width spots on a king-high board, which is section K.
 
 ### The bar answers to pot odds
 

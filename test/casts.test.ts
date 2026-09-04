@@ -143,11 +143,11 @@ const station = (): Profile => {
 };
 const played = new Map<string, ReturnType<typeof simulateTable>>();
 
-/** Run a hero against a room once, on the first test that asks for it. `cast` is the room unless a case replaces it. */
-function runOf(rung: string, hero: Profile = HERO, key = rung, cast: readonly Profile[] = castFor(rung)): ReturnType<typeof simulateTable> {
+/** Run a hero against a room once, on the first test that asks for it, keyed so two heroes share the room's runs. */
+function runOf(rung: string, hero: Profile = HERO, key = rung): ReturnType<typeof simulateTable> {
   let run = played.get(key);
   if (!run) {
-    run = simulateTable([hero, ...cast], HANDS, SEED);
+    run = simulateTable([hero, ...castFor(rung)], HANDS, SEED);
     played.set(key, run);
   }
   return run;
@@ -165,33 +165,6 @@ test("the top room is alive: the Nosebleeds pot is still a real pot", () => {
 
 test("calling does not beat the top room: the station hero loses at the Nosebleeds", () => {
   expect(bb100(runOf("nosebleeds", station(), "nosebleeds-station"))).toBeLessThanOrEqual(-20);
-}, SLOW);
-
-/**
- * A maniac plays every hand and never adapts, so a room that notices gets to widen its call-downs against him. The
- * case is the same Nosebleeds cast twice, once as authored and once with every attentiveness forced to 0, and what is
- * asserted is the gap between the two. It was 73.8 BB/100 under relative strength at a fixed width, and it collapsed
- * to 6.34 when the widths took the reads: a width cannot represent a range wider than every hand, which is what a
- * maniac has, so the read has nothing left to say about him, where the bar shift it replaced went on lowering the bar.
- * The case has been skipped since, on the parent's ruling that it should return once the bar answered to pot odds.
- *
- * It does not return yet. Measured over the same six 30000-hand seeds with the pot-odds bar (2026-09-04): the gap is
- * 2.48 BB/100, standard deviation 4.30, lowest -4.62, and the room's line against the maniac is -15.26, standard
- * deviation 5.37, against -14.33 before. The prediction written before the run was that the maniac would lose at
- * least 40 BB/100 and the gap would be at least 10, and both failed. Nothing was tuned to rescue them. The measured
- * reason is that the maniac runs this brain too: a bar that is the price is worth more to a player who plays every
- * hand and therefore faces every price than to a room of tighter players who were folding those hands anyway, so the
- * new bar paid the room and the maniac about equally. What is still missing is a reading that says a player's range
- * is wider than everything, which is what the unused aggression reading is for; until something says that, this case
- * stays skipped rather than re-based, because a band moved to fit a regression protects nothing.
- */
-const MANIAC: Profile = { id: "hero", looseness: 1, aggression: 1, bluff: 0.5, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 };
-const unread = (rung: string): readonly Profile[] => castFor(rung).map((m) => ({ ...m, attentiveness: 0 }));
-
-test.skip("the Nosebleeds take more off a maniac because they are paying attention", () => {
-  const authored = bb100(runOf("nosebleeds", MANIAC, "nosebleeds-maniac"));
-  const inattentive = bb100(runOf("nosebleeds", MANIAC, "nosebleeds-maniac-flat", unread("nosebleeds")));
-  expect(inattentive - authored).toBeGreaterThanOrEqual(50);
 }, SLOW);
 
 test("nobody stacks off preflop at 150 big blinds, in any of the three rooms", () => {

@@ -66,9 +66,9 @@ export const BLUFF_READ_WEIGHT = 1;
  * are their own event type, so nothing has to exclude them.
  *
  * A decision taken while somebody else's bet or raise stands on the street is a pressured one, and a
- * fold among those is a fold to pressure. The aggressor is tracked exactly as the view derives it,
- * reset by each `streetDealt`, so a limped preflop pot and a checked-round street put nobody under
- * pressure and the blinds never make one.
+ * fold among those is a fold to pressure. The aggressor is this function's own: the last seat to bet
+ * or raise, reset by each `streetDealt`, so a limped preflop pot and a checked-round street put
+ * nobody under pressure and the blinds, which are their own event type, never make one.
  *
  * It reads only the starting seats and the action events: two hands identical there produce the same
  * reads whatever the hole cards, the deck and the showdown were.

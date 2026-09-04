@@ -82,14 +82,19 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   // probability, so the bar is the price that probability has to beat, personality being what a
   // player adds to or takes off it. No term is negative: every knob is in [0, 1] and price, commit
   // and seatShift are non-negative by construction, so the bar needs no floor.
+  // seatShift is on the postflop bar's raise side only: postflop the seat can only be counted with a
+  // check available, and there price and commit are 0 and the value floor always dominates, so on the
+  // bar itself the term is inert and on the floor it is what the seat is worth.
   const raw =
     preflop ?
       BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift
-    : price * (1 - STICKY * profile.stickiness) + EDGE * (1 - profile.looseness) + COMMIT_WEIGHT * commit + seatShift;
+    : price * (1 - STICKY * profile.stickiness) + EDGE * (1 - profile.looseness) + COMMIT_WEIGHT * commit;
   const bar = Math.min(raw, BAR_CAP);
   // Postflop with a check available the price is 0 and the bar is inert, so the value floor is what
-  // decides a bet: the hand has to be ahead of what the callers represent six times in ten.
-  const raiseBar = preflop ? bar + PREFLOP_RAISE_MARGIN : Math.max(bar + RAISE_MARGIN, VALUE_FLOOR - EDGE * profile.looseness);
+  // decides a bet: the hand has to be ahead of what the callers represent six times in ten, plus what
+  // the players still to act are worth, so out of position a bot needs a stronger hand to bet.
+  const raiseBar =
+    preflop ? bar + PREFLOP_RAISE_MARGIN : Math.max(bar + RAISE_MARGIN, VALUE_FLOOR - EDGE * profile.looseness + seatShift);
 
   const marginal = Math.abs(s - bar) < MARGINAL || Math.abs(s - raiseBar) < MARGINAL;
   const thinkMs = Math.round(400 + 1200 * profile.pace + rng.int(300) + (marginal ? rng.int(3000 * profile.pace) : 0));

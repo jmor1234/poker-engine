@@ -107,16 +107,24 @@ test("the pot is a real pot, and no grade runs away with it", () => {
  * The exposure band, landed with the pot-odds bar. A bar that continues at a price of 0.21 must not
  * turn the cast into stack-off machines, and the two numbers that would show it are how often a seat
  * gets its last chip in after the flop and how often it has to re-buy. Measured over seeds 1 to 6 on
- * the carrying run: every seat is between 0 and 1.33% of hands for the postflop all-in, the table's
- * seats add to between 0.94% and 1.73%, and no seat re-buys more than five times in 1500 hands. The
- * bounds are set well outside those, because what they have to catch is a brain that started putting
- * stacks in, not a seed that ran hot. The preflop all-in band above is unchanged and still holds.
+ * the carrying run (2026-09-04, with position on the postflop value floor): every seat is between 0
+ * and 0.67% of hands for the postflop all-in, the table's seats add to between 0.80% and 1.07%, and
+ * no seat re-buys more than seven times in 1500 hands.
+ *
+ * The bounds sit just outside that envelope rather than at twice it. The old pair, 0.03 and 12, was
+ * about double the measured width and passed mutations that put real money in: with `COMMIT_WEIGHT`
+ * halved from 1.15 to 0.5, the term whose whole job is keeping a medium hand out of a big pot, this
+ * seed gives Yuki eleven re-buys and 0.93% postflop all-ins, which the old bounds waved through and
+ * the re-buy bound here fails. What neither pair catches is `STACK_CAP` itself: raised from 0.4 to
+ * 0.95 the seats on this seed reach 0.80% and four re-buys, inside any band this run can hold, so the
+ * cap is pinned by the hand-authored spots in `test/bots.test.ts` and not by these aggregates. The
+ * preflop all-in band above is unchanged and still holds.
  */
 test("the table is not stacking off: postflop all-ins and re-buys stay rare", () => {
   const rows = carrying();
   for (const row of rows) {
-    expect(row.postflopAllIn, row.id).toBeLessThan(0.03);
-    expect(row.refills, row.id).toBeLessThanOrEqual(12);
+    expect(row.postflopAllIn, row.id).toBeLessThan(0.015);
+    expect(row.refills, row.id).toBeLessThanOrEqual(8);
   }
   // and it does happen: a table where the money never goes in after the flop is not playing either
   expect(rows.reduce((total, row) => total + row.postflopAllIn, 0)).toBeGreaterThan(0.002);

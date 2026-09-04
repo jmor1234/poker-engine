@@ -113,12 +113,6 @@ export interface PlayerView {
   bigBlind: Cents;
   pot: Cents;
   currentBet: Cents;
-  /**
-   * The seat of the last bet or raise on the street being played, and `undefined` when no bet has been
-   * made this street: an unopened or limped preflop pot, or a postflop street nobody has bet. Blinds
-   * are not aggression.
-   */
-  aggressor: number | undefined;
   /** Bets and raises made this hand by each seat, on every street, preflop included. Blinds are not bets. */
   bets: number[];
   legal: LegalActions;

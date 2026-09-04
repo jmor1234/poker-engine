@@ -68,6 +68,41 @@ test("the big blind that checked its option and bet the flop is dealt in and not
   expect(observe({}, bet).p2).toEqual({ dealt: 1, voluntary: 0, acted: 2, aggressive: 1, pressured: 0, folded: 0 });
 });
 
+/**
+ * The aggressor `observe` tracks, read through the only thing it decides: which decisions were taken
+ * with somebody else's bet standing. These four spots were the view's own until `PlayerView.aggressor`
+ * was deleted for want of a consumer; the tracker they now cover is the live one.
+ */
+test("the aggressor observe tracks is the last bet or raise on the street, cleared by each street", () => {
+  const pressure = (hand: HandState) => Object.values(observe({}, hand)).map((r) => r.pressured);
+
+  // an unopened pot: two folds and nobody was ever under pressure, since the blinds are not a bet
+  expect(pressure(play(dealt(), "f", "f"))).toEqual([0, 0, 0]);
+  // and a limped one: a call and a check are not a bet either
+  expect(pressure(play(dealt(), "c", "c", "x", "x", "x", "x"))).toEqual([0, 0, 0]);
+
+  // a bet and then folds to it: seat 1 checks the flop, seat 2 bets it and the other two give it up.
+  // The two who gave it up are the ones pressured and each fold is a fold to pressure; the bettor is
+  // under nobody's bet.
+  const bet = play(dealt(), "c", "c", "x", "x", "b300", "f", "f");
+  expect(bet.board.length).toBe(3);
+  expect(pressure(bet)).toEqual([1, 1, 0]);
+  expect(Object.values(observe({}, bet)).map((r) => r.folded)).toEqual([1, 1, 0]);
+
+  // a new street clears it: seat 2 bets the flop, seat 0 calls and seat 1 folds, and the turn is
+  // checked through. An aggressor that survived the street would make seat 0's turn check a second
+  // pressured decision.
+  const turn = play(dealt(), "c", "c", "x", "x", "b300", "c", "f", "x", "x");
+  expect(turn.board.length).toBe(5); // the two checks close the turn, so the river is already out
+  expect(pressure(turn)).toEqual([1, 1, 0]);
+
+  // and a preflop raiser is not the flop's aggressor: the raise pressures the two calls that answer
+  // it, and the flop is checked through by all three under nobody
+  const raised = play(dealt(), "r300", "c", "c", "x", "x", "x");
+  expect(raised.board.length).toBe(4); // three checks close the flop, so the turn is already out
+  expect(pressure(raised)).toEqual([0, 1, 1]);
+});
+
 test("a seat that called and then raised preflop counts once", () => {
   const s = play(dealt(), "c", "r400", "c", "r1200", "f", "f");
   // the raise back is taken with seat 1's raise standing, so it is a pressured decision and not a fold
@@ -375,6 +410,15 @@ test("an all-in opponent is read like anyone else, and the bar stays bounded", (
   const d = decide(bot(1), playerView(eights, 0), seededRng(7), LOOSE_BETS_2);
   expect(d.action.type).toBe("fold");
   expect(Number.isFinite(d.thinkMs)).toBe(true);
+
+  // The one number that says the all-in seat is graded against rather than dropped. Seat 1 folded, so
+  // the shover is the only opponent left: read at 0.05 its one bet is a width of
+  // 0.6 * (0.05 / 0.3) = 0.1 and the eights beat 0.6142 of that tenth. Drop it and there is nobody to
+  // beat, which grades against one random hand at 0.6975, the same number the loose read gives when
+  // the seat is counted (0.6 * 3 clamps to a width of 1). So the loose read cannot tell counting from
+  // dropping and this one can.
+  expect(strength(bot(1), playerView(eights, 0), TIGHT_BETS_2)).toBeCloseTo(0.6142, 4);
+  expect(strength(bot(1), playerView(eights, 0), LOOSE_BETS_2)).toBeCloseTo(0.6975, 4);
 });
 
 test("every extreme of looseness, attentiveness and the read still decides legally", () => {

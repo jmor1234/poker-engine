@@ -62,31 +62,6 @@ test("view is only available for the seat to act", () => {
 
 /** Button on seat 0: seat 1 is the small blind, seat 2 the big blind, seat 0 acts first preflop. */
 const three = () => start([15_000, 15_000, 15_000], holes);
-const aggressorOf = (s: HandState) => playerView(s, s.toAct).aggressor;
-
-test("the view names the seat that made the last bet or raise on the street being played", () => {
-  // blinds are not aggression, and neither is a call
-  expect(aggressorOf(three())).toBeUndefined();
-  expect(aggressorOf(play(three(), "c", "c"))).toBeUndefined();
-
-  expect(aggressorOf(play(three(), "r300"))).toBe(0);
-  expect(aggressorOf(play(three(), "r300", "r900"))).toBe(1);
-  // the re-raiser stays the aggressor while the raise is being called round
-  expect(aggressorOf(play(three(), "r300", "r900", "c"))).toBe(1);
-});
-
-test("a new street clears the aggressor until someone bets it", () => {
-  // the option checked, so the flop comes down with nobody having bet
-  const flop = play(three(), "c", "c", "x");
-  expect(flop.board.length).toBe(3);
-  expect(aggressorOf(flop)).toBeUndefined();
-  expect(aggressorOf(play(flop, "b300"))).toBe(1);
-
-  // and a preflop raiser is not the flop's aggressor
-  const afterRaise = play(three(), "r300", "c", "c");
-  expect(afterRaise.board.length).toBe(3);
-  expect(aggressorOf(afterRaise)).toBeUndefined();
-});
 
 test("the view counts each seat's bets and raises over the whole hand, blinds excluded", () => {
   const betsOf = (s: HandState) => playerView(s, s.toAct).bets;
@@ -888,8 +863,9 @@ test("every decision is legal, sized in whole cents, and respects the stack cap"
           const owed = v.legal.call ? v.legal.call.to - me.streetCommitted : 0;
           const price = owed > 0 ? owed / (v.pot + owed) : 0;
           // The escapes have hand-authored spots above; what the loop pins is that nothing else
-          // crosses the cap. The exempt strengths are literals here, not read from the brain.
-          const exempt = grade(v) >= (v.board.length === 0 ? 0.65 : 0.75);
+          // crosses the cap. The exempt strengths are literals here, not read from the brain:
+          // 0.65 preflop and 0.92 postflop, the values section D names.
+          const exempt = grade(v) >= (v.board.length === 0 ? 0.65 : 0.92);
           const outsideTheRule =
             starting < 20 * v.bigBlind || me.handCommitted >= cap || (d.action.type === "call" && price <= 0.15);
           if (!exempt && !outsideTheRule) {
@@ -971,6 +947,45 @@ test("position folds a hand from the first seat that the same bot with no shift 
   const late = play(start(new Array(6).fill(15_000), kjo, "", 5), "f", "f", "f", "f");
   expect(late.toAct).toBe(0);
   expect(acts(late, doyle)).toBe("raise");
+});
+
+/**
+ * Postflop the seat is on the value floor, not on the bar: checked to, the price and the commitment
+ * are both 0, so the bar is inert at 0.15 * (1 - 0.5) = 0.075 and what decides a bet is the floor,
+ * 0.6 - 0.15 * 0.5 = 0.525 plus the shift. Three handed, everyone limps and the flop is checked to
+ * seat 0, so both opponents are live and neither has bet: their widths are 1 and the grade is the
+ * same number in both spots. Pocket eights on K-9-4 beat 0.5375 of what two such hands hold.
+ *
+ * On the button seat 0 closes the action, `behind` is 0 and the floor is 0.525: the eights are over
+ * it and bet. In the small blind three handed, seats 1 and 2 are still to act up to the button, so
+ * `behind` is 2 and the shift is 0.05 * 1 * 2 / 2 = 0.05, putting the floor at 0.575: the same hand
+ * is under it and checks. Before the floor took the shift the term was inert on both, and a bot in
+ * position bet no more than one out of it.
+ */
+test("position reaches the postflop bet: a hand between the two floors bets last to act and checks first", () => {
+  const seatAware = validateProfile({ id: "seat-aware", looseness: 0.5, aggression: 1, bluff: 0, stickiness: 0.5, pace: 0, position: 1, tilt: 0, attentiveness: 0 });
+  const eights = ["8s 8d", "Ah Kh", "Qc Jd"];
+  const acts = (state: HandState) => decide(seatAware, playerView(state, 0), seededRng(3)).action.type;
+
+  // button on seat 0: seats 1 and 2 check the flop to it
+  const inPosition = play(start([15_000, 15_000, 15_000], eights, "Kd 9s 4c", 0), "c", "c", "x", "x", "x");
+  // button on seat 2: seat 0 is the small blind and opens the flop
+  const outOfPosition = play(start([15_000, 15_000, 15_000], eights, "Kd 9s 4c", 2), "c", "c", "x");
+
+  expect(inPosition.toAct).toBe(0);
+  expect(outOfPosition.toAct).toBe(0);
+  expect(inPosition.currentBet).toBe(0);
+  expect(outOfPosition.currentBet).toBe(0);
+  expect(behind(playerView(inPosition, 0))).toBe(0);
+  expect(behind(playerView(outOfPosition, 0))).toBe(2);
+  expect(grade(playerView(inPosition, 0))).toBeCloseTo(0.5375, 4);
+  expect(grade(playerView(outOfPosition, 0))).toBeCloseTo(0.5375, 4);
+
+  expect(acts(inPosition)).toBe("bet");
+  expect(acts(outOfPosition)).toBe("check");
+  // and it is the seat doing it: the same bot that never looks at the seat bets from both
+  const flat = { ...seatAware, position: 0 };
+  expect(decide(flat, playerView(outOfPosition, 0), seededRng(3)).action.type).toBe("bet");
 });
 
 const moody = (tilt: number) =>
