@@ -3,10 +3,11 @@ import type { Card } from "../cards.ts";
 import type { HandRank } from "../evaluate.ts";
 
 /**
- * The bots' seven-card evaluator: exactly the `HandRank` the engine's `evaluate` returns for the same
- * seven cards, by counts and bit tricks instead of by enumerating the 21 five-card subsets. The engine
- * keeps its evaluator, which settles real pots and is the oracle here; this one exists because relative
- * strength ranks every opponent combo against the board, thousands of evaluations per decision.
+ * The bots' fast evaluator: exactly the `HandRank` the engine's `evaluate` returns for the same five,
+ * six or seven cards, by counts and bit tricks instead of by enumerating the five-card subsets. The
+ * engine keeps its evaluator, which settles real pots and is the oracle here; this one exists because
+ * relative strength ranks every opponent combo against the board, thousands of evaluations per
+ * decision, on every street.
  *
  * The packing is the engine's `pack` layout, copied rather than imported because it is private there:
  * category in bits 20 and up, then five kickers of four bits each, most significant first.
@@ -40,12 +41,6 @@ function straightHigh(mask: number): number {
   return runs === 0 ? 0 : 31 - Math.clz32(runs) + 5;
 }
 
-function popcount(mask: number): number {
-  let n = 0;
-  for (let m = mask; m !== 0; m &= m - 1) n++;
-  return n;
-}
-
 function without(mask: number, r: number): number {
   return mask & ~(1 << (r - 2));
 }
@@ -53,32 +48,39 @@ function without(mask: number, r: number): number {
 /** Reused across calls: the evaluator is synchronous and never re-enters itself. */
 const COUNT = new Int8Array(15);
 
-/** Exactly seven cards. The same value as the engine's `evaluate` on the same seven. */
-export function evaluate7(cards: readonly Card[]): HandRank {
-  if (cards.length !== 7) throw new Error(`evaluate7 needs 7 cards, got ${cards.length}`);
+/** Five to seven cards. The same value as the engine's `evaluate` on the same cards. */
+export function evaluateFast(cards: readonly Card[]): HandRank {
+  const n = cards.length;
+  if (n < 5 || n > 7) throw new Error(`evaluateFast needs 5..7 cards, got ${n}`);
   COUNT.fill(0);
   const suitMask = [0, 0, 0, 0];
+  const suitCount = [0, 0, 0, 0];
   let rankMask = 0;
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < n; i++) {
     const c = cards[i] as Card;
     const r = rank(c);
     const bit = 1 << (r - 2);
     COUNT[r] = (COUNT[r] as number) + 1;
     suitMask[suit(c)] = (suitMask[suit(c)] as number) | bit;
+    suitCount[suit(c)] = (suitCount[suit(c)] as number) + 1;
     rankMask |= bit;
   }
 
-  // Seven cards cannot hold both a flush and quads or a full house: the trips and the pair give any one
-  // suit at most one card each, so the flush suit reaches four cards at most. Checking the flush first
-  // is therefore safe, and it settles categories 8 and 5 on its own.
+  // No hand of five to seven cards holds both a flush and quads or a full house, so checking the flush
+  // first is safe and settles categories 8 and 5 on its own. A flush spends five cards on one suit and
+  // leaves at most two over. One suit holds each rank once, so trips of a rank needs two of its three
+  // cards from outside the flush suit: with five or six cards at most one card is outside, so there are
+  // no trips at all, and with seven the two outside cards can make trips only by spending both, leaving
+  // nothing to pair with and no fourth card of that rank anywhere.
   for (let s = 0; s < 4; s++) {
     const fm = suitMask[s] as number;
-    if (popcount(fm) < 5) continue;
+    if ((suitCount[s] as number) < 5) continue;
     const sf = straightHigh(fm);
     return sf !== 0 ? pack(8, sf) : packTop(pack(5), fm, 0, 5);
   }
 
-  // Ranks by count, best first. Seven cards allow at most one quad, two trips or three pairs.
+  // Ranks by count, best first. Seven cards allow at most one quad, two trips or three pairs, and
+  // fewer cards allow fewer, so the slots below cover every hand.
   let quad = 0;
   let trip = 0;
   let trip2 = 0;

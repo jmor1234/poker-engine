@@ -1,6 +1,7 @@
 import { CAST, type CastMember } from "../src/bots/cast";
-import { behind, chen, decide, effectiveStack, made, outs, randomAction, strength } from "../src/bots/decide";
+import { behind, decide, effectiveStack, made, outs, randomAction, strength } from "../src/bots/decide";
 import { afterHand, inMood } from "../src/bots/mood";
+import { chen } from "../src/bots/range";
 import { type Card, freshDeck, parseCards } from "../src/cards";
 import { category, evaluate } from "../src/evaluate";
 import { PROFILE_KNOBS, type Profile, validateProfile } from "../src/bots/profile";
@@ -75,6 +76,20 @@ test("a new street clears the aggressor until someone bets it", () => {
   const afterRaise = play(three(), "r300", "c", "c");
   expect(afterRaise.board.length).toBe(3);
   expect(aggressorOf(afterRaise)).toBeUndefined();
+});
+
+test("the view counts each seat's bets and raises over the whole hand, blinds excluded", () => {
+  const betsOf = (s: HandState) => playerView(s, s.toAct).bets;
+
+  // the blinds are posted and nobody has acted: nobody has bet
+  expect(betsOf(three())).toEqual([0, 0, 0]);
+  expect(betsOf(play(three(), "c", "c"))).toEqual([0, 0, 0]);
+
+  expect(betsOf(play(three(), "r300", "r900"))).toEqual([1, 1, 0]);
+  // a call does not add to the count, and the flop's bet is counted beside the preflop raise
+  const flop = play(three(), "r300", "r900", "c", "c");
+  expect(flop.board.length).toBe(3);
+  expect(betsOf(play(flop, "b300"))).toEqual([1, 2, 0]);
 });
 
 test("chen scores match the published formula", () => {

@@ -3,6 +3,7 @@ import { evaluate } from "../evaluate.ts";
 import type { Rng } from "../rng.ts";
 import type { Action, LegalActions, PlayerView, PublicSeat } from "../types.ts";
 import type { Profile } from "./profile.ts";
+import { chen } from "./range.ts";
 import { AGGRESSION_WEIGHT, aggressionOf, BLUFF_READ_WEIGHT, foldToPressureOf, READ_WEIGHT, type Reads, vpipOf } from "./reads.ts";
 
 export interface Decision {
@@ -178,21 +179,6 @@ export function randomAction(legal: LegalActions, rng: Rng): Action {
     options.push({ type, to });
   }
   return options[rng.int(options.length)] as Action;
-}
-
-/** Bill Chen's published starting hand score, before scaling. Rounded half up, so 7-2o is -1. */
-export function chen(a: Card, b: Card): number {
-  const hi = Math.max(rank(a), rank(b));
-  const lo = Math.min(rank(a), rank(b));
-  const high = ({ 14: 10, 13: 8, 12: 7, 11: 6 } as Record<number, number>)[hi] ?? hi / 2;
-  let s = hi === lo ? Math.max(5, high * 2) : high;
-  if (suit(a) === suit(b)) s += 2;
-  if (hi !== lo) {
-    const gap = hi - lo - 1;
-    s -= [0, 1, 2, 4][gap] ?? 5;
-    if (gap <= 1 && hi < 12) s += 1;
-  }
-  return Math.round(s);
 }
 
 /**

@@ -119,5 +119,7 @@ export interface PlayerView {
    * are not aggression.
    */
   aggressor: number | undefined;
+  /** Bets and raises made this hand by each seat, on every street, preflop included. Blinds are not bets. */
+  bets: number[];
   legal: LegalActions;
 }
