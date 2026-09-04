@@ -10,7 +10,7 @@ import { play, rig, start } from "../helpers";
 
 /**
  * The reads. `observe` is checked against hands the reducer really dealt, entries counted by hand and
- * decisions by action; `vpipOf` and `aggressionOf` against arithmetic written out here, which is the
+ * decisions by action; every reading against arithmetic written out here, which is the
  * oracle the code answers to. The
  * brain's own spots are hand-authored, and every bar they turn on is written out in a comment as the
  * arithmetic it came from, so a spot that stopped meaning what it says fails rather than drifts.
@@ -123,15 +123,15 @@ test("vpipOf shrinks a read toward the prior, and a player never seen is the pri
 
 test("aggressionOf shrinks over decisions, and a player never seen is the prior", () => {
   expect(aggressionOf({}, "nobody")).toBe(PRIOR_AGGRESSION);
-  expect(aggressionOf({}, "nobody")).toBe(0.3);
-  // a seat seen but never given a decision is the prior exactly: 3.6 / 12
-  expect(aggressionOf({ a: emptyRead() }, "a")).toBeCloseTo(0.3, 10);
-  // (3.6 + 12) / 24 = 15.6 / 24
-  expect(aggressionOf({ a: { ...emptyRead(), acted: 12, aggressive: 12 } }, "a")).toBeCloseTo(0.65, 10);
-  // the three the brain's spots rely on being exact: 72 of 72, 0 of 60, 14 of 20
-  expect(aggressionOf({ a: { ...emptyRead(), acted: 72, aggressive: 72 } }, "a")).toBeCloseTo(0.9, 10);
-  expect(aggressionOf({ a: { ...emptyRead(), acted: 60, aggressive: 0 } }, "a")).toBeCloseTo(0.05, 10);
-  expect(aggressionOf({ a: { ...emptyRead(), acted: 20, aggressive: 14 } }, "a")).toBeCloseTo(0.55, 10);
+  expect(aggressionOf({}, "nobody")).toBe(0.5);
+  // a seat seen but never given a decision is the prior exactly: 6 / 12
+  expect(aggressionOf({ a: emptyRead() }, "a")).toBeCloseTo(0.5, 10);
+  // (6 + 12) / 24 = 18 / 24
+  expect(aggressionOf({ a: { ...emptyRead(), acted: 12, aggressive: 12 } }, "a")).toBeCloseTo(0.75, 10);
+  // the three the brain's spots rely on being exact: 48 of 48, 0 of 108, 0 of 8
+  expect(aggressionOf({ a: { ...emptyRead(), acted: 48, aggressive: 48 } }, "a")).toBeCloseTo(0.9, 10);
+  expect(aggressionOf({ a: { ...emptyRead(), acted: 108, aggressive: 0 } }, "a")).toBeCloseTo(0.05, 10);
+  expect(aggressionOf({ a: { ...emptyRead(), acted: 8, aggressive: 0 } }, "a")).toBeCloseTo(0.3, 10);
 });
 
 test("an inherited name is nobody to either reading, and a player like any other to observe", () => {
@@ -187,18 +187,18 @@ const LOOSE_BETS_0 = table(HIGH, MID, LOW);
 const TIGHT_BETS_0 = table(LOW, MID, HIGH);
 /**
  * The aggression reading, alone. Every seat enters pots equally often (14 of 20, 0.55), so the VPIP
- * term is 0 in both records and only the second term moves. Seats with no decisions read the prior
- * 0.3 exactly, so a bettor at 0.9 sits against a table mean of 0.5 and the shift is
- * 0.3 * (0.5 - 0.9) = -0.12; a bettor at 0.05 sits against a mean of 0.216667 and the shift is
- * 0.3 * (0.216667 - 0.05) = +0.05.
+ * term is 0 in both records and only the second term moves. The two seats that are not betting are
+ * held at 0 of 8, which is 0.3 exactly, so a bettor at 48 of 48 (0.9) sits against a table mean of
+ * (0.3 + 0.3 + 0.9) / 3 = 0.5 and the shift is 0.3 * (0.5 - 0.9) = -0.12; a bettor at 0 of 108 (0.05)
+ * sits against a mean of 0.216667 and the shift is 0.3 * (0.216667 - 0.05) = +0.05.
  *
  * The deviations these records hand the brain are synthetic: they are built to be exact arithmetic,
  * not to be typical. A real table's spread on either reading is a few hundredths, so what the spots
  * pin is the direction and the weight, never the size of the shift a live room produces.
  */
-const PASSIVE_SEAT: Read = { ...MID, acted: 0, aggressive: 0 };
-const FIRES_BETS_2 = table(PASSIVE_SEAT, PASSIVE_SEAT, { ...MID, acted: 72, aggressive: 72 });
-const CALLS_BETS_2 = table(PASSIVE_SEAT, PASSIVE_SEAT, { ...MID, acted: 60, aggressive: 0 });
+const PASSIVE_SEAT: Read = { ...MID, acted: 8, aggressive: 0 };
+const FIRES_BETS_2 = table(PASSIVE_SEAT, PASSIVE_SEAT, { ...MID, acted: 48, aggressive: 48 });
+const CALLS_BETS_2 = table(PASSIVE_SEAT, PASSIVE_SEAT, { ...MID, acted: 108, aggressive: 0 });
 const EVERY_READ = [{}, LOOSE, TIGHT, LOOSE_BETS_2, TIGHT_BETS_2, LOOSE_BETS_0, TIGHT_BETS_0, FIRES_BETS_2, CALLS_BETS_2];
 
 /**
@@ -256,11 +256,14 @@ test("the two readings are added, each at full strength, and never averaged", ()
   // the firing record's -0.12 is the aggression term alone
   expect(readShiftOf(bot(1), view, FIRES_BETS_2)).toBeCloseTo(-0.12, 10);
   // a bettor who is both reads as both: an average would still be -0.12
-  const both = table({ ...MID, acted: 0, aggressive: 0 }, { ...LOW, acted: 0, aggressive: 0 }, { ...HIGH, acted: 72, aggressive: 72 });
+  const both = table({ ...MID, acted: 8, aggressive: 0 }, { ...LOW, acted: 8, aggressive: 0 }, { ...HIGH, acted: 48, aggressive: 48 });
   expect(readShiftOf(bot(1), view, both)).toBeCloseTo(-0.24, 10);
 
-  // and each term is its own weight on its own deviation. Both records deviate by the same -0.4, so
-  // the two shifts are equal only while the two weights are, and a retune of one alone lands here
+  // and each term is its own weight on its own deviation, asserted against the constant each one
+  // imports rather than against the number it currently has. Both records deviate by the same -0.4,
+  // so a retune of one weight alone lands here; while both sit at 0.3 the two values are equal and a
+  // swap of the two terms is not something a value can tell apart, which is what the record above,
+  // deviating on both at once, is for
   expect(readShiftOf(bot(1), view, LOOSE_BETS_2)).toBeCloseTo(READ_WEIGHT * -0.4, 10);
   expect(readShiftOf(bot(1), view, FIRES_BETS_2)).toBeCloseTo(AGGRESSION_WEIGHT * -0.4, 10);
 });
@@ -409,8 +412,9 @@ test("every extreme of looseness, attentiveness and the read still decides legal
  * 0.405 raise bar at looseness 0.5, and there is no bet to answer, so the bar and the read on it are
  * out of the picture and the only thing deciding is the bluff roll. `decide` draws twice here, the
  * think time and then the bluff, and seed 5's second draw is 0.772743: at `bluff` 0.7 that roll
- * refuses the bluff on its own, clears 0.7 * 1.4 = 0.98 when the live field reads as folders, and
- * stays refused at 0.7 * 0.6 = 0.42 when it reads as callers. Both directions decide the spot.
+ * refuses the bluff on its own, clears 0.7 * 1.333333 = 0.933333 when the live field reads as
+ * folders, and stays refused at 0.7 * 0.533333 = 0.373333 when it reads as callers. Both directions
+ * decide the spot.
  */
 const checkedTo = () =>
   play(start([2_300, 2_300, 2_300], ["Kc Qd", "Ah Kh", "Jc Td"], "9s 4c 2d", 1), "f", "c", "x", "x");
@@ -422,10 +426,10 @@ const bluffer = (attentiveness: number, bluff = 0.7): Profile =>
 const bluffs = (state: HandState, profile: Profile, reads: Reads) =>
   decide(profile, playerView(state, 0), seededRng(5), reads).action.type;
 
-/** 48 of 48 folds is (6 + 48) / 60 = 0.9, none of 48 is 6 / 60 = 0.1, and a seat never pressured is 0.5. */
-const FOLDS: Read = { ...emptyRead(), pressured: 48, folded: 48 };
-const CALLS: Read = { ...emptyRead(), pressured: 48, folded: 0 };
-/** Seat 2 is the live opponent in both. The table mean is (0.5 + 0.1 + 0.9) / 3 = 0.5 either way. */
+/** 24 of 24 folds is (8.4 + 24) / 36 = 0.9, none of 72 is 8.4 / 84 = 0.1, and a seat never pressured is the prior 0.7. */
+const FOLDS: Read = { ...emptyRead(), pressured: 24, folded: 24 };
+const CALLS: Read = { ...emptyRead(), pressured: 72, folded: 0 };
+/** Seat 2 is the live opponent in both. The table mean is (0.7 + 0.1 + 0.9) / 3 = 0.566667 either way. */
 const LIVE_FOLDS = table(emptyRead(), CALLS, FOLDS);
 const LIVE_CALLS = table(emptyRead(), FOLDS, CALLS);
 
@@ -444,11 +448,11 @@ test("pressured decisions are the ones taken with somebody else's bet standing",
 
 test("foldToPressureOf shrinks over pressured spots, and a player never seen is the prior", () => {
   expect(foldToPressureOf({}, "nobody")).toBe(PRIOR_FOLD);
-  expect(foldToPressureOf({}, "nobody")).toBe(0.5);
-  // a seat seen but never put to a decision by a bet is the prior exactly: 6 / 12
-  expect(foldToPressureOf({ a: emptyRead() }, "a")).toBeCloseTo(0.5, 10);
-  // (6 + 12) / 24
-  expect(foldToPressureOf({ a: { ...emptyRead(), pressured: 12, folded: 12 } }, "a")).toBeCloseTo(0.75, 10);
+  expect(foldToPressureOf({}, "nobody")).toBe(0.7);
+  // a seat seen but never put to a decision by a bet is the prior exactly: 8.4 / 12
+  expect(foldToPressureOf({ a: emptyRead() }, "a")).toBeCloseTo(0.7, 10);
+  // (8.4 + 12) / 24
+  expect(foldToPressureOf({ a: { ...emptyRead(), pressured: 12, folded: 12 } }, "a")).toBeCloseTo(0.85, 10);
   // the two the bluff spot relies on being exact
   expect(foldToPressureOf({ a: FOLDS }, "a")).toBeCloseTo(0.9, 10);
   expect(foldToPressureOf({ a: CALLS }, "a")).toBeCloseTo(0.1, 10);
@@ -472,20 +476,32 @@ test("a field that folds more than the room is bluffed more, and one that calls 
   }
 });
 
+test("the bluff read is a dial too: the same field half-noticed leaves the bluff refused", () => {
+  // the same folding field and the same 0.772743 roll, with only attentiveness moving. The deviation
+  // is 0.9 - 0.566667 = 0.333333, so the scale is 1 + 0.333333 * attentiveness: at 0.4 that is
+  // 1.133333 and 0.7 * 1.133333 = 0.793333 clears the roll, at 0.3 it is 1.1 and 0.77 does not.
+  // Anything that took the field whole once attentiveness left 0 would bet at both.
+  const spot = checkedTo();
+  expect(bluffScaleOf(bluffer(0.4), playerView(spot, 0), LIVE_FOLDS)).toBeCloseTo(1 + 0.4 / 3, 10);
+  expect(bluffs(spot, bluffer(0.4), LIVE_FOLDS)).toBe("bet");
+  expect(bluffScaleOf(bluffer(0.3), playerView(spot, 0), LIVE_FOLDS)).toBeCloseTo(1.1, 10);
+  expect(bluffs(spot, bluffer(0.3), LIVE_FOLDS)).toBe("check");
+});
+
 test("the bluff scale is a bounded multiplier, and 1 wherever the field reads like the room", () => {
   const view = playerView(checkedTo(), 0);
   expect(bluffScaleOf(bluffer(1), view, {})).toBe(1);
   expect(bluffScaleOf(bluffer(0), view, LIVE_FOLDS)).toBe(1);
-  // 1 + 1 * (0.9 - 0.5) and 1 + 1 * (0.1 - 0.5), both inside the clamps
-  expect(bluffScaleOf(bluffer(1), view, LIVE_FOLDS)).toBeCloseTo(1.4, 10);
-  expect(bluffScaleOf(bluffer(1), view, LIVE_CALLS)).toBeCloseTo(0.6, 10);
-  // a live seat two tenths off the room moves the scale by its deviation and stays off both clamps:
-  // 36 of 48 folds is (6 + 36) / 60 = 0.7 against a table mean of (0.5 + 0.5 + 0.7) / 3
+  // 1 + 1 * (0.9 - 0.566667) and 1 + 1 * (0.1 - 0.566667), both inside the clamps
+  expect(bluffScaleOf(bluffer(1), view, LIVE_FOLDS)).toBeCloseTo(4 / 3, 10);
+  expect(bluffScaleOf(bluffer(1), view, LIVE_CALLS)).toBeCloseTo(8 / 15, 10);
+  // a live seat a few hundredths off the room moves the scale by its deviation and stays off both
+  // clamps: 36 of 48 folds is (8.4 + 36) / 60 = 0.74 against a table mean of (0.7 + 0.7 + 0.74) / 3
   const near: Read = { ...emptyRead(), pressured: 48, folded: 36 };
   const mild = bluffScaleOf(bluffer(1), view, table(emptyRead(), emptyRead(), near));
   expect(mild).toBeGreaterThan(0.5);
   expect(mild).toBeLessThan(1.5);
-  expect(mild).toBeCloseTo(1 + (0.7 - 1.7 / 3), 10);
+  expect(mild).toBeCloseTo(1 + (0.74 - 2.14 / 3), 10);
   // the clamps hold against a record no table could produce
   const extreme = { p0: CALLS, p1: CALLS, p2: { ...emptyRead(), pressured: 4_000, folded: 4_000 } };
   expect(bluffScaleOf(bluffer(1), view, extreme)).toBe(1.5);

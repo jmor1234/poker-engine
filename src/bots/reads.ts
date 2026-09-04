@@ -31,10 +31,14 @@ export type Reads = Readonly<Record<string, Read>>;
 
 /** What a stranger does. The prior a read starts from and shrinks back toward. */
 export const POPULATION_VPIP = 0.3;
-/** How often a stranger's decision is a bet or a raise. */
-export const PRIOR_AGGRESSION = 0.3;
-/** How often a stranger folds when somebody else's bet is standing. */
-export const PRIOR_FOLD = 0.5;
+/**
+ * How often a stranger's decision is a bet or a raise. Measured over this game's own population
+ * rather than guessed (2026-09-04, 3000 hands on seed 1, the mean over a room's five bots): 0.32 at
+ * the Kitchen and 0.64 at the Nosebleeds, whose rounded mean is what a stranger here is.
+ */
+export const PRIOR_AGGRESSION = 0.5;
+/** How often a stranger folds when somebody else's bet is standing. Measured the same day the same way: 0.57 and 0.73. */
+export const PRIOR_FOLD = 0.7;
 /**
  * Opportunities of evidence that weigh as much as the prior: hands for the VPIP reading, decisions
  * for the aggression one, since decisions do not come one per hand and each reading counts its own.
@@ -117,14 +121,24 @@ export function observe(reads: Reads, state: HandState): Reads {
 }
 
 /**
+ * The one shrinkage every reading is: `hits` over `chances`, with the prior counted as `priorWeight`
+ * chances of its own, so a reading starts at the prior and is pulled to what the player does as the
+ * evidence outgrows it. A player never seen has no record and reads the prior exactly, and so does an
+ * inherited property name, which is nobody: the lookup is `Object.hasOwn`.
+ */
+function shrink(reads: Reads, playerId: string, prior: number, priorWeight: number, hits: keyof Read, chances: keyof Read): number {
+  if (!Object.hasOwn(reads, playerId)) return prior;
+  const read = reads[playerId] as Read;
+  return (prior * priorWeight + read[hits]) / (priorWeight + read[chances]);
+}
+
+/**
  * How often this player enters a pot, shrunk toward the population prior by `READ_PRIOR_HANDS` hands
  * of it: a read forms over a dozen hands and firms up over fifty. A player never seen reads as the
  * prior, and so do inherited property names, which are nobody.
  */
 export function vpipOf(reads: Reads, playerId: string): number {
-  if (!Object.hasOwn(reads, playerId)) return POPULATION_VPIP;
-  const read = reads[playerId] as Read;
-  return (POPULATION_VPIP * READ_PRIOR_HANDS + read.voluntary) / (READ_PRIOR_HANDS + read.dealt);
+  return shrink(reads, playerId, POPULATION_VPIP, READ_PRIOR_HANDS, "voluntary", "dealt");
 }
 
 /**
@@ -133,9 +147,7 @@ export function vpipOf(reads: Reads, playerId: string): number {
  * inherited name, read as the prior.
  */
 export function aggressionOf(reads: Reads, playerId: string): number {
-  if (!Object.hasOwn(reads, playerId)) return PRIOR_AGGRESSION;
-  const read = reads[playerId] as Read;
-  return (PRIOR_AGGRESSION * READ_PRIOR_HANDS + read.aggressive) / (READ_PRIOR_HANDS + read.acted);
+  return shrink(reads, playerId, PRIOR_AGGRESSION, READ_PRIOR_HANDS, "aggressive", "acted");
 }
 
 /**
@@ -143,7 +155,5 @@ export function aggressionOf(reads: Reads, playerId: string): number {
  * put to that decision in. A player never seen, and an inherited name, read as the prior.
  */
 export function foldToPressureOf(reads: Reads, playerId: string): number {
-  if (!Object.hasOwn(reads, playerId)) return PRIOR_FOLD;
-  const read = reads[playerId] as Read;
-  return (PRIOR_FOLD * READ_PRIOR_HANDS + read.folded) / (READ_PRIOR_HANDS + read.pressured);
+  return shrink(reads, playerId, PRIOR_FOLD, READ_PRIOR_HANDS, "folded", "pressured");
 }

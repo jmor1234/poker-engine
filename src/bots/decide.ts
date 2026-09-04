@@ -139,9 +139,16 @@ export function readShiftOf(profile: Profile, view: PlayerView, reads: Reads): n
   const aggressor = view.aggressor;
   if (aggressor === undefined || aggressor === view.seat) return 0;
   const bettor = (view.seats[aggressor] as PublicSeat).playerId;
-  const deviation = (of: (reads: Reads, playerId: string) => number) =>
-    view.seats.reduce((total, s) => total + of(reads, s.playerId), 0) / view.seats.length - of(reads, bettor);
+  const deviation = (of: Reading) => meanRead(view.seats, reads, of) - of(reads, bettor);
   return profile.attentiveness * (READ_WEIGHT * deviation(vpipOf) + AGGRESSION_WEIGHT * deviation(aggressionOf));
+}
+
+/** One reading of one player, the shape every reading in `reads.ts` has. */
+type Reading = (reads: Reads, playerId: string) => number;
+
+/** The level a set of seats plays one reading at: its mean over them. The comparison point every read is a deviation from. */
+function meanRead(seats: readonly PublicSeat[], reads: Reads, of: Reading): number {
+  return seats.reduce((total, s) => total + of(reads, s.playerId), 0) / seats.length;
 }
 
 /**
@@ -155,9 +162,7 @@ export function readShiftOf(profile: Profile, view: PlayerView, reads: Reads): n
 export function bluffScaleOf(profile: Profile, view: PlayerView, reads: Reads): number {
   const live = view.seats.filter((s) => s.index !== view.seat && s.status === "active");
   if (live.length === 0) return 1;
-  const mean = (seats: readonly PublicSeat[]) =>
-    seats.reduce((total, s) => total + foldToPressureOf(reads, s.playerId), 0) / seats.length;
-  const scale = 1 + BLUFF_READ_WEIGHT * profile.attentiveness * (mean(live) - mean(view.seats));
+  const scale = 1 + BLUFF_READ_WEIGHT * profile.attentiveness * (meanRead(live, reads, foldToPressureOf) - meanRead(view.seats, reads, foldToPressureOf));
   return Math.min(Math.max(scale, 0.5), 1.5);
 }
 

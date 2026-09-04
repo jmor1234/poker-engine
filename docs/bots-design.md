@@ -348,7 +348,8 @@ between hands lives outside `decide` and outside the profile, and the caller kee
   `streetDealt` and set by each `bet` or `raise`, so a limped preflop pot and a checked-round street
   put nobody under pressure and the blinds never make one. A raise back at a bet is a pressured
   decision that is not a fold, which is what makes the reading about giving up and not about
-  continuing cheaply.
+  continuing cheaply. A fold with a check available is in no counter at all, being neither a decision
+  nor a pressured one; it is rare in bot play, since the brain checks wherever it can.
 - `vpipOf(reads, playerId)`: `(POPULATION_VPIP * READ_PRIOR_HANDS + voluntary) / (READ_PRIOR_HANDS +
   dealt)`, and the prior for a player never seen. `POPULATION_VPIP = 0.3` is what a stranger does;
   `READ_PRIOR_HANDS = 12` is the opportunities of evidence that weigh as much as the prior, so a read
@@ -356,15 +357,27 @@ between hands lives outside `decide` and outside the profile, and the caller kee
   and `__proto__` are nobody rather than a function.
 - `aggressionOf(reads, playerId)`: the same shrinkage over decisions rather than hands,
   `(PRIOR_AGGRESSION * READ_PRIOR_HANDS + aggressive) / (READ_PRIOR_HANDS + acted)`, with
-  `PRIOR_AGGRESSION = 0.3` and the same `Object.hasOwn` lookup. A seat with no decisions recorded
+  `PRIOR_AGGRESSION = 0.5` and the same `Object.hasOwn` lookup. A seat with no decisions recorded
   reads the prior exactly, which is what makes a new counter cost nothing where it has seen nothing.
 - `foldToPressureOf(reads, playerId)`: the same shrinkage over pressured spots,
-  `(PRIOR_FOLD * READ_PRIOR_HANDS + folded) / (READ_PRIOR_HANDS + pressured)`, with `PRIOR_FOLD = 0.5`
+  `(PRIOR_FOLD * READ_PRIOR_HANDS + folded) / (READ_PRIOR_HANDS + pressured)`, with `PRIOR_FOLD = 0.7`
   and the same `Object.hasOwn` lookup.
+  All three are one private `shrink(reads, playerId, prior, priorWeight, hits, chances)`, so the
+  lookup rule, the zero-evidence case and the arithmetic exist once and each reading is a line
+  naming its own two fields.
 
-Every prior here is a judgment call written once and never measured, and it can be: because every
-reading enters as a deviation from the table's own mean, a prior off by a tenth slows a read down and
-cannot tilt a room.
+The two priors that could be measured are measured. `PRIOR_AGGRESSION` and `PRIOR_FOLD` were
+judgment calls of 0.3 and 0.5 until verification pointed out that this game's own population is
+nothing like them: over 3000 hands on seed 1 (2026-09-04, the mean over a room's five bots) the
+aggression frequency is 0.32 at the Kitchen and 0.64 at the Nosebleeds, and the fold to pressure 0.57
+and 0.73. A prior below the room does not merely slow a read down, because the prior is what every
+seat with nothing recorded reads as: at 0.3 the least active seat at a sixty-hand sitting, the one
+the table has watched take the fewest decisions, read as the most passive player in the room and its
+bets were given the most credit. Each is now the rounded mean of the two rooms, 0.5 and 0.7, which is
+what a stranger at this game is. `POPULATION_VPIP` stays at 0.3 because the harness measures VPIP
+directly and the casts are authored against it. What still bounds the damage where a prior is off is
+the deviation form: every reading enters as a difference from the table's own mean, so a tenth of
+error cannot tilt a room in either direction.
 
 The read is on one player: the seat that made the last bet or raise on the street being played, which
 the view now carries as `aggressor` (`docs/engine-design.md`, derived from the events, stored nowhere).
@@ -478,9 +491,10 @@ values, which is what the knob means: Mel notices, Sam does not.
 - `observe` against hands the reducer really dealt: a blind that folded is dealt 1 and voluntary 0; a
   preflop caller and a preflop raiser 1 and 1; the big blind that checked its option and led the flop
   1 and 0; a seat that called and then raised counts once; two hands accumulate; the input is not
-  mutated; a hand that never started throws. The differential case is what pins the inputs: two hands
-  with the same seats and the same preflop line but different hole cards, deck, board and showdown
-  produce deep-equal reads. The decision counters are pinned on one hand-authored line: a raiser who
+  mutated; a hand that never started throws. One differential case pins the inputs: two hands with
+  different hole cards, decks and boards, played to the same showdown by the same line, produce
+  deep-equal reads, so nothing but the seats and the action can be reaching them.
+  The decision counters are pinned on one hand-authored line: a raiser who
   leads the flop and the turn is 3 of 3, the caller who folds the turn 2 of 0 for its two calls, and
   the seat whose only action was a preflop fold 0 of 0, so neither the blinds two of them posted nor
   the folds are counted as decisions anywhere. A big blind that checks
@@ -491,11 +505,11 @@ values, which is what the knob means: Mel notices, Sam does not.
   denominators counting different things in the same line. Both blinds folding to a
   preflop raise are 1 and 1, and neither is pressured in the limped hand beside it, which is where the
   blinds not being aggression shows. A raise back at a raise is pressured and not folded.
-- `aggressionOf` against the same kind of written-out arithmetic: unseen 0.3, a seat with no decisions
-  0.3 exactly, 12 of 12 is 0.65, and the three the spots need exact, 72 of 72 is 0.9, 0 of 60 is 0.05
-  and 14 of 20 is 0.55. Inherited names read the prior here too.
-- `foldToPressureOf` the same way: unseen 0.5, a seat never pressured 0.5 exactly, 12 of 12 is 0.75,
-  and the two the bluff spot needs exact, 48 of 48 is 0.9 and 0 of 48 is 0.1. Inherited names again.
+- `aggressionOf` against the same kind of written-out arithmetic: unseen 0.5, a seat with no decisions
+  0.5 exactly, 12 of 12 is 0.75, and the three the spots need exact, 48 of 48 is 0.9, 0 of 108 is 0.05
+  and 0 of 8 is 0.3. Inherited names read the prior here too.
+- `foldToPressureOf` the same way: unseen 0.7, a seat never pressured 0.7 exactly, 12 of 12 is 0.85,
+  and the two the bluff spot needs exact, 24 of 24 is 0.9 and 0 of 72 is 0.1. Inherited names again.
 - `vpipOf` against arithmetic written out in the test rather than derived from the code: unseen 0.3,
   12 of 12 is 0.65, 120 of 120 is 0.93636, 0 of 20 is 0.1125, 14 of 20 is 0.55, and `constructor`,
   `toString` and `__proto__` all read as the prior. A hand really dealt to seats called `__proto__`,
@@ -524,27 +538,33 @@ values, which is what the knob means: Mel notices, Sam does not.
   gutshot checked to on the flop, the first flipping to a fold if the gate is removed and the second
   pinning that a checked-to street has no aggressor.
   The aggression reading gets the same river with the two records that isolate it: every seat enters
-  pots equally often, so the VPIP term is 0 and only the second one moves. A bettor at 0.9 against a
+  pots equally often, so the VPIP term is 0, and the two seats that are not betting are held at 0 of
+  8 (0.3 exactly) so that only the second term moves. A bettor at 0.9 against a
   table mean of 0.5 shifts -0.12 and pocket eights (0.425) go from a fold to a call; a bettor at 0.05
   against a mean of 0.216667 shifts +0.05 and a pair of fours with an ace (0.45) goes from a call to a
   fold, which is the only strength on that river between the two bars. That the terms add rather than
   average is asserted on `readShiftOf` directly: -0.12 from either reading alone, -0.24 from a bettor
   who is both. The same two records are then asserted against the imported constants, `READ_WEIGHT *
-  -0.4` and `AGGRESSION_WEIGHT * -0.4`, so retuning one weight alone fails here rather than passing
-  on a coincidence. The deviations every one of these records hands the brain are synthetic, built to
+  -0.4` and `AGGRESSION_WEIGHT * -0.4`: what that pins is each term's value against its own imported
+  constant, so retuning one weight alone fails here rather than passing on a coincidence. It cannot
+  tell a swap of the two terms apart, since with both weights at 0.3 the two values are equal; the
+  record that deviates on both at once is what separates them. The deviations every one of these records hands the brain are synthetic, built to
   make the arithmetic exact; a real table's spread on either reading is a few hundredths, so what the
   spots pin is the direction and the weight and never the size of a live shift.
   The bluff read has one spot of its own: seat 0 checked to on a 9-4-2 flop with K-Q, heads up after
   seat 1 folded, so `canBluff` is open and nothing is being called. The hand is 0.15 and the raise bar
   0.405, so the only thing deciding is the roll, and `decide` draws twice here, the think time and then
   the bluff. Seed 5's second draw is 0.772743, which at `bluff` 0.7 refuses the bluff on its own,
-  clears 0.7 * 1.4 = 0.98 against a live field reading 0.9 on a table at 0.5, and stays refused at
-  0.7 * 0.6 = 0.42 against one reading 0.1: both directions decide the spot, and at `bluff` 0 no read
-  and no attentiveness ever bets. `bluffScaleOf` is asserted directly for 1 with no records and at
-  attentiveness 0, 1.4 and 0.6 for the two fields, a scale strictly inside the clamps for a live seat
-  a few tenths off the room, and both clamps against records no table could produce. The all-in river
-  pins the empty live field: no opponent is active, `canBluff` is closed there, and the scale is still
-  1 rather than a NaN.
+  clears 0.7 * 1.333333 = 0.933333 against a live field reading 0.9 on a table at 0.566667, and stays
+  refused at 0.7 * 0.533333 = 0.373333 against one reading 0.1: both directions decide the spot, and
+  at `bluff` 0 no read and no attentiveness ever bets. The bluff read is a dial as well, pinned the
+  way the bar's is: the same field at attentiveness 0.4 scales to 1.133333 and 0.793333 clears the
+  same roll, at 0.3 it scales to 1.1 and 0.77 does not, so anything taking the field whole once
+  attentiveness left 0 fails here. `bluffScaleOf` is asserted directly for 1 with no records and at
+  attentiveness 0, 1.333333 and 0.533333 for the two fields, a scale strictly inside the clamps for a
+  live seat a few hundredths off the room, and both clamps against records no table could produce.
+  The all-in river pins the empty live field: no opponent is active, `canBluff` is closed there, and
+  the scale is still 1 rather than a NaN.
   A sweep of the extremes of looseness, attentiveness and the read decides legally with a finite think
   time and a finite `readShiftOf` in every combination, and `bluffScaleOf` stays inside its clamps for
   every record at every spot.
@@ -553,7 +573,7 @@ values, which is what the knob means: Mel notices, Sam does not.
 - Behaviourally, in `test/casts.test.ts`: a maniac hero (looseness 1, aggression 1, attentiveness 0) at
   the Nosebleeds against the cast as authored, and against the same cast with every attentiveness
   forced to 0. The numbers are under "What the studies taught"; the assertion is that the gap is at
-  least 50 BB/100, 12.7 under the lowest of six seeds.
+  least 50 BB/100, 17.1 under the lowest of six seeds.
 - The existing brain spots are unchanged, which is the proof that a call with no reads decides exactly
   as the call before them did.
 
@@ -572,6 +592,16 @@ values, which is what the knob means: Mel notices, Sam does not.
   number either way; shrinkage is the same idea with no edge and one constant.
 - Reads live with the sitting and never persist. A read the player cannot see, remembered across
   sessions, is a difficulty change nobody asked for, and nothing about a read is money.
+- A fourth reading, on what players turn over, was built and removed. The engine has no muck, so a
+  showdown is public and the table could count how often a player's shown hand was weak for a pot
+  somebody bet: `shown` and `light` on the record, `lightShowOf` shrunk over a prior worth four
+  showdowns, and a third additive term in the bar. Both gradings were measured and both failed, with
+  the numbers under "What the studies taught". What the second one settled is why: the two frequency
+  readings are formed from thousands of decisions a sitting and the show reading from a handful of
+  showdowns, so for everybody except a calling station it sits at its prior and says nothing, and for
+  a calling station what it says is about the hands they call with rather than about the bets the bot
+  has to answer. `Read` is back to six fields, `observe` reads no card at all, and total
+  card-blindness comes back with it.
 
 ## The ladder's casts
 
@@ -762,6 +792,51 @@ What the studies have taught, and what a tuner should not have to learn again:
   and the top two rungs and the median a little lower; 100 rolls cannot separate any of that from run
   variance, and the honest claim is again that the reading did not move the climb.
 
+- The show reading was built twice and removed (2026-09-04, six 30000-hand seeds at the Nosebleeds,
+  `SHOW_WEIGHT` 0.3 both times). The first grading counted a shown hand light on two scales, high
+  card or a pair for the seat that bet the river and high card only for anyone else, on the reasoning
+  that the reading was about the line taken. Measured, it moved two heroes the wrong way: the sniper
+  won 2.8 BB/100 more against the attentive cast (standard deviation 3.4, five of six seeds) and the
+  station lost 15.8 less, on every one of the six seeds, which took its Nosebleeds line from -32.6 to
+  -24.3 BB/100 at seed 1 and left the -20 the suite asserts 4.3 of slack. The cause was measured with
+  the station in seat 0 at the Nosebleeds over 3000 hands: it is shown down 109 times to the bots' 24
+  to 34 and reads 0.028 light against a table mean of 0.330, so the term handed it +0.091 of bar on
+  top of the +0.119 its passivity already earned from the aggression reading. The asymmetry was the
+  bug: a seat that rarely bets the river can barely register a light show whatever it calls down
+  with, which made part of the third term a second aggression reading with its sign turned around.
+  The second grading was one scale for everybody, high card or a pair whoever shows it. It did not
+  rescue the case. With it in, the station gap is negative on all six seeds (mean -10.9, standard
+  deviation 9.0, from -1.1 to -24.7), the sniper -1.1 (standard deviation 2.3), and the maniac gap,
+  the one case the reads exist for, is mean 69.1 with a standard deviation of 13.0 and a lowest seed
+  of 44.6, which is under the 50 `test/casts.test.ts` asserts. With the term and its counters gone
+  the same maniac measurement is mean 72.5, standard deviation 3.3, lowest 67.1: removing it made the
+  case stronger and steadier, so the cut is not a tie broken on principle. The frequencies carry this
+  evidence on their own. Whether a player's range is wide is already read from thousands of decisions
+  a sitting, while a Nosebleeds bot is shown down two to eight times in 3000 hands, so for everybody
+  but a calling station the show reading sits at its prior; and for a calling station what it reports
+  is the hands they call with, which is not what the bot is being asked to answer.
+- The station gap is negative with the show reading and without it, and the reading is not what
+  caused that (2026-09-04). With the term removed and the priors measured, the station loses 6.1
+  BB/100 less against the attentive cast on the six-seed mean (standard deviation 5.8, every seed
+  negative, from -0.3 to -13.6), against the +4.0 recorded above when the priors were 0.3 and 0.5. An
+  attentive Nosebleeds table gives a calling station credit rather than taking it: the station is the
+  most passive seat in the room on both readings, and a bettor read as passive is a bettor to fold
+  to. That is the reads working as written and not a defect; what it says is that the case this brain
+  can be measured on is the maniac, who deviates hard on both readings at once and in the direction
+  that costs him. The station has no band asserted, only the flat -20 on its Nosebleeds line, which
+  this run reads at -37.2.
+- Measuring the priors is what steadied the maniac case (2026-09-04). `PRIOR_AGGRESSION` and
+  `PRIOR_FOLD` moved from 0.3 and 0.5 to the rounded means of the two rooms, 0.5 and 0.7; the numbers
+  and the reasoning are in section K. The maniac gap is mean 72.5, standard deviation 3.3, lowest
+  67.1, 72.6 on seed 1, against a mean of 72.1 with a standard deviation of 6.0 and a lowest of 62.7
+  before: the mean is where it was and the spread across seeds is halved, which is what fixing a
+  prior that mis-read every seat with little history should do. The 50 the suite asserts now sits
+  17.1 BB/100 under the lowest seed. The sniper stays a study, mean -1.3 with a standard deviation of
+  1.4 and one positive seed of six. The Nosebleeds pot is 12.15 big blinds on four 30000-hand seeds
+  (0.14 standard deviation, lowest 12.02), fifteen standard deviations clear of the floor of 10.
+  `climb-study` was not re-run across this change, so the last climb numbers written above are from
+  the aggression reading and a next change to the climb compares to those.
+
 The history, if it is ever wanted: the pre-retune casts are at commit `61e5ea6`, the pre-draws brain
 at `5caaece` and the equal-stack brain at `9c258e8`, and the git history of this file holds the
 superseded tables.
@@ -883,7 +958,8 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt, atte
 
 ## Not yet
 
-Cast rotation (eight per room, five drawn); a visible tilt cue; server-side verification would need the bots' inputs, moods and reads included. Multiway adjustment, backdoor draws, boat draws, art, equity against a range.
+Cast rotation (eight per room, five drawn); a visible tilt cue; server-side verification would need the bots' inputs, moods and reads included. Multiway adjustment, backdoor draws, boat draws, art, equity against a range, sizing reads,
+per-street reads.
 
 ## Decisions
 
