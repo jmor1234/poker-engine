@@ -169,11 +169,12 @@ test("calling does not beat the top room: the station hero loses at the Noseblee
 /**
  * A maniac plays every hand and never adapts, so a room that notices gets to widen its call-downs against him. The
  * case is the same Nosebleeds cast twice, once as authored and once with every attentiveness forced to 0, and what is
- * asserted is the gap between the two. On six 30000-hand seeds (2026-09-04, with the aggression reading added) the gap
- * is 73.9 BB/100 with a standard deviation of 7.0 across seeds and a minimum of 64.9 (83.8 on this one), so 50 sits
- * fifteen BB/100 under the lowest of them. That the maniac loses either way is not the point: the point is that the
- * reads are what make it a beating. The aggression reading is what widened it from 48.2: a player who bets every hand
- * he plays is now read as one as well as as a player who plays every hand.
+ * asserted is the gap between the two. On six 30000-hand seeds (2026-09-04, with the aggression and pressure readings
+ * added) the gap is 75.2 BB/100 with a standard deviation of 7.5 across seeds and a minimum of 64.5 (81.2 on this one),
+ * so 50 sits fifteen BB/100 under the lowest of them. That the maniac loses either way is not the point: the point is
+ * that the reads are what make it a beating. The aggression reading is what widened it from 48.2: a player who bets
+ * every hand he plays is now read as one as well as as a player who plays every hand. The pressure reading left it
+ * where it was, which is what a term that only moves the bluff should do to a player nobody needs to bluff.
  */
 const MANIAC: Profile = { id: "hero", looseness: 1, aggression: 1, bluff: 0.5, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 };
 const unread = (rung: string): readonly Profile[] => castFor(rung).map((m) => ({ ...m, attentiveness: 0 }));

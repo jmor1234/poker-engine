@@ -1,6 +1,6 @@
-import { decide, readShiftOf } from "../../src/bots/decide";
+import { bluffScaleOf, decide, readShiftOf } from "../../src/bots/decide";
 import type { Profile } from "../../src/bots/profile";
-import { aggressionOf, emptyRead, observe, POPULATION_VPIP, PRIOR_AGGRESSION, type Read, type Reads, vpipOf } from "../../src/bots/reads";
+import { aggressionOf, emptyRead, foldToPressureOf, observe, POPULATION_VPIP, PRIOR_AGGRESSION, PRIOR_FOLD, type Read, type Reads, vpipOf } from "../../src/bots/reads";
 import { dealHand } from "../../src/reducer";
 import { seededRng } from "../../src/rng";
 import { isLegal } from "../../src/rules";
@@ -27,16 +27,18 @@ test("a blind that folded is dealt in and not voluntary; a caller and a raiser b
   // every seat acted once: the call, the fold and the big blind's check. Only the raise is aggressive.
   const called = play(dealt(), "c", "f", "x");
   expect(observe({}, called)).toEqual({
-    p0: { dealt: 1, voluntary: 1, acted: 1, aggressive: 0 },
-    p1: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0 },
-    p2: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0 },
+    p0: { dealt: 1, voluntary: 1, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
+    p1: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
+    p2: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
   });
 
+  // nobody is under pressure in a limped pot: the blinds are not a bet, so neither fold above counts.
+  // Against the raise both blinds are, and both give up: one pressured decision each and a fold in it.
   const raised = play(dealt(), "r300", "f", "f");
   expect(observe({}, raised)).toEqual({
-    p0: { dealt: 1, voluntary: 1, acted: 1, aggressive: 1 },
-    p1: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0 },
-    p2: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0 },
+    p0: { dealt: 1, voluntary: 1, acted: 1, aggressive: 1, pressured: 0, folded: 0 },
+    p1: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 1, folded: 1 },
+    p2: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 1, folded: 1 },
   });
 });
 
@@ -48,9 +50,9 @@ test("a blind that folded is dealt in and not voluntary; a caller and a raiser b
 test("decisions are counted on every street, and only bets and raises are aggressive", () => {
   const hand = play(start([15_000, 15_000, 15_000], holes, "9s 4c 2d 7h 3s", 2), "f", "r300", "c", "b400", "c", "b900", "f");
   expect(observe({}, hand)).toEqual({
-    p0: { dealt: 1, voluntary: 1, acted: 3, aggressive: 3 },
-    p1: { dealt: 1, voluntary: 1, acted: 3, aggressive: 0 },
-    p2: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0 },
+    p0: { dealt: 1, voluntary: 1, acted: 3, aggressive: 3, pressured: 0, folded: 0 },
+    p1: { dealt: 1, voluntary: 1, acted: 3, aggressive: 0, pressured: 3, folded: 1 },
+    p2: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
   });
 });
 
@@ -59,12 +61,13 @@ test("the big blind that checked its option and bet the flop is dealt in and not
   const bet = play(dealt(), "c", "f", "x", "b300");
   expect(bet.board.length).toBe(3);
   // the check is a decision and not an aggressive one; the bet is both
-  expect(observe({}, bet).p2).toEqual({ dealt: 1, voluntary: 0, acted: 2, aggressive: 1 });
+  expect(observe({}, bet).p2).toEqual({ dealt: 1, voluntary: 0, acted: 2, aggressive: 1, pressured: 0, folded: 0 });
 });
 
 test("a seat that called and then raised preflop counts once", () => {
   const s = play(dealt(), "c", "r400", "c", "r1200", "f", "f");
-  expect(observe({}, s).p0).toEqual({ dealt: 1, voluntary: 1, acted: 2, aggressive: 1 });
+  // the raise back is taken with seat 1's raise standing, so it is a pressured decision and not a fold
+  expect(observe({}, s).p0).toEqual({ dealt: 1, voluntary: 1, acted: 2, aggressive: 1, pressured: 1, folded: 0 });
 });
 
 test("hands accumulate, and the reads handed in are never mutated", () => {
@@ -74,9 +77,9 @@ test("hands accumulate, and the reads handed in are never mutated", () => {
 
   // the second hand ends before the big blind ever acts, so seat 2 has one decision to seat 0's two
   expect(second).toEqual({
-    p0: { dealt: 2, voluntary: 1, acted: 2, aggressive: 0 },
-    p1: { dealt: 2, voluntary: 0, acted: 2, aggressive: 0 },
-    p2: { dealt: 2, voluntary: 0, acted: 1, aggressive: 0 },
+    p0: { dealt: 2, voluntary: 1, acted: 2, aggressive: 0, pressured: 0, folded: 0 },
+    p1: { dealt: 2, voluntary: 0, acted: 2, aggressive: 0, pressured: 0, folded: 0 },
+    p2: { dealt: 2, voluntary: 0, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
   });
   expect(first).toEqual(snapshot);
   expect(second).not.toBe(first);
@@ -151,7 +154,7 @@ test("an inherited name is nobody to either reading, and a player like any other
   );
   const reads = observe(observe({}, play(odd, "c", "f", "x")), play(odd, "f", "f"));
   for (const name of ["__proto__", "toString", "constructor"]) expect(Object.hasOwn(reads, name)).toBe(true);
-  expect(reads["__proto__"]).toEqual({ dealt: 2, voluntary: 1, acted: 2, aggressive: 0 });
+  expect(reads["__proto__"]).toEqual({ dealt: 2, voluntary: 1, acted: 2, aggressive: 0, pressured: 0, folded: 0 });
   // (3.6 + 1) / 14
   expect(vpipOf(reads, "__proto__")).toBeCloseTo(4.6 / 14, 10);
 });
@@ -390,6 +393,117 @@ test("every extreme of looseness, attentiveness and the read still decides legal
           expect(isLegal(v.legal, d.action)).toBe(true);
           expect(Number.isInteger(d.thinkMs) && d.thinkMs >= 0).toBe(true);
         }
+      }
+    }
+  }
+});
+
+/**
+ * Seat 0 on the flop, checked to by seat 2 after seat 1 folded preflop, so there is one live opponent
+ * and `canBluff` is open. K-Q on 9-4-2 rainbow is nothing and draws to nothing, 0.15, well under the
+ * 0.405 raise bar at looseness 0.5, and there is no bet to answer, so the bar and the read on it are
+ * out of the picture and the only thing deciding is the bluff roll. `decide` draws twice here, the
+ * think time and then the bluff, and seed 5's second draw is 0.772743: at `bluff` 0.7 that roll
+ * refuses the bluff on its own, clears 0.7 * 1.4 = 0.98 when the live field reads as folders, and
+ * stays refused at 0.7 * 0.6 = 0.42 when it reads as callers. Both directions decide the spot.
+ */
+const checkedTo = () =>
+  play(start([2_300, 2_300, 2_300], ["Kc Qd", "Ah Kh", "Jc Td"], "9s 4c 2d", 1), "f", "c", "x", "x");
+
+const bluffer = (attentiveness: number, bluff = 0.7): Profile =>
+  ({ id: "b", looseness: 0.5, aggression: 0, bluff, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness });
+
+/** The bluff spot's own rng: seed 5, whose second draw is the roll the comment above is written on. */
+const bluffs = (state: HandState, profile: Profile, reads: Reads) =>
+  decide(profile, playerView(state, 0), seededRng(5), reads).action.type;
+
+/** 48 of 48 folds is (6 + 48) / 60 = 0.9, none of 48 is 6 / 60 = 0.1, and a seat never pressured is 0.5. */
+const FOLDS: Read = { ...emptyRead(), pressured: 48, folded: 48 };
+const CALLS: Read = { ...emptyRead(), pressured: 48, folded: 0 };
+/** Seat 2 is the live opponent in both. The table mean is (0.5 + 0.1 + 0.9) / 3 = 0.5 either way. */
+const LIVE_FOLDS = table(emptyRead(), CALLS, FOLDS);
+const LIVE_CALLS = table(emptyRead(), FOLDS, CALLS);
+
+test("pressured decisions are the ones taken with somebody else's bet standing", () => {
+  // seat 2 folds preflop; seat 0 calls the blind, checks the flop with nobody betting, calls seat 1's
+  // bet, checks the turn where the aggressor is reset, and folds the bet there
+  const hand = play(start([15_000, 15_000, 15_000], holes, "9s 4c 2d 7h 3s", 2), "f", "c", "x", "x", "b300", "c", "x", "b400", "f");
+  expect(observe({}, hand)).toEqual({
+    p0: { dealt: 1, voluntary: 1, acted: 5, aggressive: 0, pressured: 2, folded: 1 },
+    p1: { dealt: 1, voluntary: 0, acted: 3, aggressive: 2, pressured: 0, folded: 0 },
+    p2: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
+  });
+});
+
+test("foldToPressureOf shrinks over pressured spots, and a player never seen is the prior", () => {
+  expect(foldToPressureOf({}, "nobody")).toBe(PRIOR_FOLD);
+  expect(foldToPressureOf({}, "nobody")).toBe(0.5);
+  // a seat seen but never put to a decision by a bet is the prior exactly: 6 / 12
+  expect(foldToPressureOf({ a: emptyRead() }, "a")).toBeCloseTo(0.5, 10);
+  // (6 + 12) / 24
+  expect(foldToPressureOf({ a: { ...emptyRead(), pressured: 12, folded: 12 } }, "a")).toBeCloseTo(0.75, 10);
+  // the two the bluff spot relies on being exact
+  expect(foldToPressureOf({ a: FOLDS }, "a")).toBeCloseTo(0.9, 10);
+  expect(foldToPressureOf({ a: CALLS }, "a")).toBeCloseTo(0.1, 10);
+  for (const name of ["constructor", "toString", "__proto__"]) {
+    expect(foldToPressureOf({}, name)).toBe(PRIOR_FOLD);
+    expect(foldToPressureOf(LIVE_FOLDS, name)).toBe(PRIOR_FOLD);
+  }
+});
+
+test("a field that folds more than the room is bluffed more, and one that calls is bluffed less", () => {
+  const spot = checkedTo();
+  expect(spot.toAct).toBe(0);
+  expect(spot.currentBet).toBe(0);
+
+  expect(bluffs(spot, bluffer(0), LIVE_FOLDS)).toBe("check");
+  expect(bluffs(spot, bluffer(1), LIVE_FOLDS)).toBe("bet");
+  expect(bluffs(spot, bluffer(1), LIVE_CALLS)).toBe("check");
+  // and the read is a multiplier on the bot's own knob, never a bluff of its own
+  for (const reads of [LIVE_FOLDS, LIVE_CALLS, {}]) {
+    for (const attentiveness of [0, 0.5, 1]) expect(bluffs(spot, bluffer(attentiveness, 0), reads)).toBe("check");
+  }
+});
+
+test("the bluff scale is a bounded multiplier, and 1 wherever the field reads like the room", () => {
+  const view = playerView(checkedTo(), 0);
+  expect(bluffScaleOf(bluffer(1), view, {})).toBe(1);
+  expect(bluffScaleOf(bluffer(0), view, LIVE_FOLDS)).toBe(1);
+  // 1 + 1 * (0.9 - 0.5) and 1 + 1 * (0.1 - 0.5), both inside the clamps
+  expect(bluffScaleOf(bluffer(1), view, LIVE_FOLDS)).toBeCloseTo(1.4, 10);
+  expect(bluffScaleOf(bluffer(1), view, LIVE_CALLS)).toBeCloseTo(0.6, 10);
+  // a live seat two tenths off the room moves the scale by its deviation and stays off both clamps:
+  // 36 of 48 folds is (6 + 36) / 60 = 0.7 against a table mean of (0.5 + 0.5 + 0.7) / 3
+  const near: Read = { ...emptyRead(), pressured: 48, folded: 36 };
+  const mild = bluffScaleOf(bluffer(1), view, table(emptyRead(), emptyRead(), near));
+  expect(mild).toBeGreaterThan(0.5);
+  expect(mild).toBeLessThan(1.5);
+  expect(mild).toBeCloseTo(1 + (0.7 - 1.7 / 3), 10);
+  // the clamps hold against a record no table could produce
+  const extreme = { p0: CALLS, p1: CALLS, p2: { ...emptyRead(), pressured: 4_000, folded: 4_000 } };
+  expect(bluffScaleOf(bluffer(1), view, extreme)).toBe(1.5);
+  const inverted = { p0: FOLDS, p1: FOLDS, p2: { ...emptyRead(), pressured: 4_000, folded: 0 } };
+  expect(bluffScaleOf(bluffer(1), view, inverted)).toBe(0.5);
+});
+
+test("the scale is finite with no live opponent, and every record leaves it inside the clamps", () => {
+  // seat 1 folded and seat 2 shoved the river, so no opponent is active: the branch canBluff closes,
+  // and the scale over an empty field is still a number
+  const allIn = play(
+    start([2_300, 2_300, 2_300], ["Kc Qd", "Ah Kh", "Jc Td"], "9s 4c 2d 7h 3s", 1),
+    "f", "c", "x", "x", "x", "x", "x", "b2200",
+  );
+  expect(allIn.seats[2]?.status).toBe("allIn");
+  const view = playerView(allIn, 0);
+  expect(view.seats.filter((s) => s.index !== 0 && s.status === "active").length).toBe(0);
+  expect(bluffScaleOf(bluffer(1), view, LIVE_FOLDS)).toBe(1);
+
+  for (const state of [checkedTo(), river("8c 8h"), facingRaise(), play(dealt(), "c", "c", "x", "b300")]) {
+    const v = playerView(state, state.toAct);
+    for (const reads of [...EVERY_READ, LIVE_FOLDS, LIVE_CALLS]) {
+      for (const attentiveness of [0, 1]) {
+        const scale = bluffScaleOf(bluffer(attentiveness), v, reads);
+        expect(Number.isFinite(scale) && scale >= 0.5 && scale <= 1.5).toBe(true);
       }
     }
   }

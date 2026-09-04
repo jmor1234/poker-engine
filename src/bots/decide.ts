@@ -3,7 +3,7 @@ import { evaluate } from "../evaluate.ts";
 import type { Rng } from "../rng.ts";
 import type { Action, LegalActions, PlayerView, PublicSeat } from "../types.ts";
 import type { Profile } from "./profile.ts";
-import { AGGRESSION_WEIGHT, aggressionOf, READ_WEIGHT, type Reads, vpipOf } from "./reads.ts";
+import { AGGRESSION_WEIGHT, aggressionOf, BLUFF_READ_WEIGHT, foldToPressureOf, READ_WEIGHT, type Reads, vpipOf } from "./reads.ts";
 
 export interface Decision {
   action: Action;
@@ -87,7 +87,7 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
     }
   }
 
-  if (toCall === 0 && legal.bet && s < raiseBar && canBluff(view) && rng.next() < profile.bluff) {
+  if (toCall === 0 && legal.bet && s < raiseBar && canBluff(view) && rng.next() < profile.bluff * bluffScaleOf(profile, view, reads)) {
     const to = size(view, bluffTarget(view, me), legal.bet);
     if (!breaksStackCap(view, me, s, to)) return decision({ type: "bet", to });
   }
@@ -142,6 +142,23 @@ export function readShiftOf(profile: Profile, view: PlayerView, reads: Reads): n
   const deviation = (of: (reads: Reads, playerId: string) => number) =>
     view.seats.reduce((total, s) => total + of(reads, s.playerId), 0) / view.seats.length - of(reads, bettor);
   return profile.attentiveness * (READ_WEIGHT * deviation(vpipOf) + AGGRESSION_WEIGHT * deviation(aggressionOf));
+}
+
+/**
+ * What the read does to this bot's own bluff frequency, as a multiplier on its `bluff` knob. The
+ * reading is on the players who would have to fold, the opponents still active, which is the set
+ * `canBluff` already gates on: an all-in seat cannot be bluffed and a folded one is not there. They
+ * are measured against the whole table the same way the bar's readings are, so a room where everyone
+ * folds alike is no reason to fire more, and a bot with `bluff` 0 still never bluffs whatever it
+ * reads. Clamped, so no field can double a bot's bluffing or switch it off.
+ */
+export function bluffScaleOf(profile: Profile, view: PlayerView, reads: Reads): number {
+  const live = view.seats.filter((s) => s.index !== view.seat && s.status === "active");
+  if (live.length === 0) return 1;
+  const mean = (seats: readonly PublicSeat[]) =>
+    seats.reduce((total, s) => total + foldToPressureOf(reads, s.playerId), 0) / seats.length;
+  const scale = 1 + BLUFF_READ_WEIGHT * profile.attentiveness * (mean(live) - mean(view.seats));
+  return Math.min(Math.max(scale, 0.5), 1.5);
 }
 
 /** Uniform over legal action types, biased toward min and max sizes to exercise side pots. Test driver. */
