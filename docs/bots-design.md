@@ -642,6 +642,101 @@ values, which is what the knob means: Mel notices, Sam does not.
   has to answer. `Read` is back to six fields, `observe` reads no card at all, and total
   card-blindness comes back with it.
 
+### The oracle for adaptation
+
+Every behavioural oracle for the reads has been a profile hero: the same brain with extreme knobs,
+seated against a room as authored and against the same room with every attentiveness forced to 0. The
+maniac is the case that history is written on. He was worth 73.45 BB/100 of gap when a read was a
+shift on the bar, 6.34 once the widths took it over, and 2.48 with a standard deviation of 4.30 once
+the bar answered to pot odds, which is a gap six seeds cannot tell from zero. The reason is under "The
+bar answers to pot odds" and it is not a bug in the reads: a maniac runs this brain too, so he answers
+to the same prices the room does, and a width cannot represent a range wider than every hand. A
+competent brain is not exploitable enough for a room's reads to show up over the noise, whatever its
+knobs are set to.
+
+So the honest oracle is a hero who is not a player at all. `test/bots/patterns.ts` holds three scripts
+and `test/bots/simulate.ts` seats one: `simulateTable` takes an optional `scripted` map from seat
+index to `(view) => Action`, and that seat's action comes from its script with a think time of 0. It
+is a seat in every other way, dealt in, observed by `observe`, re-buying when it busts and counted in
+the stats, so what the attentive room takes off it over the unread room is exactly what its reads
+bought. Each script reads `view.legal` and nothing else, so none of them can act illegally, and one of
+check and call is always legal, which is why a script's trailing fold is unreachable.
+
+A pattern that folds everything measures nothing, so each one has to leave money on the streets where
+the reads act:
+
+- `BARRELS` bets the minimum on every postflop street he can, calls anything, and never raises or
+  folds. He is the thing `widthOf` narrows on: a bet count that climbs with no hand behind it. He
+  reaches showdown, and he cannot start a raise war, so the money stays where the reads are.
+- `STATION` checks when he can and calls when he cannot, and does nothing else. He floors the fold
+  read.
+- `FOLDER` calls one preflop bet, folds to a re-raise, and postflop checks when he can and folds to
+  any bet. He enters pots so the fold read has pots to work on, and gives them up so it reads near 1.
+
+`scripts/pattern-study.ts [hero] [hands] [seeds] [rung]`, defaults `all 20000 6 nosebleeds`, seats
+each pattern against the room as authored and against the same room at attentiveness 0, per seed, and
+prints both lines, the gap (unread minus attentive, so a positive gap means the attentive room takes
+more), the mean, the standard deviation and the lowest seed, with the hero's preflop and postflop
+all-in rates and his showdown rate as the sanity columns. Each hero's absolute line against the
+attentive room is the other sanity check, that the room plays soundly against a pattern: a barreler
+with any two should lose heavily, a station should lose, a folder should lose slowly.
+
+Predictions, written down before the runs, as sign and mechanism, with no floor on any of them:
+
+- `BARRELS`: the attentive room takes more. His VPIP reads 1, so to an attentive seat his width is
+  `0.6 ^ bets` scaled by `1 / POPULATION_VPIP` and clamped at 1, where the unread room narrows him to
+  `0.6 ^ bets` from his first bet. The attentive room therefore calls his minimum bets with hands the
+  unread room folds. Width clamps at 1, so the differential appears only where the unread width is
+  under 1, which is on every bet.
+- `STATION`: the attentive room takes more. His fold-to-pressure reads near 0, so the attentive room
+  bluffs him at the lower clamp and loses fewer bluffs. Value bets are the same either way.
+- `FOLDER`: the attentive room takes more. His fold-to-pressure reads near 1, so the attentive room
+  bluffs him at the upper clamp and takes pots the unread room checks down. His money at risk is
+  small, so the gap is expected to be small.
+- The control: `BARRELS` at the Kitchen, where attentiveness runs 0 to 0.2, has a gap inside the
+  noise.
+
+The numbers, six 20000-hand seeds per row, the hero scripted in seat 0 with stacks carrying and every
+seat re-buying (2026-09-04, commit 57e6075). The unread column is the same room with every
+attentiveness forced to 0, and the gap is unread minus attentive:
+
+| hero | room | attentive, BB/100 | unread, BB/100 | gap, BB/100 |
+|---|---|---|---|---|
+| `BARRELS` | Nosebleeds | -1583.22, sd 28.19 | -1508.71 | 74.52, sd 99.19, lowest -52.57 |
+| `STATION` | Nosebleeds | -2119.74, sd 50.76 | -2114.40 | 5.33, sd 53.86, lowest -64.11 |
+| `FOLDER` | Nosebleeds | -193.15, sd 0.95 | -194.00 | -0.85, sd 0.75, lowest -1.72 |
+| `BARRELS` | Kitchen | -1220.76, sd 100.89 | -1250.74 | -29.98, sd 139.54, lowest -202.03 |
+
+The sanity checks pass. Every pattern loses heavily to the room it sits in, in the order the patterns
+predict: the barreler -1583 BB/100, the station -2120, the folder -193, and the folder loses slowly
+because he is the only one who does not pay off. The sanity columns say the patterns are the patterns:
+`BARRELS` reaches showdown 83% of hands and is all in preflop 10.5% and postflop 3.5%, `STATION` shows
+down 94%, `FOLDER` shows down 7% and never puts his last chip in after the flop.
+
+The gaps do not. `BARRELS` held its sign on the mean, 74.52 BB/100, and its standard deviation across
+seeds is 99.19 with one seed negative, so six seeds cannot tell it from zero. `STATION` is 5.33 with a
+standard deviation of 53.86, which is zero; the prediction failed to show. The Kitchen control held:
+-29.98 with a standard deviation of 139.54 is inside the noise, as predicted, though a control that
+wide would have hidden a real effect too.
+
+`FOLDER` is the one gap outside its own noise, and its sign is the opposite of the prediction: -0.85
+with a standard deviation of 0.75, every seed at or below 0.1, so the unread room takes slightly more
+off him than the attentive one. It is a fifth of a percent of his -193 line, the mechanism is not
+established, and nothing is promoted on a sign nobody predicted.
+
+What the four rows say together is about the measurement and not about the reads. A pattern this
+exploitable busts and re-buys constantly, and the mean pot with one at the table runs from 50 big
+blinds (`FOLDER`) to 400 and 800 (`BARRELS` and `STATION`), so one seed's win rate swings by more than
+anything the reads could be worth. Making the hero exploitable also made the measurement loud. The
+next increment has to cut that variance, with a pattern that risks less or with a measurement narrower
+than the whole win rate, before any of these gaps can carry a floor.
+
+Nothing measured here is asserted in the suite. A case enters `test/` only after it has shown a real
+gap, in a second and separate commit, with a floor authored from that case's own distribution, at
+least one standard deviation under the lowest seed it was measured on, in its own test file. A band
+moved to fit a regression protects nothing, which is why the maniac case is left failing rather than
+re-based.
+
 ## The ladder's casts
 
 The lobby made the ladder real and left every rung seating the same five regulars, so climbing was plumbing, not yet a climb. Overview 5.2 and 5.3: each tier is its own room with its own faces, and difficulty is the subtraction of flaws from the one brain. This increment gives every table its own cast of five. Overview asks for eight per tier with five drawn per sitting; five fixed per table is the smallest thing that makes each room a different room, and rotation is a later increment that adds members, not mechanism. Sections A to H above are shipped and untouched here: the brain never learned about tables.

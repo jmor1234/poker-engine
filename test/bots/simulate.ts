@@ -4,7 +4,15 @@ import type { Profile } from "../../src/bots/profile.ts";
 import { observe, type Reads } from "../../src/bots/reads.ts";
 import { apply, startHand } from "../../src/reducer.ts";
 import { seededRng } from "../../src/rng.ts";
+import type { Action, PlayerView } from "../../src/types.ts";
 import { playerView } from "../../src/view.ts";
+
+/**
+ * A seat that plays a fixed pattern instead of thinking. The oracle for adaptation: a hero who is a
+ * pattern and nothing else, so what the attentive room takes off him over the unread room is exactly
+ * what its reads bought. The scripts are in `test/bots/patterns.ts`.
+ */
+export type Script = (view: PlayerView) => Action;
 
 /** The sixth seat, standing in for the hero so the table is full. Middle of the road on every knob. */
 export const GUEST: Profile = {
@@ -92,13 +100,21 @@ const add = (a: number[], i: number, x = 1) => {
   a[i] = at(a, i) + x;
 };
 
-/** `simulate` plus the table-level numbers, which need the same run to produce. */
+/**
+ * `simulate` plus the table-level numbers, which need the same run to produce.
+ *
+ * `scripted` replaces a seat's brain with a script, by seat index: that seat's action comes from the
+ * script and its think time is 0. Everything else about it is a seat like any other. It posts blinds,
+ * is observed by `observe` and read by everyone, re-buys on a carrying run and appears in the stats,
+ * so it still needs a `Profile` entry for its id.
+ */
 export function simulateTable(
   profiles: readonly Profile[],
   hands: number,
   seed: number,
   stack = 15_000,
   carry = false,
+  scripted?: ReadonlyMap<number, Script>,
 ): { rows: SeatStats[]; table: TableStats } {
   const deal = seededRng(seed);
   const brain = seededRng(seed + 0x9e3779b9);
@@ -141,7 +157,9 @@ export function simulateTable(
       const preflop = s.street === "preflop";
       const seat = s.toAct;
       if (preflop && s.currentBet > bigBlind) faced[seat] = true;
-      const d = decide(hot[seat] as Profile, playerView(s, seat), brain, reads);
+      const view = playerView(s, seat);
+      const script = scripted?.get(seat);
+      const d = script ? { action: script(view), thinkMs: 0 } : decide(hot[seat] as Profile, view, brain, reads);
       thought[seat] = (thought[seat] as number) + d.thinkMs;
       decisions[seat] = (decisions[seat] as number) + 1;
       if (preflop && d.action.type !== "fold" && d.action.type !== "check") {
