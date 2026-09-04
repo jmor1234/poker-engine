@@ -259,11 +259,10 @@ test("the two readings are added, each at full strength, and never averaged", ()
   const both = table({ ...MID, acted: 8, aggressive: 0 }, { ...LOW, acted: 8, aggressive: 0 }, { ...HIGH, acted: 48, aggressive: 48 });
   expect(readShiftOf(bot(1), view, both)).toBeCloseTo(-0.24, 10);
 
-  // and each term is its own weight on its own deviation, asserted against the constant each one
-  // imports rather than against the number it currently has. Both records deviate by the same -0.4,
-  // so a retune of one weight alone lands here; while both sit at 0.3 the two values are equal and a
-  // swap of the two terms is not something a value can tell apart, which is what the record above,
-  // deviating on both at once, is for
+  // and each term is its own weight on its own deviation. The literal -0.12 assertions above are the
+  // oracle; these two only restate each term as its own imported constant times the deviation, so a
+  // reader can see which weight owns which reading. With both weights at 0.3 a swap of the two terms is
+  // not something a value can tell apart.
   expect(readShiftOf(bot(1), view, LOOSE_BETS_2)).toBeCloseTo(READ_WEIGHT * -0.4, 10);
   expect(readShiftOf(bot(1), view, FIRES_BETS_2)).toBeCloseTo(AGGRESSION_WEIGHT * -0.4, 10);
 });

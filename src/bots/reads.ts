@@ -32,12 +32,14 @@ export type Reads = Readonly<Record<string, Read>>;
 /** What a stranger does. The prior a read starts from and shrinks back toward. */
 export const POPULATION_VPIP = 0.3;
 /**
- * How often a stranger's decision is a bet or a raise. Measured over this game's own population
- * rather than guessed (2026-09-04, 3000 hands on seed 1, the mean over a room's five bots): 0.32 at
- * the Kitchen and 0.64 at the Nosebleeds, whose rounded mean is what a stranger here is.
+ * How often a stranger's decision is a bet or a raise. Measured once on this game's own population
+ * (2026-09-04, commit eb73c26, 3000 hands on seed 1, the mean over a room's five bots, by a scratch
+ * script that is not in the repo): 0.32 at the Kitchen and 0.64 at the Nosebleeds, rounded mean. A cast
+ * retune should re-measure it the same way; every use is relative, so being off slows a read and
+ * does not point it anywhere.
  */
 export const PRIOR_AGGRESSION = 0.5;
-/** How often a stranger folds when somebody else's bet is standing. Measured the same day the same way: 0.57 and 0.73. */
+/** How often a stranger folds when somebody else's bet is standing. Measured once the same way: 0.57 and 0.73, rounded up. */
 export const PRIOR_FOLD = 0.7;
 /**
  * Opportunities of evidence that weigh as much as the prior: hands for the VPIP reading, decisions
