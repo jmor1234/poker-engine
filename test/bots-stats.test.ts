@@ -61,18 +61,21 @@ test("Sam goes to showdown more than anyone else at the table", () => {
 });
 
 /**
- * The one aggregate band draws brought, re-measured under relative strength. Betting and calling
- * draws puts money in, and so does a grade that keeps medium hands in a pot they are ahead in: the
- * mean pot read 22.1 BB before draws, 25.0 after, and 28.7 on the six seeds 1 to 6 under relative
- * strength (26.80 to 29.84, standard deviation 1.16, against 25.19 to 26.40 for the same six seeds
- * under the ladder). The band is four standard deviations either side, rounded out; it still
- * excludes the pre-draws brain on one side and a grade that ran away on the other, and a retune that
- * moves it is re-read, like the bands above.
+ * The one aggregate band draws brought, re-measured every time the grade changes. The mean pot read
+ * 22.1 BB before draws, 25.0 after, 28.7 under relative strength at width 1, and 22.23 now that the
+ * widths carry the reads (21.01 to 23.45 on the six seeds 1 to 6, standard deviation 0.94). A bet
+ * narrows what the bettor represents, so a hand is graded against a stronger range than a random one
+ * and more medium hands give up: smaller pots are what that has to mean, and the six-seed spread is
+ * a fifth of the move.
+ *
+ * The band is four standard deviations either side, rounded out. What it catches is a grade that ran
+ * away or a room that stopped playing; it no longer separates the pre-draws brain, whose mean pot
+ * this one happens to sit beside, and the shape tests above are what tell those two apart.
  */
 test("the pot is a real pot, and no grade runs away with it", () => {
   const pot = run().table.meanPot / run().table.bigBlind;
-  expect(pot).toBeGreaterThan(24);
-  expect(pot).toBeLessThan(34);
+  expect(pot).toBeGreaterThan(18);
+  expect(pot).toBeLessThan(26);
 });
 
 test("tilt is live at the table: Yuki plays hot hands, Mel almost never does", () => {

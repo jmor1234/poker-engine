@@ -46,10 +46,6 @@ export const PRIOR_FOLD = 0.7;
  * for the aggression one, since decisions do not come one per hand and each reading counts its own.
  */
 export const READ_PRIOR_HANDS = 12;
-/** The bar shift at attentiveness 1 for a bettor one whole unit away from the table's own mean. */
-export const READ_WEIGHT = 0.3;
-/** The same, for the aggression reading. Its own weight, added to the VPIP term and never averaged with it. */
-export const AGGRESSION_WEIGHT = 0.3;
 /**
  * How far the fold read moves a bot's own bluff frequency, at attentiveness 1, for a live field one
  * whole unit away from the table's mean. At 1 a field that folds a full unit more than the room
@@ -147,6 +143,9 @@ export function vpipOf(reads: Reads, playerId: string): number {
  * Bets and raises over the decisions where the player stayed in the hand, the standard aggression
  * frequency, shrunk the same way over decisions rather than hands. A player never seen, and an
  * inherited name, read as the prior.
+ *
+ * Observed and not used by the brain: a width takes how loose a seat is, and whether aggression earns
+ * a factor of its own on top of the bet count this hand is a question the numbers have to answer.
  */
 export function aggressionOf(reads: Reads, playerId: string): number {
   return shrink(reads, playerId, PRIOR_AGGRESSION, READ_PRIOR_HANDS, "aggressive", "acted");

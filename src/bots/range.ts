@@ -9,8 +9,8 @@ import { POPULATION_VPIP } from "./reads.ts";
  * bet, not a board-conditioned range: a bet on a flush board does not say "flush", it says "the top
  * part of what this player would have played". That approximation is the whole model, stated once.
  *
- * `strength` uses it at width 1 on every postflop decision; the reads shape the widths in the next
- * increment, and `widthOf` is here waiting for them.
+ * `strength` grades against one width per live opponent, `widthOf(bets, read, attentiveness)`, and
+ * multiplies the shares: every one of them has to be beaten.
  */
 
 /** Bill Chen's published starting hand score, before scaling. Rounded half up, so 7-2o is -1. */
@@ -35,14 +35,20 @@ export const COMBOS = 1326;
  * Where a combo sits in the preflop ordering, best first: the cumulative count through its class over
  * 1326, so aces are 6/1326 and the worst hands are 1. The ordering is Chen plus the same intra-class
  * tie-break the preflop grade uses, low card and suitedness inside a hundredth of a Chen point, which
- * makes it near-injective: width is then continuous rather than a seventeen-step staircase.
+ * cuts the seventeen Chen steps into 101 classes: fine enough for a width to move a range by a few
+ * combos at a time, and not injective. Hands Chen scores alike with the same low card and the same
+ * suitedness stay one class, 2-2 and A-2 offsuit among them; the largest class holds 36 combos.
  *
  * Indexed by both `a * 52 + b` and `b * 52 + a`, so a lookup never has to sort its two cards.
  */
 export const PERCENTILE: Float64Array = buildPercentiles();
 
-/** The preflop order key: Chen, with the tie-break `made` uses preflop, so the two orderings agree. */
-function orderKey(a: Card, b: Card): number {
+/**
+ * The preflop order key: Chen, with the tie-break inside a hundredth of a point. `strength` grades
+ * preflop by this same key over twenty, so the ordering the widths cut and the ordering the bot's own
+ * hand is graded on are one formula in one place.
+ */
+export function orderKey(a: Card, b: Card): number {
   const lo = Math.min(rank(a), rank(b));
   const tie = (((lo - 2) / 12) * 0.9 + (suit(a) === suit(b) ? 0.1 : 0)) / 100;
   return chen(a, b) + tie;
@@ -84,7 +90,7 @@ export interface Combo {
   percentile: number;
 }
 
-/** Every combo a board leaves, ranked on it, sorted by rank ascending, beside the board it is for. */
+/** Every combo a board leaves, ranked on it, beside the board it is for. `relative` scans it linearly. */
 export interface BoardTable {
   board: readonly Card[];
   combos: readonly Combo[];
@@ -116,7 +122,6 @@ export function boardTable(board: readonly Card[]): BoardTable {
       combos.push({ hi, lo, rank: evaluateFast(hand), percentile: PERCENTILE[hi * 52 + lo] as number });
     }
   }
-  combos.sort((x, y) => x.rank - y.rank);
 
   memoKey = key;
   memoTable = { board: sorted, combos };
@@ -129,7 +134,7 @@ export function boardTable(board: readonly Card[]): BoardTable {
  * against a random hand.
  *
  * An empty filtered set throws rather than returning a number nobody can read. It is an invariant and
- * not a fallback: the narrowest width the model uses is `MIN_WIDTH`, which is forty combos, and a
+ * not a fallback: the narrowest width the model uses is `MIN_WIDTH`, which admits 36 combos, and a
  * board plus two hole cards can remove at most a handful of them.
  */
 export function relative(holeRank: HandRank, table: BoardTable, width: number, hole: readonly Card[]): number {
@@ -150,7 +155,7 @@ export function relative(holeRank: HandRank, table: BoardTable, width: number, h
 
 /** Each bet or raise this hand narrows what the seat represents to this much of what it was. */
 export const NARROW = 0.6;
-/** No line ever represents less than this, so a range is never empty and a bot is never certain. */
+/** No line ever represents less than this, so a range is never empty and a bot is never certain. 36 combos. */
 export const MIN_WIDTH = 0.03;
 
 /**

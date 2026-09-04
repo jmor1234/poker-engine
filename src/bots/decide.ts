@@ -3,8 +3,8 @@ import type { Rng } from "../rng.ts";
 import type { Action, LegalActions, PlayerView, PublicSeat } from "../types.ts";
 import { evaluateFast } from "./evaluate-fast.ts";
 import type { Profile } from "./profile.ts";
-import { boardTable, chen, relative } from "./range.ts";
-import { AGGRESSION_WEIGHT, aggressionOf, BLUFF_READ_WEIGHT, foldToPressureOf, READ_WEIGHT, type Reads, vpipOf } from "./reads.ts";
+import { boardTable, orderKey, relative, widthOf } from "./range.ts";
+import { BLUFF_READ_WEIGHT, foldToPressureOf, type Reads, vpipOf } from "./reads.ts";
 
 export interface Decision {
   action: Action;
@@ -61,7 +61,7 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   const legal = view.legal;
   const me = view.seats[view.seat] as PublicSeat;
   const toCall = legal.call ? legal.call.to - me.streetCommitted : 0;
-  const s = strength(view);
+  const s = strength(profile, view, reads);
 
   const price = toCall > 0 ? toCall / (view.pot + toCall) : 0;
   // the share of what is still at risk, so commit stays inside [0, 1]: a seat with as much in as the
@@ -73,12 +73,8 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   const seatShift = POSITION_WEIGHT * profile.position * (behind(view) / Math.max(1, view.seats.length - 1));
   const shift = view.board.length === 0 ? 0 : POSTFLOP_SHIFT;
   const raw = BASE + shift - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift;
-  const clamp = (x: number) => Math.min(Math.max(x, 0), BAR_CAP);
-  const bar = clamp(raw + readShiftOf(profile, view, reads));
-  // the read moves what the bot will call and not what it will raise: a wide bettor is a reason to
-  // pay off lighter, and never a reason to raise thinner into someone who does not fold. A tight
-  // bettor's credit does lift the raise bar with the bar, so a hand the bot cannot call is never raised
-  const raiseBar = Math.max(clamp(raw), bar) + (view.board.length === 0 ? PREFLOP_RAISE_MARGIN : RAISE_MARGIN);
+  const bar = Math.min(Math.max(raw, 0), BAR_CAP);
+  const raiseBar = bar + (view.board.length === 0 ? PREFLOP_RAISE_MARGIN : RAISE_MARGIN);
 
   const marginal = Math.abs(s - bar) < MARGINAL || Math.abs(s - raiseBar) < MARGINAL;
   const thinkMs = Math.round(400 + 1200 * profile.pace + rng.int(300) + (marginal ? rng.int(3000 * profile.pace) : 0));
@@ -125,29 +121,6 @@ export function behind(view: PlayerView): number {
   return count;
 }
 
-/**
- * How far the read moves this bot's bar. The read is on one player, the seat that made the last bet
- * or raise on this street, because that is the seat whose money the bot has to answer. No bet faced
- * means nothing to read, so an unopened or limped preflop pot and a checked-around street are 0; so
- * is a street the bot itself opened, since being re-raised puts someone else in the aggressor's seat.
- * The aggressor is measured against the whole table, this bot included, because the table's norm is
- * everyone at it and a read is about who deviates from the room rather than about the room's own
- * level: where everyone plays alike the shift is 0 whatever that level is. An aggressor looser than
- * the table lowers the bar, a tighter one raises it.
- *
- * Two readings, each its own term added to the other and never averaged with it: how often the
- * bettor enters a pot, and how often their decisions are bets and raises. A player who enters few
- * pots but fires at every one of them reads as a bettor to call lighter, which the first reading
- * alone cannot see.
- */
-export function readShiftOf(profile: Profile, view: PlayerView, reads: Reads): number {
-  const aggressor = view.aggressor;
-  if (aggressor === undefined || aggressor === view.seat) return 0;
-  const bettor = (view.seats[aggressor] as PublicSeat).playerId;
-  const deviation = (of: Reading) => meanRead(view.seats, reads, of) - of(reads, bettor);
-  return profile.attentiveness * (READ_WEIGHT * deviation(vpipOf) + AGGRESSION_WEIGHT * deviation(aggressionOf));
-}
-
 /** One reading of one player, the shape every reading in `reads.ts` has. */
 type Reading = (reads: Reads, playerId: string) => number;
 
@@ -187,20 +160,29 @@ export function randomAction(legal: LegalActions, rng: Rng): Action {
 
 /**
  * The hand's grade, 0..1. Preflop it is Chen (section B). Postflop it is the chance the hand is
- * ahead of everyone still in: the share of a random hand it beats on this board, raised to the
- * number of live opponents, because each of them has to be beaten and the shares multiply. On the
- * flop and the turn a hand under a straight adds what it can still draw to, `r + (1 - r) * equity`:
- * behind now, it gets there by the river that often. The two compose as probabilities rather than
- * being maxed, because "ahead" and "improves from behind" are disjoint.
+ * ahead of everyone still in: for each live opponent, the share of what that seat's line represents
+ * that the hand beats on this board, multiplied together, because every one of them has to be beaten.
+ * The width per opponent is `widthOf(bets, vpip read, attentiveness)`: how many bets and raises that
+ * seat has made this hand, scaled by how loose this bot reads it. A bot with attentiveness 0, and a
+ * seat nobody has a read on, use the bet count alone. On the flop and the turn a hand under a
+ * straight adds what it can still draw to, `r + (1 - r) * equity`: behind now, it gets there by the
+ * river that often. The two compose as probabilities rather than being maxed, because "ahead" and
+ * "improves from behind" are disjoint.
  */
-export function strength(view: PlayerView): number {
+export function strength(profile: Profile, view: PlayerView, reads: Reads = {}): number {
   const board = view.board.length;
   if (board === 0) return preflopGrade(view.holeCards);
 
   const hole = view.holeCards;
   const mine = evaluateFast([hole[0] as Card, hole[1] as Card, ...view.board]);
-  const live = view.seats.filter((s) => s.index !== view.seat && s.status !== "folded").length;
-  const ahead = relative(mine, boardTable(view.board), 1, hole) ** Math.max(1, live);
+  const table = boardTable(view.board);
+  const live = view.seats.filter((s) => s.index !== view.seat && s.status !== "folded");
+  // an empty product is 1, which would read as the nuts; nobody left to beat is not a spot the
+  // reducer puts a bot in, and one random hand is the honest reading of it if it ever does
+  let ahead = live.length === 0 ? relative(mine, table, 1, hole) : 1;
+  for (const s of live) {
+    ahead *= relative(mine, table, widthOf(view.bets[s.index] as number, vpipOf(reads, s.playerId), profile.attentiveness), hole);
+  }
   if ((board !== 3 && board !== 4) || mine >> 20 >= STRAIGHT) return ahead;
   return ahead + (1 - ahead) * equity(outs(hole, view.board), board);
 }
@@ -208,14 +190,10 @@ export function strength(view: PlayerView): number {
 /**
  * Preflop: Bill Chen's score over twenty, floored at zero, plus a fraction of a Chen point so two
  * hands on the same integer are still ordered. Nothing on the board yet, so there is no range to be
- * relative to; the ordering is the range.
+ * relative to; the ordering is the range, and `orderKey` is that ordering, the one the widths cut.
  */
 function preflopGrade(hole: readonly Card[]): number {
-  const a = hole[0] as Card;
-  const b = hole[1] as Card;
-  const lo = Math.min(rank(a), rank(b));
-  const tie = (((lo - 2) / 12) * 0.9 + (suit(a) === suit(b) ? 0.1 : 0)) / 100;
-  return Math.max(0, (chen(a, b) + tie) / 20);
+  return Math.max(0, orderKey(hole[0] as Card, hole[1] as Card) / 20);
 }
 
 /** The chance a count of outs gets there: two cards to come on the flop, one on the turn. */

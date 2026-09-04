@@ -65,17 +65,22 @@ test("step drives every bot turn of a seeded hand to completion", () => {
 });
 
 /**
- * The reads reach the brain. Seat 1 faces a raise to 300 from seat 0 at 2300 chip stacks, where the
- * bar is 0.418492 and its K-J offsuit grades 0.350338: a fold. Reading the raiser at 0.9 against a
- * table mean of 0.5 takes 0.12 off the bar, and the same seat calls. A `step` that dropped its fourth
- * argument would fold in both.
+ * The reads reach the brain. Seat 1 on the river, heads up against seat 2 after seat 0 folded, facing
+ * a 500 bet into a pot of 200 at 2300 chip stacks: the bar is 0.688030. Seat 2 has made one bet, so
+ * with no read on it that bet represents the top 60% of hands and second pair beats 0.6446 of them, a
+ * fold; read at 0.9 it represents everything, 0.6 * (0.9 / 0.3) clamped to 1, and the same second pair
+ * beats 0.7222 and calls. A `step` that dropped its fourth argument would fold in both.
  */
 test("step hands its reads to the brain", () => {
-  const state = play(start([2_300, 2_300, 2_300], ["Ah Ad", "Kh Jd", "7s 2c"], "", 0), "r300");
+  const state = play(
+    start([2_300, 2_300, 2_300], ["Ah Kh", "9c 8d", "Qc Jd"], "Kd 9s 4c 2h 3s", 2),
+    "c", "f", "x", "x", "x", "x", "x", "x", "b500",
+  );
   expect(state.toAct).toBe(1);
+  expect(state.board.length).toBe(5);
 
   const profile: Profile = { id: "b", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 1 };
-  const reads: Reads = { p0: { ...emptyRead(), dealt: 72, voluntary: 72 }, p1: { ...emptyRead(), dealt: 20, voluntary: 14 }, p2: { ...emptyRead(), dealt: 60, voluntary: 0 } };
+  const reads: Reads = { p2: { ...emptyRead(), dealt: 72, voluntary: 72 } };
   const acted = (r?: Reads) => {
     const next = step(state, [profile], seededRng(7), r);
     if (next.kind !== "bot") throw new Error(`expected a bot turn, got ${next.kind}`);

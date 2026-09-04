@@ -77,6 +77,18 @@ test("the preflop percentile runs from the aces to the worst hand there is", () 
   expect(PERCENTILE[0 * 52 + 4]).toBe(PERCENTILE[4 * 52 + 0]);
 });
 
+test("the ordering is 101 classes, and the narrowest width the model uses admits 36 combos", () => {
+  const all = ordered().map((c) => percentileOf(c.a, c.b));
+  // Chen's seventeen scores cut by the low card and suitedness. Not injective, and the doc says so:
+  // 2-2 and A-2 offsuit are both Chen 5 with a deuce as the low card, so nothing separates them
+  expect(new Set(all).size).toBe(101);
+  expect(percentileOf(...two("2c 2d"))).toBe(percentileOf(...two("Ac 2d")));
+
+  // the count `relative`'s throw is an invariant rather than a fallback because of: 36 combos survive
+  // MIN_WIDTH, and a board plus two hole cards can take at most a handful of them
+  expect(all.filter((p) => p <= MIN_WIDTH).length).toBe(36);
+});
+
 test("the ordering is the one the preflop grade already used", () => {
   const p = (hand: string) => percentileOf(...two(hand));
   // better hands sit lower, and suitedness and the low card break the ties Chen leaves
@@ -88,7 +100,7 @@ test("the ordering is the one the preflop grade already used", () => {
   expect(p("Ah Kh")).toBe(p("As Ks"));
 });
 
-test("a board table holds every combo the board leaves, ranked by the engine and sorted", () => {
+test("a board table holds every combo the board leaves, ranked by the engine", () => {
   for (const board of ["Kd 8c 3h", "Kd 8c 3h Qs", "Kd 8c 3h Qs 2d"]) {
     const b = cards(board);
     const table = boardTable(b);
@@ -96,14 +108,11 @@ test("a board table holds every combo the board leaves, ranked by the engine and
     expect(table.board).toEqual([...b].sort((x, y) => x - y));
 
     const seen = new Set<string>();
-    let previous = -1;
     for (const c of table.combos) {
       expect(b.includes(c.hi) || b.includes(c.lo)).toBe(false);
       expect(c.hi).toBeGreaterThan(c.lo);
       expect(c.rank).toBe(evaluate([c.hi, c.lo, ...b]));
       expect(c.percentile).toBe(percentileOf(c.hi, c.lo));
-      expect(c.rank).toBeGreaterThanOrEqual(previous);
-      previous = c.rank;
       seen.add(`${c.hi}:${c.lo}`);
     }
     expect(seen.size).toBe(table.combos.length);

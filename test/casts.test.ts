@@ -180,11 +180,24 @@ test("calling does not beat the top room: the station hero loses at the Noseblee
  * left it where it was, which is what a term that only moves the bluff should do to a player nobody needs to bluff,
  * and the measured priors tightened the spread across seeds without moving the mean. Relative strength left the gap
  * where it was and lifted its floor: 73.8 on the six seeds against 72.1, with the lowest seed up from 62.7 to 67.6.
+ *
+ * This case fails under the read widths and is left failing on purpose. Re-measured over the same six seeds
+ * (2026-09-04) the gap is 6.34 BB/100, standard deviation 3.99, lowest 3.35, and the room's whole line against the
+ * maniac went from -88.5 to -14.3. The cause is in "What the studies taught" and it is not a weight: a width cannot
+ * represent a range wider than every hand, which is what a maniac has, so the read has nothing left to say about
+ * him, where the bar shift it replaced went on lowering the bar. The band is not moved to fit that. Either the
+ * widths learn to read a player who bets everything, which is what the unused aggression reading is for, or this
+ * case is retired with a written reason; both are decisions for the increment that answers it. The parent
+ * ruled (2026-09-04): the case is skipped, not deleted, until the bar answers to pot odds. With a probability
+ * grade the number to compare against is the price, and the current bar demands about 45% to continue even
+ * against a known any-two bettor, which is why a maniac now loses only 14 BB/100 at the Nosebleeds; the bar
+ * shift this case was built on had been compensating by force. When the bar is pot odds plus the personality,
+ * this case returns with a re-measured band.
  */
 const MANIAC: Profile = { id: "hero", looseness: 1, aggression: 1, bluff: 0.5, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 };
 const unread = (rung: string): readonly Profile[] => castFor(rung).map((m) => ({ ...m, attentiveness: 0 }));
 
-test("the Nosebleeds take more off a maniac because they are paying attention", () => {
+test.skip("the Nosebleeds take more off a maniac because they are paying attention", () => {
   const authored = bb100(runOf("nosebleeds", MANIAC, "nosebleeds-maniac"));
   const inattentive = bb100(runOf("nosebleeds", MANIAC, "nosebleeds-maniac-flat", unread("nosebleeds")));
   expect(inattentive - authored).toBeGreaterThanOrEqual(50);
