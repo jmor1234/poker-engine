@@ -1,6 +1,6 @@
 import { bluffScaleOf, decide, readShiftOf } from "../../src/bots/decide";
 import type { Profile } from "../../src/bots/profile";
-import { aggressionOf, emptyRead, foldToPressureOf, observe, POPULATION_VPIP, PRIOR_AGGRESSION, PRIOR_FOLD, type Read, type Reads, vpipOf } from "../../src/bots/reads";
+import { AGGRESSION_WEIGHT, aggressionOf, emptyRead, foldToPressureOf, observe, POPULATION_VPIP, PRIOR_AGGRESSION, PRIOR_FOLD, type Read, READ_WEIGHT, type Reads, vpipOf } from "../../src/bots/reads";
 import { dealHand } from "../../src/reducer";
 import { seededRng } from "../../src/rng";
 import { isLegal } from "../../src/rules";
@@ -24,35 +24,39 @@ const LOOSE: Reads = { p1: { ...emptyRead(), dealt: 72, voluntary: 72 }, p2: { .
 const TIGHT: Reads = { p1: { ...emptyRead(), dealt: 60, voluntary: 0 }, p2: { ...emptyRead(), dealt: 60, voluntary: 0 } };
 
 test("a blind that folded is dealt in and not voluntary; a caller and a raiser both are", () => {
-  // every seat acted once: the call, the fold and the big blind's check. Only the raise is aggressive.
+  // the call and the big blind's check are decisions; seat 1's fold is not one, so it is acted 0.
+  // Only the raise below is aggressive.
   const called = play(dealt(), "c", "f", "x");
   expect(observe({}, called)).toEqual({
     p0: { dealt: 1, voluntary: 1, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
-    p1: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
+    p1: { dealt: 1, voluntary: 0, acted: 0, aggressive: 0, pressured: 0, folded: 0 },
     p2: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
   });
 
   // nobody is under pressure in a limped pot: the blinds are not a bet, so neither fold above counts.
-  // Against the raise both blinds are, and both give up: one pressured decision each and a fold in it.
+  // Against the raise both blinds are, and both give up: one pressured decision each and a fold in it,
+  // and neither fold is a decision they acted on, so the raiser is the only seat with one.
   const raised = play(dealt(), "r300", "f", "f");
   expect(observe({}, raised)).toEqual({
     p0: { dealt: 1, voluntary: 1, acted: 1, aggressive: 1, pressured: 0, folded: 0 },
-    p1: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 1, folded: 1 },
-    p2: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 1, folded: 1 },
+    p1: { dealt: 1, voluntary: 0, acted: 0, aggressive: 0, pressured: 1, folded: 1 },
+    p2: { dealt: 1, voluntary: 0, acted: 0, aggressive: 0, pressured: 1, folded: 1 },
   });
 });
 
 /**
  * Button on seat 2, so seat 0 is the small blind and acts first after the flop as well as being the
  * one who raises: seat 0 raises and leads two streets, seat 1 calls twice and folds the turn, seat 2
- * folds preflop. The blinds seats 0 and 1 posted are not decisions, so neither is counted here.
+ * folds preflop. The blinds seats 0 and 1 posted are not decisions, so neither is counted here, and
+ * neither are the two folds: seat 0 is 3 of 3 (the raise, the flop bet, the turn bet), seat 1 is 2 of
+ * 0 (its two calls, with the turn fold left out) and seat 2, whose only action was a fold, is 0 of 0.
  */
 test("decisions are counted on every street, and only bets and raises are aggressive", () => {
   const hand = play(start([15_000, 15_000, 15_000], holes, "9s 4c 2d 7h 3s", 2), "f", "r300", "c", "b400", "c", "b900", "f");
   expect(observe({}, hand)).toEqual({
     p0: { dealt: 1, voluntary: 1, acted: 3, aggressive: 3, pressured: 0, folded: 0 },
-    p1: { dealt: 1, voluntary: 1, acted: 3, aggressive: 0, pressured: 3, folded: 1 },
-    p2: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
+    p1: { dealt: 1, voluntary: 1, acted: 2, aggressive: 0, pressured: 3, folded: 1 },
+    p2: { dealt: 1, voluntary: 0, acted: 0, aggressive: 0, pressured: 0, folded: 0 },
   });
 });
 
@@ -75,10 +79,11 @@ test("hands accumulate, and the reads handed in are never mutated", () => {
   const snapshot = structuredClone(first);
   const second = observe(first, play(dealt(), "f", "f"));
 
-  // the second hand ends before the big blind ever acts, so seat 2 has one decision to seat 0's two
+  // the second hand is two folds and ends before the big blind ever acts, so it adds no decision to
+  // anyone: what is left is the first hand's call and check, one each to seats 0 and 2
   expect(second).toEqual({
-    p0: { dealt: 2, voluntary: 1, acted: 2, aggressive: 0, pressured: 0, folded: 0 },
-    p1: { dealt: 2, voluntary: 0, acted: 2, aggressive: 0, pressured: 0, folded: 0 },
+    p0: { dealt: 2, voluntary: 1, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
+    p1: { dealt: 2, voluntary: 0, acted: 0, aggressive: 0, pressured: 0, folded: 0 },
     p2: { dealt: 2, voluntary: 0, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
   });
   expect(first).toEqual(snapshot);
@@ -154,7 +159,7 @@ test("an inherited name is nobody to either reading, and a player like any other
   );
   const reads = observe(observe({}, play(odd, "c", "f", "x")), play(odd, "f", "f"));
   for (const name of ["__proto__", "toString", "constructor"]) expect(Object.hasOwn(reads, name)).toBe(true);
-  expect(reads["__proto__"]).toEqual({ dealt: 2, voluntary: 1, acted: 2, aggressive: 0, pressured: 0, folded: 0 });
+  expect(reads["__proto__"]).toEqual({ dealt: 2, voluntary: 1, acted: 1, aggressive: 0, pressured: 0, folded: 0 });
   // (3.6 + 1) / 14
   expect(vpipOf(reads, "__proto__")).toBeCloseTo(4.6 / 14, 10);
 });
@@ -186,6 +191,10 @@ const TIGHT_BETS_0 = table(LOW, MID, HIGH);
  * 0.3 exactly, so a bettor at 0.9 sits against a table mean of 0.5 and the shift is
  * 0.3 * (0.5 - 0.9) = -0.12; a bettor at 0.05 sits against a mean of 0.216667 and the shift is
  * 0.3 * (0.216667 - 0.05) = +0.05.
+ *
+ * The deviations these records hand the brain are synthetic: they are built to be exact arithmetic,
+ * not to be typical. A real table's spread on either reading is a few hundredths, so what the spots
+ * pin is the direction and the weight, never the size of the shift a live room produces.
  */
 const PASSIVE_SEAT: Read = { ...MID, acted: 0, aggressive: 0 };
 const FIRES_BETS_2 = table(PASSIVE_SEAT, PASSIVE_SEAT, { ...MID, acted: 72, aggressive: 72 });
@@ -249,6 +258,11 @@ test("the two readings are added, each at full strength, and never averaged", ()
   // a bettor who is both reads as both: an average would still be -0.12
   const both = table({ ...MID, acted: 0, aggressive: 0 }, { ...LOW, acted: 0, aggressive: 0 }, { ...HIGH, acted: 72, aggressive: 72 });
   expect(readShiftOf(bot(1), view, both)).toBeCloseTo(-0.24, 10);
+
+  // and each term is its own weight on its own deviation. Both records deviate by the same -0.4, so
+  // the two shifts are equal only while the two weights are, and a retune of one alone lands here
+  expect(readShiftOf(bot(1), view, LOOSE_BETS_2)).toBeCloseTo(READ_WEIGHT * -0.4, 10);
+  expect(readShiftOf(bot(1), view, FIRES_BETS_2)).toBeCloseTo(AGGRESSION_WEIGHT * -0.4, 10);
 });
 
 test("the read moves what the bot calls and not what it raises", () => {
@@ -372,16 +386,6 @@ test("a bettor who reads like the table is no evidence, however attentive the bo
   }
 });
 
-test("the shift itself is a finite number for every record and every spot", () => {
-  const spots = [river("8c 8h"), facingRaise(), play(dealt(), "r300"), play(dealt(), "c", "c", "x", "b300")];
-  for (const state of spots) {
-    const v = playerView(state, state.toAct);
-    for (const reads of EVERY_READ) {
-      for (const attentiveness of [0, 1]) expect(Number.isFinite(readShiftOf(bot(attentiveness), v, reads))).toBe(true);
-    }
-  }
-});
-
 test("every extreme of looseness, attentiveness and the read still decides legally", () => {
   const spots = [river("8c 8h"), facingRaise(), play(dealt(), "r300"), play(dealt(), "c", "c", "x", "b300")];
   for (const state of spots) {
@@ -392,6 +396,7 @@ test("every extreme of looseness, attentiveness and the read still decides legal
           const d = decide(bot(attentiveness, looseness), v, seededRng(11), reads);
           expect(isLegal(v.legal, d.action)).toBe(true);
           expect(Number.isInteger(d.thinkMs) && d.thinkMs >= 0).toBe(true);
+          expect(Number.isFinite(readShiftOf(bot(attentiveness), v, reads))).toBe(true);
         }
       }
     }
@@ -427,11 +432,13 @@ const LIVE_CALLS = table(emptyRead(), FOLDS, CALLS);
 test("pressured decisions are the ones taken with somebody else's bet standing", () => {
   // seat 2 folds preflop; seat 0 calls the blind, checks the flop with nobody betting, calls seat 1's
   // bet, checks the turn where the aggressor is reset, and folds the bet there
+  // seat 0's four decisions are the call, the two checks and the second call; the fold is a pressured
+  // spot and not one of them, which is the two denominators being different things
   const hand = play(start([15_000, 15_000, 15_000], holes, "9s 4c 2d 7h 3s", 2), "f", "c", "x", "x", "b300", "c", "x", "b400", "f");
   expect(observe({}, hand)).toEqual({
-    p0: { dealt: 1, voluntary: 1, acted: 5, aggressive: 0, pressured: 2, folded: 1 },
+    p0: { dealt: 1, voluntary: 1, acted: 4, aggressive: 0, pressured: 2, folded: 1 },
     p1: { dealt: 1, voluntary: 0, acted: 3, aggressive: 2, pressured: 0, folded: 0 },
-    p2: { dealt: 1, voluntary: 0, acted: 1, aggressive: 0, pressured: 0, folded: 0 },
+    p2: { dealt: 1, voluntary: 0, acted: 0, aggressive: 0, pressured: 0, folded: 0 },
   });
 });
 

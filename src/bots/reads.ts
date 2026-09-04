@@ -2,9 +2,11 @@ import type { HandState } from "../types.ts";
 
 /**
  * What the table has seen one player do. `dealt` and `voluntary` are hands: how often they entered a
- * pot. `acted` and `aggressive` are decisions on any street: how often they bet or raised rather than
- * called, checked or folded. `pressured` and `folded` are the decisions taken with someone else's bet
- * standing, and the folds among them. Three readings off one record, each with its own denominator.
+ * pot. `acted` and `aggressive` are decisions on any street where the player stayed in the hand, put
+ * money in or checked: how often they bet or raised rather than called or checked. Folds are not
+ * decisions here, so a tight player's preflop folds cannot drown the reading. `pressured` and
+ * `folded` are the decisions taken with someone else's bet standing, folds included, and the folds
+ * among them. Three readings off one record, each with its own denominator.
  */
 export interface Read {
   dealt: number;
@@ -55,8 +57,11 @@ export const BLUFF_READ_WEIGHT = 1;
  * once however many times it did it. Blinds and checks are not voluntary and postflop action is not
  * counted, so this is the same VPIP the harness measures and the cast bands are written in.
  *
- * Every action on every street is also one decision that seat acted on, and a bet or a raise among
- * them is an aggressive one. Blinds are their own event type, so nothing has to exclude them.
+ * An action on any street where the seat stayed in the hand, a call, a bet, a raise or a check, is
+ * also one decision that seat `acted` on, and a bet or a raise among them is an aggressive one. A
+ * fold is not one: counted, it would make the denominator of a tight player mostly preflop folds and
+ * the reading little more than one minus their fold rate, which is the VPIP reading again. Blinds
+ * are their own event type, so nothing has to exclude them.
  *
  * A decision taken while somebody else's bet or raise stands on the street is a pressured one, and a
  * fold among those is a fold to pressure. The aggressor is tracked exactly as the view derives it,
@@ -85,7 +90,7 @@ export function observe(reads: Reads, state: HandState): Reads {
     if (e.type !== "action") continue;
     const t = e.action.type;
     if (preflop && (t === "call" || t === "bet" || t === "raise")) voluntary.add(e.seat);
-    acted[e.seat] = (acted[e.seat] ?? 0) + 1;
+    if (t !== "fold") acted[e.seat] = (acted[e.seat] ?? 0) + 1;
     if (t === "bet" || t === "raise") aggressive[e.seat] = (aggressive[e.seat] ?? 0) + 1;
     if (aggressor !== undefined && aggressor !== e.seat) {
       pressured[e.seat] = (pressured[e.seat] ?? 0) + 1;
@@ -123,8 +128,9 @@ export function vpipOf(reads: Reads, playerId: string): number {
 }
 
 /**
- * How often this player's decisions are bets and raises, shrunk the same way over decisions rather
- * than hands. A player never seen, and an inherited name, read as the prior.
+ * Bets and raises over the decisions where the player stayed in the hand, the standard aggression
+ * frequency, shrunk the same way over decisions rather than hands. A player never seen, and an
+ * inherited name, read as the prior.
  */
 export function aggressionOf(reads: Reads, playerId: string): number {
   if (!Object.hasOwn(reads, playerId)) return PRIOR_AGGRESSION;
