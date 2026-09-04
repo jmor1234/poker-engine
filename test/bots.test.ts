@@ -1,5 +1,5 @@
 import { CAST, type CastMember } from "../src/bots/cast";
-import { behind, decide, effectiveStack, made, outs, randomAction, strength } from "../src/bots/decide";
+import { behind, decide, effectiveStack, outs, randomAction, strength } from "../src/bots/decide";
 import { afterHand, inMood } from "../src/bots/mood";
 import { chen } from "../src/bots/range";
 import { type Card, freshDeck, parseCards } from "../src/cards";
@@ -138,62 +138,68 @@ test("preflop strength is chen over twenty, floored at zero, with a tie-break in
   expect(preflop("8s 5s")).toBeGreaterThan(preflop("7c 5d"));
 });
 
-test("strength comes from the hole cards: what the board holds by itself is worth high card", () => {
+test("strength comes from the hole cards: what the board holds by itself beats nobody", () => {
   const on = (hole: string, board: string, others: string[] = ["Ah Kh", "Qc Jd"]) =>
     strength(playerView(flopped(hole, board, others), 0));
-  expect(on("7s 2c", "8s 8d 3h")).toBeCloseTo(0.15);
-  expect(on("8c 2d", "8s 8h 3c")).toBeCloseTo(0.82);
-  expect(on("Ac Kc", "Kd 8s 5h", ["7h 2d", "Qc Jd"])).toBeCloseTo(0.7);
-  // trips the board holds by itself are worth the kicker that plays, and nothing more
-  expect(on("7s 2c", "Qs Qd Qh", ["Ah Kh", "9c 8d"])).toBeCloseTo(0.5 + 0.4 * (5 / 12));
-  // one hole card in a two-pair board is graded as the pair it made, alone
-  expect(on("Ac 8d", "8s 3h 3c", ["Kh Qh", "Jc Td"])).toBeCloseTo(0.7);
-  // and on the river, a board that beats the hand outright is worth nothing at all
-  expect(strength(playerView(rivered("2c 3d", "9s 8d 7h 6c 5s"), 0))).toBeCloseTo(0.15);
+  // every opponent holds the board too, so a hand that adds nothing to it is behind almost all of them
+  expect(on("7s 2c", "8s 8d 3h")).toBeCloseTo(0.007, 2);
+  expect(on("8c 2d", "8s 8h 3c")).toBeCloseTo(0.914, 2);
+  expect(on("Ac Kc", "Kd 8s 5h", ["7h 2d", "Qc Jd"])).toBeCloseTo(0.938, 2);
+  // trips the board holds by itself: only the seven kicker is the hand's own, and it beats 2%
+  expect(on("7s 2c", "Qs Qd Qh", ["Ah Kh", "9c 8d"])).toBeCloseTo(0.019, 2);
+  // one hole card in a two-pair board is the pair it made, with the ace beside it
+  expect(on("Ac 8d", "8s 3h 3c", ["Kh Qh", "Jc Td"])).toBeCloseTo(0.777, 2);
+  // and on the river, a board that beats the hand outright leaves it only the chops
+  expect(strength(playerView(rivered("2c 3d", "9s 8d 7h 6c 5s"), 0))).toBeCloseTo(0.172, 2);
 });
 
 const on = (hole: string, board: string, others: string[] = ["Qh Jh", "Tc 6s"]) =>
   strength(playerView(flopped(hole, board, others), 0));
 
-test("an overpair grades in its own band above top pair, ordered by the pair's own rank", () => {
+test("a bigger overpair is ahead of a smaller one, both are ahead of top pair, and two pair is ahead of all of them", () => {
   const aces = on("Ac Ad", "9s 5d 2h");
   const kings = on("Kc Kd", "9s 5d 2h");
   const queens = on("Qc Qd", "9s 5d 2h");
   const topPair = on("Ac 9d", "9s 5h 2c");
-  const topPairOnAces = on("Ac Kd", "As 9d 2h");
   const twoPair = on("9c 5s", "9s 5d 2h");
 
   expect(aces).toBeGreaterThan(kings);
   expect(kings).toBeGreaterThan(queens);
   expect(queens).toBeGreaterThan(topPair);
-  expect(queens).toBeGreaterThan(topPairOnAces);
   expect(kings).toBeLessThan(twoPair);
-  // a pocket pair has no kicker of its own, so the board never lends it one
-  expect(on("7c 7d", "Ks 9d 2h")).toBeCloseTo(on("7c 7d", "8s 6d 2h"));
+  // Top pair of aces with a king kicker is ahead of more of the field than queens on 9-5-2 are: only
+  // an ace or a set beats it. The old band ordering put every overpair over every top pair, and the
+  // board is what decides it.
+  expect(on("Ac Kd", "As 9d 2h")).toBeGreaterThan(queens);
+  // and where the board is what changes, so is the grade: sevens are 0.53 under two overcards and
+  // 0.68 under one, which the pocket pair's own band could not say
+  expect(on("7c 7d", "Ks 9d 2h")).toBeLessThan(on("7c 7d", "8s 6d 2h"));
 });
 
-test("when the board makes the hand, the hole cards are worth the kicker that plays", () => {
-  // trips on the board: both kickers come from the hole cards
-  expect(on("Ac 2d", "8s 8d 8h")).toBeCloseTo(0.9);
-  expect(on("5c 4d", "8s 8d 8h")).toBeCloseTo(0.6);
+test("when the board makes the hand, the kicker that plays is the whole difference", () => {
+  // trips on the board: an ace beside them beats three fifths of the field, a five beats none of it
+  expect(on("Ac 2d", "8s 8d 8h")).toBeCloseTo(0.61, 2);
+  expect(on("5c 4d", "8s 8d 8h")).toBeCloseTo(0.004, 2);
   // and only the kicker that plays: on 8-8-8-A the ace is the board's, so the three is the hand
-  expect(strength(playerView(turned("3c 2d", "8s 8d 8h Ad"), 0))).toBeCloseTo(0.5 + 0.4 / 12);
+  expect(strength(playerView(turned("3c 2d", "8s 8d 8h Ad"), 0))).toBeCloseTo(0, 3);
   // quads on the board: one kicker plays
-  expect(strength(playerView(turned("Ac 2d", "8s 8d 8h 8c", ["Qh Jh", "Ts 9s"]), 0))).toBeCloseTo(0.9);
-  expect(strength(playerView(turned("4c 3d", "8s 8d 8h 8c", ["Qh Jh", "Ts 9s"]), 0))).toBeCloseTo(0.5 + 0.4 / 6);
-  // a full house on the board uses all five cards, so no kicker plays and the hand is nothing
-  expect(strength(playerView(rivered("Ac 2d", "8s 8d 8h 3c 3d", ["Qh Jh", "Ts 9s"]), 0))).toBeCloseTo(0.15);
+  expect(strength(playerView(turned("Ac 2d", "8s 8d 8h 8c", ["Qh Jh", "Ts 9s"]), 0))).toBeCloseTo(0.877, 2);
+  expect(strength(playerView(turned("4c 3d", "8s 8d 8h 8c", ["Qh Jh", "Ts 9s"]), 0))).toBeCloseTo(0.001, 2);
+  // a full house on the board uses all five cards, so the hand plays the board: it chops with the
+  // field it does not lose to, and every pocket pair over the threes beats it
+  expect(strength(playerView(rivered("Ac 2d", "8s 8d 8h 3c 3d", ["Qh Jh", "Ts 9s"]), 0))).toBeCloseTo(0.201, 2);
 });
 
 test("an ace beside quads on the board does not fold to a bet for anyone", () => {
   expect(everyone(rivered("Ac 2d", "8s 8d 8h 8c Kd", ["Qh Jh", "Ts 9s"]))).not.toContain("fold");
 });
 
-test("a paired board is graded with its duplicates, and a pocket pair on the paired rank keeps its category", () => {
-  expect(on("3c 3d", "8s 8d 3h")).toBeCloseTo(0.97); // threes full of eights
-  expect(on("8c 8h", "8s 8d 3h")).toBeCloseTo(0.98); // quads
-  // fives on 8-8-5 are bottom pair, not the board's second card
-  expect(on("5c 4d", "8s 8d 5h")).toBeLessThan(on("5c 4d", "9s 5d 2h"));
+test("on a paired board a boat and quads are all but unbeatable, and a pair with the board is two pair", () => {
+  expect(on("3c 3d", "8s 8d 3h")).toBeCloseTo(0.994, 2); // threes full of eights
+  expect(on("8c 8h", "8s 8d 3h")).toBe(1); // quads
+  // Fives on 8-8-5 are two pair with the board, which beats more than second pair on 9-5-2 does. The
+  // old ladder read them as bottom pair and ordered them the other way; the board is what decides it.
+  expect(on("5c 4d", "8s 8d 5h")).toBeGreaterThan(on("5c 4d", "9s 5d 2h"));
 });
 
 const count = (hole: string, board: string) => outs(parseCards(hole), parseCards(board));
@@ -226,41 +232,47 @@ test("outs counts the cards that make a straight or a flush the hole cards are p
   expect(count("9c 5s", "9s 5d 2h")).toBe(0);
 });
 
-test("a draw is graded as its equity to the river, on the made hand's scale", () => {
+test("a draw is graded as the chance it gets there from behind, and it composes with what the hand already is", () => {
   const flop = (hole: string, board: string) => strength(playerView(flopped(hole, board, ["Kc Qd", "Js Td"]), 0));
   const turn = (hole: string, board: string) => strength(playerView(turned(hole, board, ["Kc Qd", "Js Td"]), 0));
 
-  expect(flop("Ah 4h", "Kh 9h 2c")).toBeCloseTo(0.5, 2);
-  expect(turn("Ah 4h", "Kh 9h 2c 7s")).toBeCloseTo(0.35, 2);
-  expect(flop("9c 8d", "7h 6s 2c")).toBeCloseTo(0.46, 2);
-  expect(turn("9c 8d", "7h 6s 2c 4d")).toBeCloseTo(0.32, 2);
-  expect(flop("9c 8d", "6h 5s 2c")).toBeCloseTo(0.31, 2);
-  expect(turn("9c 8d", "6h 5s 2c 4d")).toBeCloseTo(0.24, 2);
-  expect(flop("9h 8h", "7h 6s 2h")).toBeCloseTo(0.69, 2);
-  expect(turn("9h 8h", "7h 6s 2h 3d")).toBeCloseTo(0.48, 2);
+  expect(flop("Ah 4h", "Kh 9h 2c")).toBeCloseTo(0.52, 2);
+  expect(turn("Ah 4h", "Kh 9h 2c 7s")).toBeCloseTo(0.34, 2);
+  expect(flop("9c 8d", "7h 6s 2c")).toBeCloseTo(0.32, 2);
+  expect(turn("9c 8d", "7h 6s 2c 4d")).toBeCloseTo(0.18, 2);
+  expect(flop("9c 8d", "6h 5s 2c")).toBeCloseTo(0.17, 2);
+  expect(turn("9c 8d", "6h 5s 2c 4d")).toBeCloseTo(0.09, 2);
+  expect(flop("9h 8h", "7h 6s 2h")).toBeCloseTo(0.55, 2);
+  expect(turn("9h 8h", "7h 6s 2h 3d")).toBeCloseTo(0.33, 2);
 
-  // the orderings a poker player would give: a flop flush draw is second pair, a turn one is under
-  // bottom pair, and the two draws together beat top pair with a small kicker
-  expect(flop("Ah 4h", "Kh 9h 2c")).toBeCloseTo(flop("6c 5d", "9s 6d 2h"), 1);
+  // A bare flop flush draw sits between bottom pair and second pair against two opponents, and a
+  // turn one under bottom pair: it is behind now and gets there a third of the time.
+  expect(flop("Ah 4h", "Kh 9h 2c")).toBeGreaterThan(flop("2c 3d", "9s 6d 2h"));
+  expect(flop("Ah 4h", "Kh 9h 2c")).toBeLessThan(flop("6c 5d", "9s 6d 2h"));
   expect(turn("Ah 4h", "Kh 9h 2c 7s")).toBeLessThan(flop("2c 3d", "9s 6d 2h"));
-  expect(flop("9h 8h", "7h 6s 2h")).toBeGreaterThan(flop("9c 2d", "9s 6d 4h"));
+  // Fifteen outs is 55% and top pair with no kicker is 77%. The old grading put the draw over the
+  // pair; a hand that is ahead of three quarters of the field now is worth more than one that is
+  // behind and has to hit, and that is the ordering a poker player gives.
+  expect(flop("9h 8h", "7h 6s 2h")).toBeLessThan(flop("9c 2d", "9s 6d 4h"));
 
-  // a pair with a draw is graded as the higher of the two, never the sum
-  const both = playerView(flopped("3h 2h", "Kh 9h 3c", ["Kc Qd", "Js Td"]), 0);
-  expect(made(both)).toBeCloseTo(0.45, 2);
-  expect(strength(both)).toBeCloseTo(0.5, 2);
+  // a pair and a draw compose: ahead now, or behind and getting there, which are disjoint. Not a
+  // max, and not a sum: bottom pair alone is 0.41, the draw takes it to 0.61, under 0.41 + 0.35.
+  const pairAndDraw = strength(playerView(flopped("3h 2h", "Kh 9h 3c", ["Kc Qd", "Js Td"]), 0));
+  const pairAlone = strength(playerView(flopped("3s 2c", "Kh 9h 3c", ["Kc Qd", "Js Td"]), 0));
+  expect(pairAlone).toBeCloseTo(0.407, 2);
+  expect(pairAndDraw).toBeCloseTo(0.615, 2);
+  expect(pairAndDraw).toBeLessThan(pairAlone + 0.35);
 });
 
 test("a made straight or flush has nothing left to draw to, and a busted draw on the river is nothing", () => {
+  // no draw term is added over a straight, and none is needed: these are already ahead of the field
   const s = flopped("9c 8d", "7h 6s 5c");
-  expect(made(playerView(s, 0))).toBeCloseTo(0.88);
-  expect(strength(playerView(s, 0))).toBeCloseTo(0.88);
+  expect(strength(playerView(s, 0))).toBeCloseTo(0.992, 2);
   const flush = flopped("Ah 4h", "Kh 9h 2h", ["Kc Qd", "Js Td"]);
-  expect(strength(playerView(flush, 0))).toBeCloseTo(0.92);
+  expect(strength(playerView(flush, 0))).toBe(1); // the nut flush on a three-flush board: nothing beats it
 
   const busted = rivered("Ah 4h", "Kh 9h 2c 7s 3d", ["Kc Qd", "Js Td"], "b900");
-  expect(made(playerView(busted, 0))).toBeCloseTo(0.15);
-  expect(strength(playerView(busted, 0))).toBeCloseTo(0.15);
+  expect(strength(playerView(busted, 0))).toBeCloseTo(0.102, 2);
   expect(everyone(busted)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
 });
 
@@ -268,38 +280,56 @@ test("a draw answers to the price like any other hand: Rita no longer folds a ha
   const [, , rita] = CAST as [CastMember, CastMember, CastMember];
   const draw = playerView(flopped("Ah 4h", "Kh 9h 2c", ["Kc Qd", "Js Td"], "b150"), 0);
   const dry = playerView(flopped("Ah 4c", "Kh 9h 2c", ["Kc Qd", "Js Td"], "b150"), 0);
-  expect(made(draw)).toBeCloseTo(made(dry)); // ace high either way: the fourth heart is the whole difference
+  // ace high either way: the fourth heart is the whole difference, and it doubles the grade
+  expect(strength(dry)).toBeCloseTo(0.269, 2);
+  expect(strength(draw)).toBeCloseTo(0.525, 2);
   expect(decide(rita, dry, seededRng(7)).action.type).toBe("fold");
   expect(decide(rita, draw, seededRng(7)).action.type).not.toBe("fold");
 });
 
-test("checked to on the flop, a bot bets a flush draw at its aggression, with the bluff knob at zero", () => {
-  const v = playerView(play(start([15_000, 15_000, 15_000], ["Ah 4h", "Kc Qd", "Js Td"], "Kh 9h 2c", 1), "c", "c", "x", "x"), 0);
-  expect(v.legal.check).toBe(true);
-  expect(strength(v)).toBeCloseTo(0.5, 2);
+test("checked to heads up, a bot bets a flush draw at its aggression, and into two players it checks", () => {
   const drawer = (aggression: number) =>
     validateProfile({ id: `draw-${aggression}`, looseness: 0.4, aggression, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
-  const betRate = (aggression: number) =>
+  const betRate = (v: PlayerView, aggression: number) =>
     Array.from({ length: 200 }, (_, i) => decide(drawer(aggression), v, seededRng(i + 1)).action.type)
       .filter((t) => t === "bet").length / 200;
-  expect(betRate(0.7)).toBeGreaterThan(0.55);
-  expect(betRate(0.15)).toBeLessThan(0.3);
 
-  // the same draw with no aggression at all is a call against a half-pot bet
+  // Heads up the draw is 0.69: one opponent to get past, so the semi-bluff is the aggression knob.
+  const headsUp = playerView(play(start([15_000, 15_000, 15_000], ["Ah 4h", "Kc Qd", "Js Td"], "Kh 9h 2c", 1), "c", "f", "x"), 0);
+  expect(headsUp.legal.check).toBe(true);
+  expect(strength(headsUp)).toBeCloseTo(0.687, 2);
+  expect(betRate(headsUp, 0.7)).toBeGreaterThan(0.55);
+  expect(betRate(headsUp, 0.15)).toBeLessThan(0.3);
+
+  // The same draw into two players is 0.52 and under this bot's raise bar, so it checks: two hands
+  // have to miss, not one. Multiway discipline is what the old grading could not say.
+  const threeWay = playerView(play(start([15_000, 15_000, 15_000], ["Ah 4h", "Kc Qd", "Js Td"], "Kh 9h 2c", 1), "c", "c", "x", "x"), 0);
+  expect(strength(threeWay)).toBeCloseTo(0.525, 2);
+  expect(betRate(threeWay, 0.7)).toBe(0);
+
+  // and with no aggression at all the draw is a call against a half-pot bet
   const facing = playerView(flopped("Ah 4h", "Kh 9h 2c", ["Kc Qd", "Js Td"], "b150"), 0);
   expect(decide(drawer(0), facing, seededRng(7)).action.type).toBe("call");
 });
 
-test("the price sorts the draws: Mel folds a gutshot and a turn flush draw where Sam calls both", () => {
-  const gutshot = playerView(flopped("9c 8d", "6h 5s 2c", ["Kc Qd", "Js Td"]), 0);
-  expect(strength(gutshot)).toBeCloseTo(0.31, 2);
-  expect(decide(mel, gutshot, seededRng(7)).action.type).toBe("fold");
-  expect(decide(sam, gutshot, seededRng(7)).action.type).toBe("call");
+test("the price sorts the draws: a pot-sized bet folds a gutshot for everyone and a flush draw only for the tight", () => {
+  // A pot-sized bet asks for a third; a gutshot into two players is a sixth. Nobody has the price.
+  const gutshot = flopped("9c 8d", "6h 5s 2c", ["Kc Qd", "Js Td"]);
+  expect(strength(playerView(gutshot, 0))).toBeCloseTo(0.173, 2);
+  expect(everyone(gutshot)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
 
+  // A flop flush draw into two is 0.52, which the price-blind end of the cast pays and Mel does not
+  const flushDraw = playerView(flopped("Ah 4h", "Kh 9h 2c", ["Kc Qd", "Js Td"]), 0);
+  expect(strength(flushDraw)).toBeCloseTo(0.525, 2);
+  expect(decide(mel, flushDraw, seededRng(7)).action.type).toBe("fold");
+  expect(decide(sam, flushDraw, seededRng(7)).action.type).toBe("call");
+
+  // and one card to come halves it, which leaves only the loosest seat at the table paying
   const turnFlush = playerView(turned("Ah 4h", "Kh 9h 2c 7s", ["Kc Qd", "Js Td"]), 0);
-  expect(strength(turnFlush)).toBeCloseTo(0.35, 2);
+  expect(strength(turnFlush)).toBeCloseTo(0.339, 2);
   expect(decide(mel, turnFlush, seededRng(7)).action.type).toBe("fold");
-  expect(decide(sam, turnFlush, seededRng(7)).action.type).toBe("call");
+  expect(decide(sam, turnFlush, seededRng(7)).action.type).toBe("fold");
+  expect(decide(yuki, turnFlush, seededRng(7)).action.type).toBe("call");
 });
 
 /**
@@ -315,7 +345,7 @@ const drawCap = (bigBlind: number) =>
 
 test("the stack cap refuses a call on a flush draw when the seat is deep, and not when it is short", () => {
   const deep = playerView(drawCap(100), 0);
-  expect(strength(deep)).toBeCloseTo(0.5, 2);
+  expect(strength(deep)).toBeCloseTo(0.687, 2); // heads up, so the draw is worth more than it is into a field
   const me = deep.seats[0] as { stack: number; handCommitted: number };
   expect(me.handCommitted + 2500).toBeGreaterThan(0.4 * (me.stack + me.handCommitted));
   expect(2500 / (deep.pot + 2500)).toBeGreaterThan(0.15); // worse than six to one, so the cheap-price escape is shut
@@ -343,22 +373,30 @@ test("outs equals an enumeration through the evaluator over thousands of random 
   };
 
   const rng = seededRng(11);
+  const seats = [0, 1, 2].map((index) => ({ index, status: "active" }));
   let checked = 0;
+  let air = 0;
   for (let i = 0; i < 5000; i++) {
     const deck = shuffle(freshDeck(), rng);
     const hole = deck.slice(0, 2) as [Card, Card];
     const board = deck.slice(2, 2 + (i % 2 === 0 ? 3 : 4));
-    const v = { holeCards: hole, board } as PlayerView;
-    const m = made(v);
-    if (m >= 0.88) continue; // the brain skips the count here, so the oracle says nothing about it
+    const v = { holeCards: hole, board, seat: 0, seats } as unknown as PlayerView;
+    // the brain skips the count on a straight or better, so the oracle says nothing about it
+    if (category(evaluate([...hole, ...board])) in { straight: 1, flush: 1, "full house": 1, "four of a kind": 1, "straight flush": 1 }) continue;
     checked++;
     const n = outs(hole, board);
     expect(n, `${hole} on ${board}`).toBe(enumerate(hole, board));
     expect(n).toBeLessThanOrEqual(15);
-    // the stack cap's postflop exemption is 0.75: no draw may reach it, whatever it is worth
-    if (m < 0.75) expect(strength(v)).toBeLessThan(0.75);
+    // A hand that has not paired the board is never exempt from the stack cap, whatever it draws to:
+    // fifteen outs on top of nothing is a coin flip, and the exemption sits at 0.92. Measured over
+    // these spots rather than derived, because the grade is a probability and has no algebraic bound.
+    if (category(evaluate([...hole, ...board])) === "high card") {
+      air++;
+      expect(strength(v), `${hole} on ${board}`).toBeLessThan(0.92);
+    }
   }
   expect(checked).toBeGreaterThan(4000);
+  expect(air).toBeGreaterThan(1000);
 }, 60_000); // a quarter of a million seven-card evaluations: it carries its own timeout
 
 test("a flush facing an all-in for the effective stack is called by everyone", () => {
@@ -366,14 +404,20 @@ test("a flush facing an all-in for the effective stack is called by everyone", (
     start([15_000, 15_000, 15_000], ["Ah 4h", "Kc Qd", "Js Td"], "Kh 9h 2h 5s 7d", 1),
     "r500", "c", "c", "x", "x", "x", "x", "x", "x", "b14500",
   );
-  expect(strength(playerView(s, 0))).toBeCloseTo(0.92);
+  expect(strength(playerView(s, 0))).toBe(1); // the nut flush: not one combo the board leaves beats it
   expect(everyone(s)).not.toContain("fold");
 });
 
-test("two pair on the board is nothing, and folds to a turn bet for everyone", () => {
+test("two pair on the board is the kicker beside it, and Mel still folds hers to a turn bet", () => {
+  // Everyone holds the two pair, so the ace-king is what the hand owns: it beats every hand without
+  // an ace, a king or a pair of its own, which is half of two random hands. The old ladder called
+  // that nothing and folded it for the whole cast; only a hand that beats nothing folds for everyone.
   const s = turned("Ac Kd", "8s 8d 3h 3c", ["Qh Jh", "Ts 9s"]);
-  expect(strength(playerView(s, 0))).toBeCloseTo(0.15);
-  expect(everyone(s)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
+  expect(strength(playerView(s, 0))).toBeCloseTo(0.523, 2);
+  expect(decide(mel, playerView(s, 0), seededRng(7)).action.type).toBe("fold");
+  const air = turned("7s 2c", "8s 8d 3h 3c", ["Qh Jh", "Ts 9s"]);
+  expect(strength(playerView(air, 0))).toBeCloseTo(0.011, 2);
+  expect(everyone(air)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
 });
 
 test("junk facing a three-bet is folded by everyone", () => {
@@ -388,7 +432,7 @@ test("eights facing a 150 big blind shove are folded by everyone", () => {
 
 test("Mel folds king high to a pot-sized flop bet", () => {
   const s = play(start([15_000, 15_000, 15_000], ["Kh 4c", "Ah Qh", "Qc Qd"], "9s 6d 2h", 1), "c", "c", "x", "b300");
-  expect(strength(playerView(s, 0))).toBeCloseTo(0.15);
+  expect(strength(playerView(s, 0))).toBeCloseTo(0.163, 2);
   expect(decide(mel, playerView(s, 0), seededRng(7)).action.type).toBe("fold");
 });
 
@@ -414,7 +458,7 @@ test("a set facing a pot-sized turn shove is never folded", () => {
     start([15_000, 15_000, 2_000], ["9c 9d", "Ah Kh", "Js Td"], "9s 6d 2h Kd", 1),
     "r500", "c", "c", "x", "x", "x", "b1500",
   );
-  expect(strength(playerView(s, 0))).toBeCloseTo(0.82);
+  expect(strength(playerView(s, 0))).toBeCloseTo(0.994, 2);
   expect(everyone(s)).not.toContain("fold");
 });
 
@@ -423,7 +467,7 @@ test("a flush facing a half-pot river bet is never folded", () => {
     start([15_000, 15_000, 15_000], ["Ah 4h", "Kc Qd", "Js Td"], "Kh 9h 2h 5s 7d", 1),
     "r500", "c", "c", "x", "x", "x", "x", "x", "x", "b750",
   );
-  expect(strength(playerView(s, 0))).toBeCloseTo(0.92);
+  expect(strength(playerView(s, 0))).toBe(1);
   expect(everyone(s)).not.toContain("fold");
 });
 
@@ -455,12 +499,14 @@ test("Yuki bluffs heads up with nothing on some seeds, Mel never does", () => {
   }
 });
 
-test("the pair boundary: an overpair calls a fifth-pot bet, a pair under the board's top card folds", () => {
+test("the pair boundary: an overpair calls a fifth-pot bet, bottom pair folds", () => {
   const tight = validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
   const spot = (hand: string) =>
     playerView(play(start([1000, 1000, 1000], [hand, "Kh Qh", "7s 2c"], "Jh 5s 3d"), "c", "c", "x", "b100", "c"), 0);
+  // Aces are 0.93 against two opponents and bottom pair 0.41. Nines, which the old boundary folded
+  // for being under the jack, are 0.70 against two hands that have not bet, and the rock calls them.
   expect(decide(tight, spot("Ah Ad"), seededRng(1)).action.type).toBe("call");
-  expect(decide(tight, spot("9c 9d"), seededRng(1)).action.type).toBe("fold");
+  expect(decide(tight, spot("3c 2d"), seededRng(1)).action.type).toBe("fold");
   // and the ends of the scale, unchanged: a set continues, junk does not
   const set = playerView(play(start([1000, 1000, 1000], ["9c 9d", "Ah Kh", "7s 2c"], "9h 5s 2d"), "c", "c", "x", "b100", "c"), 0);
   expect(decide(tight, set, seededRng(1)).action.type).not.toBe("fold");
@@ -482,14 +528,16 @@ test("a board straight nobody improved on folds to a river bet for everyone", ()
 
 test("aces full facing a shove for the effective stack is called by everyone", () => {
   const s = play(start([15_000, 15_000, 15_000], ["Ac Ad", "Qc Qh", "Jc Jd"], "As Kd Kh", 1), "c", "c", "x", "b14900");
-  expect(strength(playerView(s, 0))).toBeCloseTo(0.97);
+  expect(strength(playerView(s, 0))).toBeCloseTo(0.998, 2);
   expect(everyone(s)).not.toContain("fold");
 });
 
 test("stickiness decides a big price on a medium hand", () => {
-  const s = play(start([15_000, 15_000, 15_000], ["6c 5d", "Ah Kh", "Qc Jd"], "9s 6d 2h", 1), "c", "c", "x", "b1500");
+  // three quarters of the pot rather than five times it: the postflop bar sits 0.13 higher on the
+  // relative scale, so the price a medium hand splits on is smaller. The contrast is the knob.
+  const s = play(start([15_000, 15_000, 15_000], ["6c 5d", "Ah Kh", "Qc Jd"], "9s 6d 2h", 1), "c", "c", "x", "b900");
   const v = playerView(s, 0);
-  expect(strength(v)).toBeCloseTo(0.53, 2);
+  expect(strength(v)).toBeCloseTo(0.597, 2);
   const at = (stickiness: number) =>
     decide(
       validateProfile({ id: `stick-${stickiness}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness, pace: 0, position: 0, tilt: 0, attentiveness: 0 }),
@@ -543,7 +591,7 @@ test("nobody bluffs into four other players, and nobody bluffs preflop", () => {
   const flop = playerView(limped, limped.toAct);
   expect(flop.seat).toBe(1);
   expect(flop.legal.check).toBe(true);
-  expect(strength(flop)).toBeCloseTo(0.15);
+  expect(strength(flop)).toBeCloseTo(0, 3);
 
   const preflopView = playerView(play(start(new Array(6).fill(15_000), holes), "c", "c", "c", "c", "c"), 2);
   expect(preflopView.legal.check).toBe(true);
@@ -576,7 +624,11 @@ test("a call at six to one is not refused by the cap", () => {
 });
 
 test("a medium hand folds rather than cross the cap, and aces do not", () => {
-  const pair = capped("Ac Kh", 15_000, "r5000", "b2500"); // 2500 into 12550 crosses 6000, at worse than six to one
+  // Second pair heads up is 0.81, under the 0.92 exemption, and every bar here allows the call: only
+  // the cap refuses it. A-K, the old medium hand in this spot, is top pair with the best kicker
+  // against one opponent, 0.97 to be ahead, and it is exempt now: it wants the money in.
+  const pair = capped("9c 8d", 15_000, "r5000", "b2500"); // 2500 into 12550 crosses 6000, at worse than six to one
+  expect(strength(playerView(pair, 0))).toBeCloseTo(0.811, 2);
   expect(everyone(pair)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
   const aces = capped("Ac Ad", 15_000, "r5000", "b2500"); // same price, a hand that wants the money in
   expect(everyone(aces)).not.toContain("fold");
@@ -585,23 +637,23 @@ test("a medium hand folds rather than cross the cap, and aces do not", () => {
 
 /** Seat 0 calls seat 1's open, seat 2 folds, then seat 0 checks the flop into seat 1's bet. */
 const depth = (stacks: number[], bet: string) =>
-  play(start(stacks, ["Ac Kh", "Qc Jd", "7s 2h"], "Kd 9s 2c", 1), "r500", "f", "c", "x", bet);
+  play(start(stacks, ["9c 8d", "Qc Jd", "7s 2h"], "Kd 9s 2c", 1), "r500", "f", "c", "x", bet);
 
-test("top pair folds to the same bet whether the seat holds 150 big blinds or 400", () => {
-  // Top pair with an ace kicker is 0.70, under the 0.75 postflop exemption. Seat 1 holds 150 big
+test("second pair folds to the same bet whether the seat holds 150 big blinds or 400", () => {
+  // Second pair heads up is 0.81, under the 0.92 postflop exemption. Seat 1 holds 150 big
   // blinds, so that is the effective stack at either depth and the cap is 6000. Seat 0 has 500 in
   // and the bet asks for 5600 more, so 6100 crosses the cap; 5600 into a pot of 6650 is worse than
   // six to one, so the cheap-price escape is shut.
   //
   // Only the cap refuses this call. The bar allows it for the two loose regulars: commit is
   // 5600 / 14500 = 0.386 and price is 5600 / 12250 = 0.457, so Yuki's bar is
-  // 0.395 - 0.28*0.96 + 0.2*0.457*(1-0.89) + 1.15*0.386 = 0.580 and Sam's is 0.658, both under the
-  // hand's 0.70. Against the seat's own stack the 400 big blind bot was capped at 16000, which 6100
+  // 0.525 - 0.28*0.96 + 0.2*0.457*(1-0.89) + 1.15*0.386 = 0.710 and Sam's is 0.788, both under the
+  // hand's 0.81. Against the seat's own stack the 400 big blind bot was capped at 16000, which 6100
   // does not cross, so it called: that is the behaviour the effective stack removed.
   for (const stack of [15_000, 40_000]) {
     const s = depth([stack, 15_000, 15_000], "b5600");
     const v = playerView(s, 0);
-    expect(strength(v)).toBeCloseTo(0.7, 2);
+    expect(strength(v)).toBeCloseTo(0.811, 2);
     expect(v.seats[0]?.handCommitted).toBe(500);
     expect(v.pot).toBe(6_650);
     expect(5600 / (v.pot + 5600)).toBeGreaterThan(0.15);
@@ -678,7 +730,7 @@ test("a call that costs nothing more than what is already uncalled is not priced
   expect(v.seats[0]?.handCommitted).toBe(6_000);
   expect(effectiveStack(v, v.seats[0] as PublicSeat)).toBe(5_000); // under what seat 0 already has in
   expect(v.legal.call?.to).toBe(800);
-  expect(strength(v)).toBeCloseTo(0.7, 2);
+  expect(strength(v)).toBeCloseTo(0.969, 2);
   expect(everyone(refunded("Ac Kh"))).toEqual(["call", "call", "call", "call", "call"]);
 });
 

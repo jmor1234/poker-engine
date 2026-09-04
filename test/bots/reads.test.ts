@@ -203,50 +203,54 @@ const EVERY_READ = [{}, LOOSE, TIGHT, LOOSE_BETS_2, TIGHT_BETS_2, LOOSE_BETS_0, 
 
 /**
  * Seat 0 on the river, heads up against seat 2, which is first to act postflop with the button on
- * seat 1. Seat 1 folds preflop. The 2300 chip stacks put the bar where the two reads straddle the
- * hands below. The arithmetic at looseness 0.5: the base is 0.395 - 0.14 = 0.255; the pot is 200 and
- * the bet 300, so the price is 300 / 800 = 0.375, worth 0.2 * 0.375 * 0.5 = 0.0375; the commit is
- * 300 / 2200 = 0.13636, worth 1.15 of that, 0.156818. The bar with no read is 0.449318, and at
- * looseness 0.35 it is 0.042 higher, 0.491318. The bar does not depend on the hand, so every spot
- * built on this line shares it and only the hole cards move.
+ * seat 1. Seat 1 folds preflop. The 2300 chip stacks and the 500 bet put the bar where the two reads
+ * straddle the hands below. The arithmetic at looseness 0.5: the base is 0.395 + 0.13 - 0.14 = 0.385,
+ * the 0.13 being the postflop shift; the pot is 200 and the bet 500, so the price is 500 / 1200 =
+ * 0.41667, worth 0.2 * 0.41667 * 0.5 = 0.041667; the commit is 500 / 2200 = 0.227273, worth 1.15 of
+ * that, 0.261364. The bar with no read is 0.688030, and at looseness 0.35 it is 0.042 higher,
+ * 0.730030. The bar does not depend on the hand, so every spot built on this line shares it and only
+ * the hole cards move.
+ *
+ * The bet was 300 while the grade was the made-hand ladder. Relative grading puts a pair on this dry
+ * board well up the scale heads up (a pair of sixes beats 65% of what one opponent can hold, where
+ * ace-king high beats 36%), so the price rose to land the bar among hands again.
  */
 const river = (hole: string, board = "9s 4c 2d 7h 3s") =>
   play(
     start([2_300, 2_300, 2_300], [hole, "Ah Kh", "Qc Jd"], board, 1),
-    "f", "c", "x", "x", "x", "x", "x", "b300",
+    "f", "c", "x", "x", "x", "x", "x", "b500",
   );
 
 const acts = (state: HandState, profile: Profile, reads: Reads = {}) =>
   decide(profile, playerView(state, state.toAct), seededRng(7), reads).action.type;
 
 test("a read on the bettor moves the bar in both directions", () => {
-  // pocket eights under the board's top card: 0.4 + (8 - 2) / 12 * 0.05 = 0.425, under the 0.449318
-  // bar, so the baseline is a fold. The loose bettor takes 0.12 off the bar, to 0.329318, and it calls.
-  const eights = river("8c 8h");
-  expect(acts(eights, bot(0))).toBe("fold");
-  expect(acts(eights, bot(1), LOOSE_BETS_2)).toBe("call");
+  // pocket sixes under the board's top card, 0.651 against one opponent, under the 0.688030 bar, so
+  // the baseline is a fold. The loose bettor takes 0.12 off the bar, to 0.568030, and it calls.
+  const sixes = river("6c 6h");
+  expect(acts(sixes, bot(0))).toBe("fold");
+  expect(acts(sixes, bot(1), LOOSE_BETS_2)).toBe("call");
 
-  // a pair of sevens on the board's second card with a six kicker: 0.5 + (6 - 2) / 12 * 0.05 =
-  // 0.516667, over the bar, so the baseline is a call. The tight bettor puts 0.135 on, to 0.584318,
-  // and it folds.
+  // a pair of sevens with a six kicker, 0.698, over the bar, so the baseline is a call. The tight
+  // bettor puts 0.135 on, to 0.823030, and it folds.
   const sevens = river("7c 6d");
   expect(acts(sevens, bot(0))).toBe("call");
   expect(acts(sevens, bot(1), TIGHT_BETS_2)).toBe("fold");
 });
 
 test("a bettor who fires at every pot is called lighter, and one who never bets is given credit", () => {
-  // pocket eights again, 0.425 under the 0.449318 bar: the bettor enters pots exactly as often as
+  // pocket sixes again, 0.651 under the 0.688030 bar: the bettor enters pots exactly as often as
   // the table does, so this is the aggression reading on its own. At 0.9 against a mean of 0.5 it
-  // takes 0.12 off the bar, to 0.329318, and the fold becomes a call.
-  const eights = river("8c 8h");
-  expect(acts(eights, bot(0), FIRES_BETS_2)).toBe("fold");
-  expect(acts(eights, bot(1), FIRES_BETS_2)).toBe("call");
+  // takes 0.12 off the bar, to 0.568030, and the fold becomes a call.
+  const sixes = river("6c 6h");
+  expect(acts(sixes, bot(0), FIRES_BETS_2)).toBe("fold");
+  expect(acts(sixes, bot(1), FIRES_BETS_2)).toBe("call");
 
-  // a pair of fours with an ace, 0.4 + (14 - 2) / 12 * 0.05 = 0.45, just over the bar: a call. The
-  // bettor at 0.05 against a mean of 0.216667 puts 0.05 on, to 0.499318, and it folds.
-  const fours = river("Ad 4h");
-  expect(acts(fours, bot(0), CALLS_BETS_2)).toBe("call");
-  expect(acts(fours, bot(1), CALLS_BETS_2)).toBe("fold");
+  // a pair of sevens with a six, 0.698, just over the bar: a call. The bettor at 0.05 against a mean
+  // of 0.216667 puts 0.05 on, to 0.738030, and it folds.
+  const sevens = river("7c 6d");
+  expect(acts(sevens, bot(0), CALLS_BETS_2)).toBe("call");
+  expect(acts(sevens, bot(1), CALLS_BETS_2)).toBe("fold");
 });
 
 test("the two readings are added, each at full strength, and never averaged", () => {
@@ -268,11 +272,10 @@ test("the two readings are added, each at full strength, and never averaged", ()
 });
 
 test("the read moves what the bot calls and not what it raises", () => {
-  // a pair of sevens with a king, 0.5 + (13 - 2) / 12 * 0.05 = 0.545833, against a loose bettor at
-  // looseness 0.5, with the aggression to raise anything it can. The bar is 0.449318 and the raise
-  // bar 0.599318; the read takes 0.12 off the bar, to 0.329318, and the hand clears it easily. It
-  // does not clear 0.599318, and a read that carried the raise bar down to 0.479318 with the bar
-  // would raise here instead of calling.
+  // a pair of sevens with a king, 0.737, against a loose bettor at looseness 0.5, with the aggression
+  // to raise anything it can. The bar is 0.688030 and the raise bar 0.858030; the read takes 0.12 off
+  // the bar, to 0.568030, and the hand clears it easily. It does not clear 0.858030, and a read that
+  // carried the raise bar down to 0.738030 with the bar would raise here instead of calling.
   expect(acts(river("7c Kd"), bot(1, 0.5, 1), LOOSE_BETS_2)).toBe("call");
   // and with no read it is the same call, so what this spot pins is the raise bar and not the bar
   expect(acts(river("7c Kd"), bot(0, 0.5, 1))).toBe("call");
@@ -280,16 +283,16 @@ test("the read moves what the bot calls and not what it raises", () => {
 
 test("the table the bettor is measured against includes the bot itself", () => {
   // seat 0 reads 0.9, seat 1 0.55 and the bettor 0.05: the table mean is 0.5 with the bot counted and
-  // 0.3 without it, so the shift is +0.135 or +0.075 and the bar 0.584318 or 0.524318. A pair of
-  // sevens with a king, 0.5 + (13 - 2) / 12 * 0.05 = 0.545833, sits between the two: it folds only
-  // while the bot is one of the players its own table norm is taken over.
-  expect(acts(river("7c Kd"), bot(1), table(HIGH, MID, LOW))).toBe("fold");
+  // 0.3 without it, so the shift is +0.135 or +0.075 and the bar 0.823030 or 0.763030. A pair of
+  // nines with an eight, 0.802, sits between the two: it folds only while the bot is one of the
+  // players its own table norm is taken over.
+  expect(acts(river("9c 8d"), bot(1), table(HIGH, MID, LOW))).toBe("fold");
 });
 
 test("attentiveness is a dial and not a switch: the same read half-taken decides the other way", () => {
-  // pocket fives, 0.4 + (5 - 2) / 12 * 0.05 = 0.4125, at looseness 0.35 where the bar is 0.491318.
-  // The full shift is -0.12, to 0.371318, and it calls; three tenths of it is -0.036, to 0.455318,
-  // and it folds. Anything that took the shift whole once attentiveness left 0 would call at both.
+  // pocket fives, 0.653 against one opponent, at looseness 0.35 where the bar is 0.730030. The full
+  // shift is -0.12, to 0.610030, and it calls; three tenths of it is -0.036, to 0.694030, and it
+  // folds. Anything that took the shift whole once attentiveness left 0 would call at both.
   const fives = river("5c 5d");
   expect(acts(fives, bot(0, 0.35))).toBe("fold");
   expect(acts(fives, bot(0.3, 0.35), LOOSE_BETS_2)).toBe("fold");
@@ -303,12 +306,12 @@ test("an all-in opponent is read like anyone else, and the bar stays bounded", (
   );
   expect(shoved.seats[2]?.status).toBe("allIn");
 
-  // the commit is 1 here, so the raw bar is 0.255 + 0.2 * (2200 / 4600) * 0.5 + 1.15 = 1.452826, and
-  // the loose bettor's -0.12 leaves 1.332826. Only the 0.9 cap makes this callable: the nut flush is
-  // 0.92 and calls, and without the cap no hand in the deck would.
+  // the commit is 1 here, so the raw bar is 0.385 + 0.2 * (2200 / 4600) * 0.5 + 1.15 = 1.582826, and
+  // the loose bettor's -0.12 leaves 1.462826. Only the 0.95 cap makes this callable: the nut flush is
+  // 1 and calls, and without the cap no hand in the deck would.
   expect(acts(shoved, bot(1), LOOSE_BETS_2)).toBe("call");
 
-  // and the cap is not a licence: a pair under the board's top card still folds a shove
+  // and the cap is not a licence: a pair of eights, 0.70 against one opponent, still folds a shove
   const eights = play(
     start([2_300, 2_300, 2_300], ["8c 8h", "Ah Kh", "Qc Jd"], "9s 4s 2d 7h 3s", 1),
     "f", "c", "x", "x", "x", "x", "x", "b2200",
@@ -362,8 +365,8 @@ test("a limped pot has no aggressor, so no read reaches the small blind's call",
 
 test("a street checked to the bot has no aggressor either, and the bot's own bet does not move", () => {
   // seat 0 with a gutshot on the flop, heads up after seat 1 folded and checked to: nothing to call,
-  // so the bar is the base 0.255 and the raise bar 0.405. Four outs are worth 0.164769, so the hand
-  // grades 0.314769 and it checks. With a check available no bar can change that, so what this spot
+  // so the bar is the base 0.385 and the raise bar 0.555. The hand grades 0.249, four outs on top of
+  // a hand that is behind one opponent, and it checks. With a check available no bar can change that, so what this spot
   // pins is the gate itself: no aggressor on a checked-to street, and the decision the same across
   // every record.
   const flop = play(start([15_000, 15_000, 15_000], ["9c 8d", "Ah Kh", "Qc Jd"], "6h 5s 2c", 1), "f", "c", "x", "x");
@@ -407,8 +410,8 @@ test("every extreme of looseness, attentiveness and the read still decides legal
 
 /**
  * Seat 0 on the flop, checked to by seat 2 after seat 1 folded preflop, so there is one live opponent
- * and `canBluff` is open. K-Q on 9-4-2 rainbow is nothing and draws to nothing, 0.15, well under the
- * 0.405 raise bar at looseness 0.5, and there is no bet to answer, so the bar and the read on it are
+ * and `canBluff` is open. K-Q on 9-4-2 rainbow has not paired and draws to nothing, 0.47, under the
+ * 0.555 raise bar at looseness 0.5, and there is no bet to answer, so the bar and the read on it are
  * out of the picture and the only thing deciding is the bluff roll. `decide` draws twice here, the
  * think time and then the bluff, and seed 5's second draw is 0.772743: at `bluff` 0.7 that roll
  * refuses the bluff on its own, clears 0.7 * 1.333333 = 0.933333 when the live field reads as

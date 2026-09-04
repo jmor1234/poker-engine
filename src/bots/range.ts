@@ -9,7 +9,8 @@ import { POPULATION_VPIP } from "./reads.ts";
  * bet, not a board-conditioned range: a bet on a flush board does not say "flush", it says "the top
  * part of what this player would have played". That approximation is the whole model, stated once.
  *
- * Nothing here is wired into `decide` yet.
+ * `strength` uses it at width 1 on every postflop decision; the reads shape the widths in the next
+ * increment, and `widthOf` is here waiting for them.
  */
 
 /** Bill Chen's published starting hand score, before scaling. Rounded half up, so 7-2o is -1. */

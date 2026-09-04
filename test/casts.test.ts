@@ -122,8 +122,9 @@ test("memberOf finds a member of any cast by id, and throws on an unknown one", 
  * The behavioural cases: the knobs are only worth writing down if the rooms play differently at the table. Two of
  * `scripts/ladder-study.ts`'s heroes sit in seat 0 against three rooms for the same seeded hands. Only facts a single
  * 30000-hand seed can see are pinned, with slack around what this run measures: the Nosebleeds pot is a real pot
- * (12.34 big blinds here, 12.15 on the mean of seeds 1 to 4 with a 0.14 standard deviation), no amount of calling beats
- * the top room (the station hero -37.2 here, which leaves the -20 band 17.2 BB/100 of slack), and nobody stacks off
+ * (13.91 big blinds here, 13.87 on the mean of seeds 1 to 6 with a 0.04 standard deviation), no amount of calling beats
+ * the top room (the station hero -60.3 here, on a six-seed mean of -52.1 with a 6.8 standard deviation and a highest of
+ * -45.1, which leaves the -20 band 25 BB/100 of slack), and nobody stacks off
  * preflop.
  * The solid hero's climb is not asserted: it is 11.7 BB/100
  * between the Kitchen and the Nosebleeds on the six-seed mean and inside the noise of any one seed, so it lives in the
@@ -157,7 +158,7 @@ const bb100 = (run: ReturnType<typeof simulateTable>) =>
   ((run.rows[0] as (typeof run.rows)[number]).net / run.table.bigBlind) * 100;
 
 /** Six 30000-hand runs, so these carry their own timeout. */
-const SLOW = 180_000;
+const SLOW = 300_000;
 
 test("the top room is alive: the Nosebleeds pot is still a real pot", () => {
   expect(runOf("nosebleeds").table.meanPot / runOf("nosebleeds").table.bigBlind).toBeGreaterThanOrEqual(10);
@@ -170,14 +171,15 @@ test("calling does not beat the top room: the station hero loses at the Noseblee
 /**
  * A maniac plays every hand and never adapts, so a room that notices gets to widen its call-downs against him. The
  * case is the same Nosebleeds cast twice, once as authored and once with every attentiveness forced to 0, and what is
- * asserted is the gap between the two. On six 30000-hand seeds (2026-09-04, with the priors measured off the casts
- * rather than guessed) the gap is 72.5 BB/100 with a standard deviation of 3.3 across seeds and a minimum of 67.1
- * (72.6 on this one), so 50 sits 17.1 BB/100 under the lowest of them. That the maniac loses either way is not the
+ * asserted is the gap between the two. On six 30000-hand seeds (2026-09-04, under relative strength) the gap is
+ * 73.8 BB/100 with a standard deviation of 4.7 across seeds and a minimum of 67.6
+ * (74.8 on this one), so 50 sits 17.6 BB/100 under the lowest of them. That the maniac loses either way is not the
  * point: the
  * point is that the reads are what make it a beating. The aggression reading is what widened it from 48.2: a player
  * who bets every hand he plays is now read as one as well as as a player who plays every hand. The pressure reading
  * left it where it was, which is what a term that only moves the bluff should do to a player nobody needs to bluff,
- * and the measured priors tightened the spread across seeds without moving the mean.
+ * and the measured priors tightened the spread across seeds without moving the mean. Relative strength left the gap
+ * where it was and lifted its floor: 73.8 on the six seeds against 72.1, with the lowest seed up from 62.7 to 67.6.
  */
 const MANIAC: Profile = { id: "hero", looseness: 1, aggression: 1, bluff: 0.5, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 };
 const unread = (rung: string): readonly Profile[] => castFor(rung).map((m) => ({ ...m, attentiveness: 0 }));

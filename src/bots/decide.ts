@@ -1,9 +1,9 @@
 import { type Card, rank, suit } from "../cards.ts";
-import { evaluate } from "../evaluate.ts";
 import type { Rng } from "../rng.ts";
 import type { Action, LegalActions, PlayerView, PublicSeat } from "../types.ts";
+import { evaluateFast } from "./evaluate-fast.ts";
 import type { Profile } from "./profile.ts";
-import { chen } from "./range.ts";
+import { boardTable, chen, relative } from "./range.ts";
 import { AGGRESSION_WEIGHT, aggressionOf, BLUFF_READ_WEIGHT, foldToPressureOf, READ_WEIGHT, type Reads, vpipOf } from "./reads.ts";
 
 export interface Decision {
@@ -18,36 +18,39 @@ const PRICE_WEIGHT = 0.2;
 const COMMIT_WEIGHT = 1.15;
 /** The full shift from the worst seat to the best, worth one Chen point preflop. */
 const POSITION_WEIGHT = 0.05;
-/** The bar never rises above this, so a hand of 0.92 (a flush) continues for any price. */
-const BAR_CAP = 0.9;
-const RAISE_MARGIN = 0.15;
+/**
+ * Postflop the graded quantity is the share of a random hand the hole cards beat on this board, over
+ * every live opponent. It sits higher and spreads wider than the ladder it replaced: over 13403
+ * postflop decisions at the Kitchen the mean went 0.429 to 0.567 and the standard deviation 0.250 to
+ * 0.289. The offset goes on the bar rather than on the grade, so preflop, which is still Chen, is
+ * untouched by construction. Measured at 0.138 and moved one notch under it, which is where Sam
+ * still pays off bottom pair to a half-pot bet: that is his character and a spot pins it.
+ */
+const POSTFLOP_SHIFT = 0.13;
+/** The bar never rises above this: a hand that beats 95% of what it faces continues for any price. */
+const BAR_CAP = 0.95;
+/** 0.15 on the old scale, times the 1.16 the spread grew by. */
+const RAISE_MARGIN = 0.17;
 /** Preflop Chen is already a raise-or-fold scale, so the raise bar sits one small step above the bar. */
 const PREFLOP_RAISE_MARGIN = 0.016;
 /** A bot this deep may not cross STACK_CAP of the effective stack without a hand that wants the money in. */
 const DEEP_STACK_BB = 20;
 const STACK_CAP = 0.4;
 const CAP_EXEMPT_PREFLOP = 0.65;
-const CAP_EXEMPT_POSTFLOP = 0.75;
+/** Was 0.75, "about two pair"; the same quantile of the new grading, 0.87 of postflop decisions. */
+const CAP_EXEMPT_POSTFLOP = 0.92;
 /** Six to one or better: the cap never refuses a call this cheap. */
 const CAP_FREE_PRICE = 0.15;
 const MARGINAL = 0.08;
 const SHOVE_FRACTION = 0.8;
 /** A bluff risks two thirds of the pot at most, and this much of the stack at most. */
 const BLUFF_STACK_FRACTION = 0.4;
-/** A hand whose hole cards add nothing to the board. */
-const NOTHING = 0.15;
-/** A pocket pair over the board sits in its own band above top pair, ordered by its own rank. */
-const OVERPAIR = 0.7;
-const OVERPAIR_TIE = 0.05;
-/** The board made trips, a house or quads by itself: the hand is worth the kicker the hole cards play. */
-const BOARD_MADE = 0.5;
-const BOARD_MADE_KICKER = 0.4;
 /**
- * A straight or better has nothing to draw to, and `outs` is only defined below it: on a hand that
- * already holds a straight every unheld rank reads as a straight out. This gate is what makes the
- * fifteen-out bound true, not a shortcut.
+ * The evaluator's category for a straight. A straight or better has nothing to draw to, and `outs`
+ * is only defined below it: on a hand that already holds a straight every unheld rank reads as a
+ * straight out. This gate is what makes the fifteen-out bound true, not a shortcut.
  */
-const DRAW_SKIP = 0.88;
+const STRAIGHT = 4;
 
 /**
  * One decision: grade the hand, price the call, and answer to both. The bar rises with the price of
@@ -68,7 +71,8 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   // normalised by the opponents dealt in, so the shift measures the seat and does not jump back to
   // the full point once the field folds
   const seatShift = POSITION_WEIGHT * profile.position * (behind(view) / Math.max(1, view.seats.length - 1));
-  const raw = BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift;
+  const shift = view.board.length === 0 ? 0 : POSTFLOP_SHIFT;
+  const raw = BASE + shift - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift;
   const clamp = (x: number) => Math.min(Math.max(x, 0), BAR_CAP);
   const bar = clamp(raw + readShiftOf(profile, view, reads));
   // the read moves what the bot will call and not what it will raise: a wide bettor is a reason to
@@ -182,17 +186,36 @@ export function randomAction(legal: LegalActions, rng: Rng): Action {
 }
 
 /**
- * The hand's grade, 0..1. On the flop and the turn a straight or flush draw is graded as what it is
- * worth, its chance of getting there by the river, on the same scale as a made hand: that is what
- * makes the existing bar price a draw and the existing aggression branch bet it. The higher of the
- * two, never the sum, so a small pair with a flush draw is graded as the flush draw and top pair
- * with one is still top pair.
+ * The hand's grade, 0..1. Preflop it is Chen (section B). Postflop it is the chance the hand is
+ * ahead of everyone still in: the share of a random hand it beats on this board, raised to the
+ * number of live opponents, because each of them has to be beaten and the shares multiply. On the
+ * flop and the turn a hand under a straight adds what it can still draw to, `r + (1 - r) * equity`:
+ * behind now, it gets there by the river that often. The two compose as probabilities rather than
+ * being maxed, because "ahead" and "improves from behind" are disjoint.
  */
 export function strength(view: PlayerView): number {
-  const m = made(view);
   const board = view.board.length;
-  if ((board !== 3 && board !== 4) || m >= DRAW_SKIP) return m;
-  return Math.max(m, NOTHING + equity(outs(view.holeCards, view.board), board));
+  if (board === 0) return preflopGrade(view.holeCards);
+
+  const hole = view.holeCards;
+  const mine = evaluateFast([hole[0] as Card, hole[1] as Card, ...view.board]);
+  const live = view.seats.filter((s) => s.index !== view.seat && s.status !== "folded").length;
+  const ahead = relative(mine, boardTable(view.board), 1, hole) ** Math.max(1, live);
+  if ((board !== 3 && board !== 4) || mine >> 20 >= STRAIGHT) return ahead;
+  return ahead + (1 - ahead) * equity(outs(hole, view.board), board);
+}
+
+/**
+ * Preflop: Bill Chen's score over twenty, floored at zero, plus a fraction of a Chen point so two
+ * hands on the same integer are still ordered. Nothing on the board yet, so there is no range to be
+ * relative to; the ordering is the range.
+ */
+function preflopGrade(hole: readonly Card[]): number {
+  const a = hole[0] as Card;
+  const b = hole[1] as Card;
+  const lo = Math.min(rank(a), rank(b));
+  const tie = (((lo - 2) / 12) * 0.9 + (suit(a) === suit(b) ? 0.1 : 0)) / 100;
+  return Math.max(0, (chen(a, b) + tie) / 20);
 }
 
 /** The chance a count of outs gets there: two cards to come on the flop, one on the turn. */
@@ -209,8 +232,8 @@ function equity(count: number, board: number): number {
  * A flush out is a card of a suit the hand holds exactly four of with at least one in the hole. A
  * straight out is a rank that makes the hand a higher straight than the board would make with the
  * same card, and in the suit of a four-card board flush it makes that flush instead, so it is dead.
- * Cards that do both are counted once. Only meaningful for a hand under a straight (the one caller
- * gates on DRAW_SKIP); under that precondition the count never passes fifteen.
+ * Cards that do both are counted once. Only meaningful for a hand under a straight, which is what
+ * the one caller gates on; under that precondition the count never passes fifteen.
  */
 export function outs(hole: readonly Card[], board: readonly Card[]): number {
   const cards = [...hole, ...board];
@@ -238,84 +261,6 @@ function topStraight(ranks: ReadonlySet<number>, extra: number): number {
     if (has(high) && has(high - 1) && has(high - 2) && has(high - 3) && has(high - 4)) return high;
   }
   return 0;
-}
-
-/**
- * What the hole cards have made, 0..1. Preflop the Chen score over twenty, plus a fraction of a Chen
- * point so two hands on the same integer are still ordered. Postflop the made hand's category, but
- * only the part of it the hole cards made: a pair the board holds by itself is worth what high card
- * is worth, trips, a house or quads it holds by itself are worth the kicker the hole cards play, and
- * a hand the board outright beats is nothing.
- */
-export function made(view: PlayerView): number {
-  const [a, b] = view.holeCards;
-  if (view.board.length === 0) {
-    const lo = Math.min(rank(a), rank(b));
-    const tie = (((lo - 2) / 12) * 0.9 + (suit(a) === suit(b) ? 0.1 : 0)) / 100;
-    return Math.max(0, (chen(a, b) + tie) / 20);
-  }
-
-  const r = evaluate([a, b, ...view.board]);
-  if (view.board.length === 5 && evaluate(view.board) >= r) return NOTHING;
-
-  const hole = [rank(a), rank(b)];
-  const pocket = hole[0] === hole[1];
-  // duplicates kept: a pair of fives on 8-8-5 is bottom pair, not second pair
-  const board = view.board.map(rank).sort((x, y) => y - x);
-  const mine = (rk: number) => hole.includes(rk);
-  const first = (r >> 16) & 0xf;
-  const second = (r >> 12) & 0xf;
-  const third = (r >> 8) & 0xf;
-
-  switch (r >> 20) {
-    case 0:
-      return NOTHING;
-    case 1:
-      return mine(first) ? pairValue(first, second, board, pocket) : NOTHING;
-    case 2: {
-      if (mine(first) && mine(second)) return 0.75;
-      const paired = mine(first) ? first : mine(second) ? second : 0;
-      if (!paired) return NOTHING;
-      const rest = hole.filter((h) => h !== paired);
-      return pairValue(paired, rest.length ? Math.max(...rest) : paired, board, pocket);
-    }
-    case 3:
-      return mine(first) ? 0.82 : boardMade([second, third], hole);
-    case 4:
-      return 0.88;
-    case 5:
-      return 0.92;
-    case 6:
-      return mine(first) || mine(second) ? 0.97 : boardMade([], hole);
-    case 7:
-      return mine(first) ? 0.98 : boardMade([second], hole);
-    default:
-      return 0.99;
-  }
-}
-
-/**
- * One pair, graded against the board because that is where the bar lives, plus a tie-break. A pocket
- * pair has no kicker of its own, so it is ordered by its own rank: A-A beats K-K on the same board,
- * and over the board it sits in the overpair band rather than sharing one with top pair.
- */
-function pairValue(paired: number, kicker: number, board: number[], pocket: boolean): number {
-  if (pocket) {
-    if (paired > (board[0] as number)) return OVERPAIR + ((paired - 2) / 12) * OVERPAIR_TIE;
-    kicker = paired;
-  }
-  const base = paired >= (board[0] as number) ? 0.65 : paired === board[1] ? 0.5 : 0.4;
-  return base + ((kicker - 2) / 12) * 0.05;
-}
-
-/**
- * The board made the trips, house or quads by itself. What the hole cards own is the kicker that
- * plays, if one does: an ace beside board quads is a real hand, a deuce is the bottom of the band.
- */
-function boardMade(kickers: number[], hole: number[]): number {
-  const plays = kickers.filter((k) => hole.includes(k));
-  if (plays.length === 0) return NOTHING;
-  return BOARD_MADE + BOARD_MADE_KICKER * ((Math.max(...plays) - 2) / 12);
 }
 
 /** Postflop, checked to, at most two opponents who can still act. A bluff never fires into a bet. */

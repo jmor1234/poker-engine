@@ -61,16 +61,18 @@ test("Sam goes to showdown more than anyone else at the table", () => {
 });
 
 /**
- * The one aggregate band draws brought. Betting and calling draws puts more money in, and the mean
- * pot rises monotonically with the draw grade where the showdown rate does not: it read 22.1 BB
- * before draws, 25.0 after, and 33 with the draw floor lifted from 0.15 to 0.30. The band excludes
- * the pre-draws value on one side and a grade that ran away on the other; it is pinned to this brain,
- * and a retune that moves it is re-read, like the bands above.
+ * The one aggregate band draws brought, re-measured under relative strength. Betting and calling
+ * draws puts money in, and so does a grade that keeps medium hands in a pot they are ahead in: the
+ * mean pot read 22.1 BB before draws, 25.0 after, and 28.7 on the six seeds 1 to 6 under relative
+ * strength (26.80 to 29.84, standard deviation 1.16, against 25.19 to 26.40 for the same six seeds
+ * under the ladder). The band is four standard deviations either side, rounded out; it still
+ * excludes the pre-draws brain on one side and a grade that ran away on the other, and a retune that
+ * moves it is re-read, like the bands above.
  */
-test("draws build the pot without running away with it", () => {
+test("the pot is a real pot, and no grade runs away with it", () => {
   const pot = run().table.meanPot / run().table.bigBlind;
-  expect(pot).toBeGreaterThan(23.5);
-  expect(pot).toBeLessThan(30);
+  expect(pot).toBeGreaterThan(24);
+  expect(pot).toBeLessThan(34);
 });
 
 test("tilt is live at the table: Yuki plays hot hands, Mel almost never does", () => {
