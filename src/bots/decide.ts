@@ -3,7 +3,7 @@ import { evaluate } from "../evaluate.ts";
 import type { Rng } from "../rng.ts";
 import type { Action, LegalActions, PlayerView, PublicSeat } from "../types.ts";
 import type { Profile } from "./profile.ts";
-import { READ_WEIGHT, type Reads, vpipOf } from "./reads.ts";
+import { AGGRESSION_WEIGHT, aggressionOf, READ_WEIGHT, type Reads, vpipOf } from "./reads.ts";
 
 export interface Decision {
   action: Action;
@@ -129,13 +129,19 @@ export function behind(view: PlayerView): number {
  * everyone at it and a read is about who deviates from the room rather than about the room's own
  * level: where everyone plays alike the shift is 0 whatever that level is. An aggressor looser than
  * the table lowers the bar, a tighter one raises it.
+ *
+ * Two readings, each its own term added to the other and never averaged with it: how often the
+ * bettor enters a pot, and how often their decisions are bets and raises. A player who enters few
+ * pots but fires at every one of them reads as a bettor to call lighter, which the first reading
+ * alone cannot see.
  */
-function readShiftOf(profile: Profile, view: PlayerView, reads: Reads): number {
+export function readShiftOf(profile: Profile, view: PlayerView, reads: Reads): number {
   const aggressor = view.aggressor;
   if (aggressor === undefined || aggressor === view.seat) return 0;
-  const tableMean = view.seats.reduce((total, s) => total + vpipOf(reads, s.playerId), 0) / view.seats.length;
-  const bettor = view.seats[aggressor] as PublicSeat;
-  return READ_WEIGHT * profile.attentiveness * (tableMean - vpipOf(reads, bettor.playerId));
+  const bettor = (view.seats[aggressor] as PublicSeat).playerId;
+  const deviation = (of: (reads: Reads, playerId: string) => number) =>
+    view.seats.reduce((total, s) => total + of(reads, s.playerId), 0) / view.seats.length - of(reads, bettor);
+  return profile.attentiveness * (READ_WEIGHT * deviation(vpipOf) + AGGRESSION_WEIGHT * deviation(aggressionOf));
 }
 
 /** Uniform over legal action types, biased toward min and max sizes to exercise side pots. Test driver. */

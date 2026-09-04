@@ -75,7 +75,8 @@ test("step hands its reads to the brain", () => {
   expect(state.toAct).toBe(1);
 
   const profile: Profile = { id: "b", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 1 };
-  const reads: Reads = { p0: { dealt: 72, voluntary: 72 }, p1: { dealt: 20, voluntary: 14 }, p2: { dealt: 60, voluntary: 0 } };
+  const flat = { acted: 0, aggressive: 0 };
+  const reads: Reads = { p0: { dealt: 72, voluntary: 72, ...flat }, p1: { dealt: 20, voluntary: 14, ...flat }, p2: { dealt: 60, voluntary: 0, ...flat } };
   const acted = (r?: Reads) => {
     const next = step(state, [profile], seededRng(7), r);
     if (next.kind !== "bot") throw new Error(`expected a bot turn, got ${next.kind}`);
