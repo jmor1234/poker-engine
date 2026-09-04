@@ -121,13 +121,12 @@ test("memberOf finds a member of any cast by id, and throws on an unknown one", 
 /**
  * The behavioural cases: the knobs are only worth writing down if the rooms play differently at the table. Two of
  * `scripts/ladder-study.ts`'s heroes sit in seat 0 against three rooms for the same seeded hands. Only facts a single
- * 30000-hand seed can see are pinned, with slack around what this run measures: the Nosebleeds pot is a real pot
- * (13.91 big blinds here, 13.87 on the mean of seeds 1 to 6 with a 0.04 standard deviation), no amount of calling beats
- * the top room (the station hero -60.3 here, on a six-seed mean of -52.1 with a 6.8 standard deviation and a highest of
- * -45.1, which leaves the -20 band 25 BB/100 of slack), and nobody stacks off
+ * 30000-hand seed can see are pinned, with slack around what this run measures (2026-09-04, the bar answering to pot
+ * odds): the Nosebleeds pot is a real pot (12.01 big blinds here, 11.78 on the mean of seeds 1 to 6 with a lowest of
+ * 11.68), no amount of calling beats the top room (the station hero -36.2 here, on a six-seed mean of -34.97 with a
+ * 5.58 standard deviation and a highest of -28.71, which leaves the -20 band 8 BB/100 of slack), and nobody stacks off
  * preflop.
- * The solid hero's climb is not asserted: it is 11.7 BB/100
- * between the Kitchen and the Nosebleeds on the six-seed mean and inside the noise of any one seed, so it lives in the
+ * The solid hero's climb is not asserted: it is inside the noise of any one seed, so it lives in the
  * tables in `docs/bots-design.md` and in the deterministic shape above.
  */
 const HANDS = 30_000;
@@ -171,28 +170,20 @@ test("calling does not beat the top room: the station hero loses at the Noseblee
 /**
  * A maniac plays every hand and never adapts, so a room that notices gets to widen its call-downs against him. The
  * case is the same Nosebleeds cast twice, once as authored and once with every attentiveness forced to 0, and what is
- * asserted is the gap between the two. On six 30000-hand seeds (2026-09-04, under relative strength) the gap is
- * 73.8 BB/100 with a standard deviation of 4.7 across seeds and a minimum of 67.6
- * (74.8 on this one), so 50 sits 17.6 BB/100 under the lowest of them. That the maniac loses either way is not the
- * point: the
- * point is that the reads are what make it a beating. The aggression reading is what widened it from 48.2: a player
- * who bets every hand he plays is now read as one as well as as a player who plays every hand. The pressure reading
- * left it where it was, which is what a term that only moves the bluff should do to a player nobody needs to bluff,
- * and the measured priors tightened the spread across seeds without moving the mean. Relative strength left the gap
- * where it was and lifted its floor: 73.8 on the six seeds against 72.1, with the lowest seed up from 62.7 to 67.6.
+ * asserted is the gap between the two. It was 73.8 BB/100 under relative strength at a fixed width, and it collapsed
+ * to 6.34 when the widths took the reads: a width cannot represent a range wider than every hand, which is what a
+ * maniac has, so the read has nothing left to say about him, where the bar shift it replaced went on lowering the bar.
+ * The case has been skipped since, on the parent's ruling that it should return once the bar answered to pot odds.
  *
- * This case fails under the read widths and is left failing on purpose. Re-measured over the same six seeds
- * (2026-09-04) the gap is 6.34 BB/100, standard deviation 3.99, lowest 3.35, and the room's whole line against the
- * maniac went from -88.5 to -14.3. The cause is in "What the studies taught" and it is not a weight: a width cannot
- * represent a range wider than every hand, which is what a maniac has, so the read has nothing left to say about
- * him, where the bar shift it replaced went on lowering the bar. The band is not moved to fit that. Either the
- * widths learn to read a player who bets everything, which is what the unused aggression reading is for, or this
- * case is retired with a written reason; both are decisions for the increment that answers it. The parent
- * ruled (2026-09-04): the case is skipped, not deleted, until the bar answers to pot odds. With a probability
- * grade the number to compare against is the price, and the current bar demands about 45% to continue even
- * against a known any-two bettor, which is why a maniac now loses only 14 BB/100 at the Nosebleeds; the bar
- * shift this case was built on had been compensating by force. When the bar is pot odds plus the personality,
- * this case returns with a re-measured band.
+ * It does not return yet. Measured over the same six 30000-hand seeds with the pot-odds bar (2026-09-04): the gap is
+ * 2.48 BB/100, standard deviation 4.30, lowest -4.62, and the room's line against the maniac is -15.26, standard
+ * deviation 5.37, against -14.33 before. The prediction written before the run was that the maniac would lose at
+ * least 40 BB/100 and the gap would be at least 10, and both failed. Nothing was tuned to rescue them. The measured
+ * reason is that the maniac runs this brain too: a bar that is the price is worth more to a player who plays every
+ * hand and therefore faces every price than to a room of tighter players who were folding those hands anyway, so the
+ * new bar paid the room and the maniac about equally. What is still missing is a reading that says a player's range
+ * is wider than everything, which is what the unused aggression reading is for; until something says that, this case
+ * stays skipped rather than re-based, because a band moved to fit a regression protects nothing.
  */
 const MANIAC: Profile = { id: "hero", looseness: 1, aggression: 1, bluff: 0.5, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 };
 const unread = (rung: string): readonly Profile[] => castFor(rung).map((m) => ({ ...m, attentiveness: 0 }));

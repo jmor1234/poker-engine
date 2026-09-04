@@ -197,11 +197,12 @@ const EVERY_READ = [{}, LOOSE, TIGHT, LOOSE_BETS_2, TIGHT_BETS_2, PRIOR_BETS_2, 
 /**
  * Seat 0 on the river, heads up against seat 2, which is first to act postflop with the button on
  * seat 1. Seat 1 folds preflop. The 2300 chip stacks and the 500 bet put the bar where the widths
- * straddle the hands below. The arithmetic at looseness 0.5: the base is 0.395 + 0.13 - 0.14 = 0.385,
- * the 0.13 being the postflop shift; the pot is 200 and the bet 500, so the price is 500 / 1200 =
- * 0.41667, worth 0.2 * 0.41667 * 0.5 = 0.041667; the commit is 500 / 2200 = 0.227273, worth 1.15 of
- * that, 0.261364. The bar is 0.688030 whatever the read, since nothing a read says moves it any more:
- * the read is on the other side of the comparison, inside the hand's grade.
+ * straddle the hands below. The arithmetic at looseness 0.5 and stickiness 0.5: the pot is 200 and the
+ * bet 500, so the price is 500 / 1200 = 0.41667 and a player who waves away half of it at stickiness 1
+ * pays 0.41667 * 0.75 = 0.3125 of it here; the edge a player at looseness 0.5 wants over break-even is
+ * 0.15 * 0.5 = 0.075; the commit is 500 / 2200 = 0.227273, worth 1.15 of that, 0.261364. The bar is
+ * 0.648864 whatever the read, since nothing a read says moves it any more: the read is on the other
+ * side of the comparison, inside the hand's grade.
  *
  * The board is king high on purpose. Seat 2 has made one bet, so its width is `NARROW ^ 1` = 0.6
  * scaled by its read: 0.6 * (0.9 / 0.3) clamps to 1 for a seat that plays everything, and
@@ -219,7 +220,7 @@ const acts = (state: HandState, profile: Profile, reads: Reads = {}) =>
 
 test("a bet from a seat that plays everything is paid off, and the same bet from a rock is not", () => {
   // Second pair, nines with an eight, against one opponent who has bet once. With no read on that seat
-  // it represents the top 60% of hands and the nines beat 0.6446 of it: under the 0.688030 bar, a
+  // it represents the top 60% of hands and the nines beat 0.6446 of it: under the 0.648864 bar, a
   // fold. Read at 0.9 the same bet represents everything, since 0.6 * 3 clamps to 1, and against every
   // hand there is the nines beat 0.7222 and call: a player who plays nine hands in ten arrives at a
   // king-high river with air most of the time.
@@ -235,10 +236,39 @@ test("a bet from a seat that plays everything is paid off, and the same bet from
   expect(acts(tens, bot(1), TIGHT_BETS_2)).toBe("fold");
 });
 
+/**
+ * Seat 0 heads up against seat 2 on a king-high flop, 150 big blinds deep, facing a pot-sized bet of
+ * 200 into 200. The price is 200 / 600 = 0.3333, so at looseness 0.5 and stickiness 0.5 the bar is
+ * 0.3333 * 0.75 + 0.15 * 0.5 + 1.15 * (200 / 14900) = 0.3404 and the raise bar is the value floor,
+ * 0.6 - 0.15 * 0.5 = 0.525, which is above bar plus the margin. Seat 2 has bet once, so it represents
+ * `NARROW ^ 1` = 0.6 of the ordering scaled by its read: 1 for a seat at 0.9, since 0.6 * 3 clamps,
+ * and 0.1 for one at 0.05.
+ */
+const potBet = (hole: string) =>
+  play(start([15_000, 15_000, 15_000], [hole, "Ah Kh", "8c 7d"], "Ks 9h 2c", 1), "f", "c", "x", "b200");
+
+test("a known any-two bettor is paid off at the price and raised for value; a rock is folded to", () => {
+  // Queen high with a gutshot beats 0.4649 of the top 60% an unread bet represents, which clears the
+  // 0.3404 bar: at the price the room is offering, that is a call whatever the bot's attention. Read
+  // at 0.9 the same bet represents every hand there is, the hand beats 0.5576 of it, and that clears
+  // the value floor as well: a player who bets every hand is raised by a hand that is only ahead of
+  // him five times in nine. Nothing about the maniac's own price changes; what changes is the range.
+  const spot = potBet("Qc Jd");
+  expect(strength(bot(1), playerView(spot, 0), LOOSE_BETS_2)).toBeCloseTo(0.5576, 4);
+  expect(strength(bot(0), playerView(spot, 0), {})).toBeCloseTo(0.4649, 4);
+  for (const attentiveness of [0, 0.5, 1]) expect(acts(spot, bot(attentiveness), LOOSE_BETS_2)).toBe("call");
+  expect(acts(spot, bot(1, 0.5, 1), LOOSE_BETS_2)).toBe("raise");
+
+  // and the same hand against a rock's one bet, which on this board is a king or an overpair most of
+  // the time: 0.2289, under the bar, and the price is no reason to pay a range it is behind.
+  expect(strength(bot(1), playerView(spot, 0), TIGHT_BETS_2)).toBeCloseTo(0.2289, 4);
+  expect(acts(spot, bot(1), TIGHT_BETS_2)).toBe("fold");
+});
+
 test("what a narrow range is worth is the board's answer, not the read's", () => {
   // The same rock, the same one bet, the same width of 0.1, and the opposite decision, because the
   // board decides what the top tenth of hands is holding. On the king-high river it is a king or an
-  // overpair and pocket sixes beat 0.4211 of it, a fold under the 0.688030 bar. On a nine-high one it
+  // overpair and pocket sixes beat 0.4211 of it, a fold under the 0.648864 bar. On a nine-high one it
   // is two broadway cards that missed, and the same sixes beat 0.6929 of it and call, where against
   // the unread bettor's top 60% they beat 0.6066 and fold. A bar the read shifted moved both boards
   // the same way; this is what grading against a range instead can say.
@@ -251,7 +281,7 @@ test("what a narrow range is worth is the board's answer, not the read's", () =>
 
 test("attentiveness is a dial and not a switch: the same read half-taken decides the other way", () => {
   // the same rock and the same pocket tens. At attentiveness 1 the width is 0.6 * (0.05 / 0.3) = 0.1
-  // and the tens grade 0.4650, under the 0.688030 bar; at 0.5 the looseness factor is
+  // and the tens grade 0.4650, under the 0.648864 bar; at 0.5 the looseness factor is
   // 1 + 0.5 * (1/6 - 1) = 7/12, the width is 0.6 * 7/12 = 0.35, and against the top third of hands the
   // tens grade 0.7412 and call. Anything that took the read whole once attentiveness left 0 would fold
   // at both.
@@ -287,13 +317,14 @@ test("the width is the seat's own read and not the room's: a table that all play
 
 test("a seat that has not bet is read too: its range is what it plays, not everything", () => {
   // Seat 0 on the flop, checked to by seat 2 after seat 1 folded preflop, with the aggression to bet
-  // anything over its raise bar. Nothing is faced, so the bar is the base 0.385 and the raise bar
-  // 0.555. Seat 2 has made no bet, so its width is 1 scaled by its read: 1 for anyone at the
-  // population or above, and 1 * (0.05 / 0.3) = 0.167 for the rock. A pair of eights beats 0.7331 of
-  // every hand there is and bets; against the sixth of hands a rock plays, which on a king-high board
-  // is a king or a bigger pair most of the time, it beats 0.5302 and checks. The old form read only
-  // the seat that had bet, so a street checked to the bot was read as nothing at all.
-  const flop = play(start([2_300, 2_300, 2_300], ["8c 8h", "Ah Kh", "Qc Jd"], "Kd 9s 4c", 1), "f", "c", "x", "x");
+  // anything over its raise bar. Nothing is faced, so the price is 0, the bar is inert at
+  // 0.15 * (1 - 0.5) = 0.075 and the raise bar is the value floor, 0.6 - 0.15 * 0.5 = 0.525. Seat 2
+  // has made no bet, so its width is 1 scaled by its read: 1 for anyone at the population or above,
+  // and 1 * (0.05 / 0.3) = 0.167 for the rock. A pair of sixes beats 0.7220 of every hand there is
+  // and is bet for value; against the sixth of hands a rock plays, which on a king-high board is a
+  // king or a bigger pair most of the time, it beats 0.4817 and checks. The old form read only the
+  // seat that had bet, so a street checked to the bot was read as nothing at all.
+  const flop = play(start([2_300, 2_300, 2_300], ["6c 6h", "Ah Kh", "Qc Jd"], "Kd 9s 4c", 1), "f", "c", "x", "x");
   expect(flop.toAct).toBe(0);
   expect(flop.currentBet).toBe(0);
   expect(acts(flop, bot(1, 0.5, 1))).toBe("bet");
@@ -328,7 +359,7 @@ test("an all-in opponent is read like anyone else, and the bar stays bounded", (
   );
   expect(shoved.seats[2]?.status).toBe("allIn");
 
-  // the commit is 1 here, so the bar is 0.385 + 0.2 * (2200 / 4600) * 0.5 + 1.15 = 1.582826. Only the
+  // the commit is 1 here, so the bar is 0.478261 * 0.75 + 0.075 + 1.15 = 1.583696. Only the
   // 0.95 cap makes this callable: the nut flush beats every combo the board leaves at every width, so
   // it grades 1 whatever the shover is read as, and without the cap no hand in the deck would call.
   expect(acts(shoved, bot(1), LOOSE_BETS_2)).toBe("call");
@@ -365,13 +396,14 @@ test("every extreme of looseness, attentiveness and the read still decides legal
 
 /**
  * Seat 0 on the flop, checked to by seat 2 after seat 1 folded preflop, so there is one live opponent
- * and `canBluff` is open. K-Q on 9-4-2 rainbow has not paired and draws to nothing, 0.47, under the
- * 0.555 raise bar at looseness 0.5, and there is no bet to answer, so the bar and the read on it are
- * out of the picture and the only thing deciding is the bluff roll. `decide` draws twice here, the
- * think time and then the bluff, and seed 5's second draw is 0.772743: at `bluff` 0.7 that roll
- * refuses the bluff on its own, clears 0.7 * 1.333333 = 0.933333 when the live field reads as
- * folders, and stays refused at 0.7 * 0.533333 = 0.373333 when it reads as callers. Both directions
- * decide the spot.
+ * and `canBluff` is open. K-Q on 9-4-2 rainbow has not paired and draws to nothing, 0.4704, under the
+ * value floor of 0.6 - 0.15 * 0.5 = 0.525 that is the raise bar with nothing to call, and there is no
+ * bet to answer, so the bar and the read on it are out of the picture and the only thing deciding is
+ * the bluff roll. `decide` draws three times here: the think time, the tank window (the hand is
+ * within `MARGINAL` of the raise bar, and `rng.int(0)` at pace 0 still costs a draw), and then the
+ * bluff. Seed 45's third draw is 0.786677: at `bluff` 0.7 that roll refuses the bluff on its own,
+ * clears 0.7 * 1.333333 = 0.933333 when the live field reads as folders, and stays refused at
+ * 0.7 * 0.533333 = 0.373333 when it reads as callers. Both directions decide the spot.
  */
 const checkedTo = () =>
   play(start([2_300, 2_300, 2_300], ["Kc Qd", "Ah Kh", "Jc Td"], "9s 4c 2d", 1), "f", "c", "x", "x");
@@ -379,9 +411,9 @@ const checkedTo = () =>
 const bluffer = (attentiveness: number, bluff = 0.7): Profile =>
   ({ id: "b", looseness: 0.5, aggression: 0, bluff, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness });
 
-/** The bluff spot's own rng: seed 5, whose second draw is the roll the comment above is written on. */
+/** The bluff spot's own rng: seed 45, whose third draw is the roll the comment above is written on. */
 const bluffs = (state: HandState, profile: Profile, reads: Reads) =>
-  decide(profile, playerView(state, 0), seededRng(5), reads).action.type;
+  decide(profile, playerView(state, 0), seededRng(45), reads).action.type;
 
 /** 24 of 24 folds is (8.4 + 24) / 36 = 0.9, none of 72 is 8.4 / 84 = 0.1, and a seat never pressured is the prior 0.7. */
 const FOLDS: Read = { ...emptyRead(), pressured: 24, folded: 24 };
@@ -434,7 +466,7 @@ test("a field that folds more than the room is bluffed more, and one that calls 
 });
 
 test("the bluff read is a dial too: the same field half-noticed leaves the bluff refused", () => {
-  // the same folding field and the same 0.772743 roll, with only attentiveness moving. The deviation
+  // the same folding field and the same 0.786677 roll, with only attentiveness moving. The deviation
   // is 0.9 - 0.566667 = 0.333333, so the scale is 1 + 0.333333 * attentiveness: at 0.4 that is
   // 1.133333 and 0.7 * 1.133333 = 0.793333 clears the roll, at 0.3 it is 1.1 and 0.77 does not.
   // Anything that took the field whole once attentiveness left 0 would bet at both.

@@ -7,7 +7,7 @@ export interface Profile {
   aggression: number;
   /** Chance of betting a weak hand when checked to postflop. */
   bluff: number;
-  /** How little the price of a call moves the bar. 1 ignores the price entirely. */
+  /** How little the price of a call moves the bar. 1 halves the price. */
   stickiness: number;
   /** 0 acts instantly, 1 is slow and tanks on close decisions. */
   pace: number;

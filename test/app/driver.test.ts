@@ -66,7 +66,10 @@ test("step drives every bot turn of a seeded hand to completion", () => {
 
 /**
  * The reads reach the brain. Seat 1 on the river, heads up against seat 2 after seat 0 folded, facing
- * a 500 bet into a pot of 200 at 2300 chip stacks: the bar is 0.688030. Seat 2 has made one bet, so
+ * a 575 bet into a pot of 250 at 2300 chip stacks. The price is 575 / 1400 = 0.4107 and the commit
+ * 575 / 2200 = 0.2614, so the bar is 0.4107 * 0.75 + 0.15 * 0.5 + 1.15 * 0.2614 = 0.6836, which is the
+ * midpoint of the two grades below: the bet was 500 while the bar carried an offset, and it rose with
+ * the bar becoming the price. Seat 2 has made one bet, so
  * with no read on it that bet represents the top 60% of hands and second pair beats 0.6446 of them, a
  * fold; read at 0.9 it represents everything, 0.6 * (0.9 / 0.3) clamped to 1, and the same second pair
  * beats 0.7222 and calls. A `step` that dropped its fourth argument would fold in both.
@@ -74,7 +77,7 @@ test("step drives every bot turn of a seeded hand to completion", () => {
 test("step hands its reads to the brain", () => {
   const state = play(
     start([2_300, 2_300, 2_300], ["Ah Kh", "9c 8d", "Qc Jd"], "Kd 9s 4c 2h 3s", 2),
-    "c", "f", "x", "x", "x", "x", "x", "x", "b500",
+    "c", "f", "x", "x", "x", "x", "x", "x", "b575",
   );
   expect(state.toAct).toBe(1);
   expect(state.board.length).toBe(5);

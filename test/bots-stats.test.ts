@@ -10,6 +10,7 @@ const HANDS = 1500;
 const SEED = 1;
 
 let cached: { seats: Map<string, SeatStats>; table: TableStats } | undefined;
+let carried: SeatStats[] | undefined;
 
 /** Run once, on the first test that asks for it, and share the result. */
 function run(): NonNullable<typeof cached> {
@@ -18,6 +19,16 @@ function run(): NonNullable<typeof cached> {
     cached = { seats: new Map(CAST.map((m, i) => [m.name, rows[i] as SeatStats])), table };
   }
   return cached;
+}
+
+/**
+ * The same table with stacks carrying, which is how `advance` plays it: a seat keeps what it won and
+ * a busted one re-buys the maximum. Reset stacks describe the profiles, and only a carrying run can
+ * say how often a bot loses its whole stack, so the exposure band below is measured here.
+ */
+function carrying(): SeatStats[] {
+  if (!carried) carried = simulateTable([...CAST, GUEST], HANDS, SEED, 15_000, true).rows;
+  return carried;
 }
 
 function of(name: string): SeatStats {
@@ -56,26 +67,59 @@ test("nobody stacks off preflop at 150 big blinds", () => {
   for (const m of CAST) expect(of(m.name).preflopAllIn).toBeLessThan(0.01);
 });
 
-test("Sam goes to showdown more than anyone else at the table", () => {
-  for (const m of CAST) if (m.name !== "Sam") expect(of("Sam").showdown).toBeGreaterThan(of(m.name).showdown);
+/**
+ * A characterisation pin, re-set when the bar became the price (2026-09-04). It read "Sam goes to
+ * showdown more than anyone else": under the old bar his stickiness was what got him there, and under
+ * a bar that is the price, Yuki's is worth more than his, because she is looser as well as stickier
+ * and every term of the postflop bar is lower for her. Measured over seeds 1 to 6 at 1500 hands, Sam
+ * is 19.5% to 20.9% and Yuki 19.9% to 22.8%, Yuki ahead on four of the six and level on this one,
+ * while nobody else passes 12%. So what the cast owns is that the two who call are the two who get
+ * shown down, and the strict ordering between them was noise being asserted.
+ */
+test("the two who call get shown down: Sam and Yuki, ahead of everyone else at the table", () => {
+  for (const m of CAST) {
+    if (m.name === "Sam" || m.name === "Yuki") continue;
+    expect(of("Sam").showdown).toBeGreaterThan(of(m.name).showdown);
+    expect(of("Yuki").showdown).toBeGreaterThan(of(m.name).showdown);
+  }
 });
 
 /**
  * The one aggregate band draws brought, re-measured every time the grade changes. The mean pot read
- * 22.1 BB before draws, 25.0 after, 28.7 under relative strength at width 1, and 22.23 now that the
- * widths carry the reads (21.01 to 23.45 on the six seeds 1 to 6, standard deviation 0.94). A bet
- * narrows what the bettor represents, so a hand is graded against a stronger range than a random one
- * and more medium hands give up: smaller pots are what that has to mean, and the six-seed spread is
- * a fifth of the move.
+ * 22.1 BB before draws, 25.0 after, 28.7 under relative strength at width 1, 22.23 once the widths
+ * carried the reads, and 26.70 now that the bar is the price (25.62 to 28.10 on the six seeds 1 to 6,
+ * standard deviation 0.83). A characterisation pin, re-set with the bar: a bar that answers to pot
+ * odds folds fewer medium hands to a cheap bet, so more hands see more streets and the pots grow.
+ * The old band's upper edge of 26 held on this seed alone and broke on five of the six, which is a
+ * band passing by luck rather than by contract.
  *
  * The band is four standard deviations either side, rounded out. What it catches is a grade that ran
- * away or a room that stopped playing; it no longer separates the pre-draws brain, whose mean pot
- * this one happens to sit beside, and the shape tests above are what tell those two apart.
+ * away or a room that stopped playing; it does not separate any two shipped brains on its own, and
+ * the shape tests above are what tell those apart.
  */
 test("the pot is a real pot, and no grade runs away with it", () => {
   const pot = run().table.meanPot / run().table.bigBlind;
-  expect(pot).toBeGreaterThan(18);
-  expect(pot).toBeLessThan(26);
+  expect(pot).toBeGreaterThan(23);
+  expect(pot).toBeLessThan(30);
+});
+
+/**
+ * The exposure band, landed with the pot-odds bar. A bar that continues at a price of 0.21 must not
+ * turn the cast into stack-off machines, and the two numbers that would show it are how often a seat
+ * gets its last chip in after the flop and how often it has to re-buy. Measured over seeds 1 to 6 on
+ * the carrying run: every seat is between 0 and 1.33% of hands for the postflop all-in, the table's
+ * seats add to between 0.94% and 1.73%, and no seat re-buys more than five times in 1500 hands. The
+ * bounds are set well outside those, because what they have to catch is a brain that started putting
+ * stacks in, not a seed that ran hot. The preflop all-in band above is unchanged and still holds.
+ */
+test("the table is not stacking off: postflop all-ins and re-buys stay rare", () => {
+  const rows = carrying();
+  for (const row of rows) {
+    expect(row.postflopAllIn, row.id).toBeLessThan(0.03);
+    expect(row.refills, row.id).toBeLessThanOrEqual(12);
+  }
+  // and it does happen: a table where the money never goes in after the flop is not playing either
+  expect(rows.reduce((total, row) => total + row.postflopAllIn, 0)).toBeGreaterThan(0.002);
 });
 
 test("tilt is live at the table: Yuki plays hot hands, Mel almost never does", () => {

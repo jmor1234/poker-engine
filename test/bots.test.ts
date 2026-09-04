@@ -322,24 +322,28 @@ test("checked to heads up, a bot bets a flush draw at its aggression, and into t
   expect(decide(drawer(0), facing, seededRng(7)).action.type).toBe("call");
 });
 
-test("the price sorts the draws: a pot-sized bet folds a gutshot for everyone and a flush draw only for the tight", () => {
-  // A pot-sized bet asks for a third; a gutshot into two players is a sixth. Nobody has the price.
+test("the price sorts the draws: a pot bet folds a gutshot for everyone, a flop flush draw for nobody", () => {
+  // A pot-sized bet asks for a third; a gutshot into two players is a sixth. Nobody has the price:
+  // Yuki's bar is the lowest at the table, 0.333 * (1 - 0.5 * 0.89) + 0.15 * 0.04 + 1.15 * 0.020 = 0.214.
   const gutshot = flopped("9c 8d", "6h 5s 2c", ["Kc Qd", "Js Td"]);
   expect(grade(playerView(gutshot, 0))).toBeCloseTo(0.173, 2);
   expect(everyone(gutshot)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
 
-  // A flop flush draw into two, one of whom has bet, is 0.50: the price-blind end of the cast pays it
-  // and Mel does not
+  // A flop flush draw into two, one of whom has bet, is 0.50 against a bet asking for 0.33: near
+  // enough a coin flip that the whole cast has the price, Mel included. Her bar is the highest here,
+  // 0.333 * (1 - 0.5 * 0.25) + 0.15 * 0.9 + 1.15 * 0.020 = 0.450. The old bar demanded half the field
+  // from her whatever the price, and folding a coin flip at three to two is not a rock, it is a leak.
   const flushDraw = playerView(flopped("Ah 4h", "Kh 9h 2c", ["Kc Qd", "Js Td"]), 0);
   expect(grade(flushDraw)).toBeCloseTo(0.495, 2);
-  expect(decide(mel, flushDraw, seededRng(7)).action.type).toBe("fold");
+  expect(decide(mel, flushDraw, seededRng(7)).action.type).toBe("call");
   expect(decide(sam, flushDraw, seededRng(7)).action.type).toBe("call");
 
-  // and one card to come halves it, which leaves only the loosest seat at the table paying
+  // and one card to come cuts it to 0.31, under the price: the three who want an edge over break-even
+  // fold, and the two sticky seats, who wave half the price away, pay it off
   const turnFlush = playerView(turned("Ah 4h", "Kh 9h 2c 7s", ["Kc Qd", "Js Td"]), 0);
   expect(grade(turnFlush)).toBeCloseTo(0.308, 2);
   expect(decide(mel, turnFlush, seededRng(7)).action.type).toBe("fold");
-  expect(decide(sam, turnFlush, seededRng(7)).action.type).toBe("fold");
+  expect(decide(sam, turnFlush, seededRng(7)).action.type).toBe("call");
   expect(decide(yuki, turnFlush, seededRng(7)).action.type).toBe("call");
 });
 
@@ -421,13 +425,16 @@ test("a flush facing an all-in for the effective stack is called by everyone", (
   expect(everyone(s)).not.toContain("fold");
 });
 
-test("two pair on the board is the kicker beside it, and Mel still folds hers to a turn bet", () => {
+test("two pair on the board is the kicker beside it, and a bet asking a third does not fold it", () => {
   // Everyone holds the two pair, so the ace-king is what the hand owns: it beats every hand without
   // an ace, a king or a pair of its own, which is half of what the two of them represent. The old ladder called
   // that nothing and folded it for the whole cast; only a hand that beats nothing folds for everyone.
+  // Half the field beaten against a pot-sized bet asking for a third is a call at every temperament,
+  // Mel's 0.450 bar included: her fold here was the old bar's flat demand and not her character.
   const s = turned("Ac Kd", "8s 8d 3h 3c", ["Qh Jh", "Ts 9s"]);
   expect(grade(playerView(s, 0))).toBeCloseTo(0.496, 2);
-  expect(decide(mel, playerView(s, 0), seededRng(7)).action.type).toBe("fold");
+  expect(everyone(s)).not.toContain("fold");
+  expect(decide(mel, playerView(s, 0), seededRng(7)).action.type).toBe("call");
   const air = turned("7s 2c", "8s 8d 3h 3c", ["Qh Jh", "Ts 9s"]);
   expect(grade(playerView(air, 0))).toBeCloseTo(0.011, 2);
   expect(everyone(air)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
@@ -484,8 +491,14 @@ test("a flush facing a half-pot river bet is never folded", () => {
   expect(everyone(s)).not.toContain("fold");
 });
 
-test("Sam pays off a half-pot bet with bottom pair where Mel folds", () => {
-  const s = play(start([15_000, 15_000, 15_000], ["2c 3d", "Ah Kh", "Js Td"], "9s 6d 2h", 1), "r500", "c", "c", "b750");
+test("Sam pays off a two-thirds pot bet with bottom pair where Mel folds", () => {
+  // Bottom pair against two, one of whom raised preflop and bet, is 0.414. The bet is 1000 into 1500,
+  // so it asks for 0.286 and Sam has the price: his bar is 0.286 * (1 - 0.5 * 0.84) + 0.15 * 0.3 +
+  // 1.15 * 0.069 = 0.290. Mel wants an edge over break-even and gives away no part of the price:
+  // 0.286 * 0.875 + 0.15 * 0.9 + 0.079 = 0.464, over the hand, so she folds. At the half-pot bet this
+  // spot used to ask (750 into 1500, a price of 0.25) Mel's bar is 0.413 and the hand is a coin flip
+  // against it, so the two of them no longer split there: the price had to rise for the knobs to sort.
+  const s = play(start([15_000, 15_000, 15_000], ["2c 3d", "Ah Kh", "Js Td"], "9s 6d 2h", 1), "r500", "c", "c", "b1000");
   expect(decide(sam, playerView(s, 0), seededRng(7)).action.type).not.toBe("fold");
   expect(decide(mel, playerView(s, 0), seededRng(7)).action.type).toBe("fold");
 });
@@ -546,12 +559,13 @@ test("aces full facing a shove for the effective stack is called by everyone", (
 });
 
 test("stickiness decides a big price on a medium hand", () => {
-  // Two thirds of the pot rather than three quarters. The bettor has bet once, so it represents the
-  // top 60% of hands rather than every hand, and second pair with a five grades 0.559 against that
-  // where it graded 0.597 against a random hand: the price a medium hand splits on came down with it.
-  // At 600 into 300 the sticky bar is 0.483 + 0.2 * 0.6667 * 0.1 + 1.15 * (600 / 14900) = 0.543 and
-  // the unsticky one 0.649, with the hand between them. The contrast is the knob.
-  const s = play(start([15_000, 15_000, 15_000], ["6c 5d", "Ah Kh", "Qc Jd"], "9s 6d 2h", 1), "c", "c", "x", "b600");
+  // Three quarters of the pot rather than two thirds. The bettor has bet once, so it represents the
+  // top 60% of hands rather than every hand, and second pair with a five grades 0.559 against that.
+  // At 900 into 300 the price is 900 / 2100 = 0.4286, and stickiness is what half of it is worth:
+  // the sticky bar is 0.4286 * (1 - 0.5 * 0.9) + 0.15 * 0.85 + 1.15 * (900 / 14900) = 0.427 and the
+  // unsticky one 0.604, with the hand between them. The contrast is the knob. It took a bigger price
+  // than the old bar needed, because the bar is the price now and a medium hand beats a small one.
+  const s = play(start([15_000, 15_000, 15_000], ["6c 5d", "Ah Kh", "Qc Jd"], "9s 6d 2h", 1), "c", "c", "x", "b900");
   const v = playerView(s, 0);
   expect(grade(v)).toBeCloseTo(0.559, 2);
   const at = (stickiness: number) =>
@@ -562,6 +576,61 @@ test("stickiness decides a big price on a medium hand", () => {
     ).action.type;
   expect(at(0.1)).toBe("fold");
   expect(at(0.9)).toBe("call");
+});
+
+/**
+ * Seat 1 opens to 300, seat 2 folds its small blind and seat 0 calls, so the flop is heads up with 650
+ * in the middle. Seat 0 checks and seat 1 bets. Two bets from that seat, so what it represents is
+ * `NARROW ^ 2` = 0.36 of the ordering, and ace high beats a third of it.
+ */
+const heads = (hole: string, bet: string) =>
+  playerView(play(start([15_000, 15_000, 15_000], [hole, "Kc Qd", "Js Td"], "Ks 9h 2c", 1), "r300", "f", "c", "x", bet), 0);
+
+const priced = (looseness: number, stickiness: number) =>
+  validateProfile({ id: `p-${looseness}-${stickiness}`, looseness, aggression: 0, bluff: 0, stickiness, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
+
+test("the postflop bar is the price: ace high calls at six to one and folds at two to one", () => {
+  // Ace high on a king-high flop is 0.3333 to be best against what the raiser's second bet
+  // represents, and what it answers to is the price. A quarter-pot bet of 160 into 650 asks for
+  // 160 / 970 = 0.1649, so at looseness 0.5 and stickiness 0.5 the bar is
+  // 0.1649 * (1 - 0.5 * 0.5) + 0.15 * 0.5 + 1.15 * (160 / 14650) = 0.211 and the call is right by a
+  // distance. The pot-sized bet of 650 asks for 0.3333, the bar is
+  // 0.3333 * 0.75 + 0.075 + 1.15 * (650 / 14650) = 0.376, and the same hand is a fold: it is behind
+  // the price by as much as it was ahead of the cheap one.
+  const cheap = heads("Ah 4d", "b160");
+  const dear = heads("Ah 4d", "b650");
+  expect(grade(cheap)).toBeCloseTo(0.333, 3);
+  expect(grade(dear)).toBeCloseTo(0.333, 3);
+  expect(decide(priced(0.5, 0.5), cheap, seededRng(7)).action.type).toBe("call");
+  expect(decide(priced(0.5, 0.5), dear, seededRng(7)).action.type).toBe("fold");
+
+  // and stickiness is what a player waves away of that price, half of it at 1 and none at 0: on the
+  // same pot-sized bet the sticky bar is 0.3333 * 0.5 + 0.075 + 0.051 = 0.293 and the other 0.459,
+  // with the hand between them.
+  expect(decide(priced(0.5, 1), dear, seededRng(7)).action.type).toBe("call");
+  expect(decide(priced(0.5, 0), dear, seededRng(7)).action.type).toBe("fold");
+});
+
+test("with nothing to call the value floor decides the bet, and looseness lowers it", () => {
+  // Checked to heads up, so the price is 0 and the bar is inert: what decides a bet is the value
+  // floor, 0.6 - 0.15 * looseness. Seat 1 has not bet, so it represents everything it plays and the
+  // hand is graded against a random one. A pocket pair under the board is 0.7054 to be best and is
+  // bet at looseness 0.5, where the floor is 0.525. Ace high on the same board is 0.5074, under that
+  // floor and a check, and over the 0.45 a player at looseness 1 asks for: a loose player value-bets
+  // a hand a tight one will not, which is what the knob means when there is no price to answer to.
+  const checkedTo = (hole: string) =>
+    playerView(play(start([15_000, 15_000, 15_000], [hole, "Kc Qd", "Js Td"], "Ks 9h 2c", 1), "c", "f", "x"), 0);
+  const better = (looseness: number) =>
+    validateProfile({ id: `v-${looseness}`, looseness, aggression: 1, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
+
+  const pair = checkedTo("3h 3d");
+  const aceHigh = checkedTo("Ac 3d");
+  expect(pair.legal.check).toBe(true);
+  expect(grade(pair)).toBeCloseTo(0.705, 3);
+  expect(grade(aceHigh)).toBeCloseTo(0.507, 3);
+  expect(decide(better(0.5), pair, seededRng(7)).action.type).toBe("bet");
+  expect(decide(better(0.5), aceHigh, seededRng(7)).action.type).toBe("check");
+  expect(decide(better(1), aceHigh, seededRng(7)).action.type).toBe("bet");
 });
 
 test("pace decides how long a bot takes, and tanks only when the decision is close", () => {
@@ -649,7 +718,9 @@ test("a medium hand folds rather than cross the cap, and aces do not", () => {
   expect(everyone(pair)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
   const aces = capped("Ac Ad", 15_000, "r5000", "b2500"); // same price, a hand that wants the money in
   expect(everyone(aces)).not.toContain("fold");
-  expect(decide(mel, playerView(aces, 0), seededRng(7)).action.type).toBe("call");
+  // Aces are exempt from the cap and over every raise bar there is, so whether the tightest seat at
+  // the table calls or raises them is her aggression roll; what the spot pins is that she does not fold.
+  expect(decide(mel, playerView(aces, 0), seededRng(7)).action.type).not.toBe("fold");
 });
 
 /** Seat 0 calls seat 1's open, seat 2 folds, then seat 0 checks the flop into seat 1's bet. */

@@ -14,22 +14,26 @@ export interface Decision {
 /** Bar constants. Tuned against the spot tests in test/bots.test.ts; see docs/bots-design.md. */
 const BASE = 0.395;
 const BASE_LOOSENESS = 0.28;
+/** Preflop only: Chen is not a probability, so there the price is a nudge and not the number itself. */
 const PRICE_WEIGHT = 0.2;
+/**
+ * `commit` is the share of the effective stack the call risks, so at 1.15 a call for half the stack
+ * asks for 0.575 more certainty on top of the price: that is what stops a bot stacking off with a coin
+ * flip. It double-counts the price only in that both rise with `toCall`; the price is the part a pot
+ * decides and `commit` is the part a stack decides.
+ */
 const COMMIT_WEIGHT = 1.15;
 /** The full shift from the worst seat to the best, worth one Chen point preflop. */
 const POSITION_WEIGHT = 0.05;
-/**
- * Postflop the graded quantity is the share of a random hand the hole cards beat on this board, over
- * every live opponent. It sits higher and spreads wider than the ladder it replaced: over 13403
- * postflop decisions at the Kitchen the mean went 0.429 to 0.567 and the standard deviation 0.250 to
- * 0.289. The offset goes on the bar rather than on the grade, so preflop, which is still Chen, is
- * untouched by construction. Measured at 0.138 and moved one notch under it, which is where Sam
- * still pays off bottom pair to a half-pot bet: that is his character and a spot pins it.
- */
-const POSTFLOP_SHIFT = 0.13;
+/** How much of the price a sticky player waves away: at stickiness 1 half of it, never all of it. */
+const STICKY = 0.5;
+/** What a tight player wants over break-even, and a loose one gives up. */
+const EDGE = 0.15;
+/** Checked to, a hand is bet when it is ahead of what the callers represent this often, less `EDGE * looseness`. */
+const VALUE_FLOOR = 0.6;
 /** The bar never rises above this: a hand that beats 95% of what it faces continues for any price. */
 const BAR_CAP = 0.95;
-/** 0.15 on the old scale, times the 1.16 the spread grew by. */
+/** The extra certainty a raise wants over a call. */
 const RAISE_MARGIN = 0.17;
 /** Preflop Chen is already a raise-or-fold scale, so the raise bar sits one small step above the bar. */
 const PREFLOP_RAISE_MARGIN = 0.016;
@@ -53,9 +57,10 @@ const BLUFF_STACK_FRACTION = 0.4;
 const STRAIGHT = 4;
 
 /**
- * One decision: grade the hand, price the call, and answer to both. The bar rises with the price of
- * continuing and with how much of the stack the call costs, which is what keeps a medium hand out of
- * a big pot. Always legal.
+ * One decision: grade the hand, price the call, and answer to both. Postflop the grade is the chance
+ * the hand is ahead, so the bar is the price it has to beat, raised by how much of the stack the call
+ * costs, which is what keeps a medium hand out of a big pot. Preflop the grade is Chen, so the bar
+ * there is the authored one. Always legal.
  */
 export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Reads = {}): Decision {
   const legal = view.legal;
@@ -71,10 +76,20 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   // normalised by the opponents dealt in, so the shift measures the seat and does not jump back to
   // the full point once the field folds
   const seatShift = POSITION_WEIGHT * profile.position * (behind(view) / Math.max(1, view.seats.length - 1));
-  const shift = view.board.length === 0 ? 0 : POSTFLOP_SHIFT;
-  const raw = BASE + shift - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift;
-  const bar = Math.min(Math.max(raw, 0), BAR_CAP);
-  const raiseBar = bar + (view.board.length === 0 ? PREFLOP_RAISE_MARGIN : RAISE_MARGIN);
+  const preflop = view.board.length === 0;
+  // Two branches, because the two streets grade different quantities. Preflop the grade is Chen, an
+  // ordering, so the bar is the authored one it was tuned against. Postflop the grade is a
+  // probability, so the bar is the price that probability has to beat, personality being what a
+  // player adds to or takes off it. No term is negative: every knob is in [0, 1] and price, commit
+  // and seatShift are non-negative by construction, so the bar needs no floor.
+  const raw =
+    preflop ?
+      BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift
+    : price * (1 - STICKY * profile.stickiness) + EDGE * (1 - profile.looseness) + COMMIT_WEIGHT * commit + seatShift;
+  const bar = Math.min(raw, BAR_CAP);
+  // Postflop with a check available the price is 0 and the bar is inert, so the value floor is what
+  // decides a bet: the hand has to be ahead of what the callers represent six times in ten.
+  const raiseBar = preflop ? bar + PREFLOP_RAISE_MARGIN : Math.max(bar + RAISE_MARGIN, VALUE_FLOOR - EDGE * profile.looseness);
 
   const marginal = Math.abs(s - bar) < MARGINAL || Math.abs(s - raiseBar) < MARGINAL;
   const thinkMs = Math.round(400 + 1200 * profile.pace + rng.int(300) + (marginal ? rng.int(3000 * profile.pace) : 0));
@@ -294,7 +309,8 @@ export function effectiveStack(view: PlayerView, me: PublicSeat): number {
 /**
  * The stack cap, on every street and on the bot's own bets as well as its calls: a deep bot may not
  * cross 40% of the effective stack unless the hand wants the money in. It gates the crossing, not
- * staying: a bot already past the cap is not folded by it.
+ * staying: a bot already past the cap is not folded by it. Its two exemptions are a quantile of the
+ * grade and a price, neither of which the bar's shape touches, so the bar's rescale left them alone.
  */
 function breaksStackCap(view: PlayerView, me: PublicSeat, s: number, to: number): boolean {
   if (s >= (view.board.length === 0 ? CAP_EXEMPT_PREFLOP : CAP_EXEMPT_POSTFLOP)) return false;

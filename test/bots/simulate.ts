@@ -39,6 +39,8 @@ export interface SeatStats {
   vpip: number;
   pfr: number;
   preflopAllIn: number;
+  /** Fraction of hands where the seat put its last chip in on the flop, the turn or the river. */
+  postflopAllIn: number;
   showdown: number;
   /** Fraction of hands played on tilt. */
   tilted: number;
@@ -104,7 +106,7 @@ export function simulateTable(
   const bigBlind = 100;
   const zeros = () => new Array<number>(n).fill(0);
   // hot counters are a subset of the totals; cold is the difference
-  const count = { vpip: zeros(), pfr: zeros(), allIn: zeros(), showdown: zeros(), tilted: zeros(), faced: zeros(), net: zeros(), refills: zeros() };
+  const count = { vpip: zeros(), pfr: zeros(), allIn: zeros(), postflopAllIn: zeros(), showdown: zeros(), tilted: zeros(), faced: zeros(), net: zeros(), refills: zeros() };
   const think = { total: zeros(), decisions: zeros(), hotTotal: zeros(), hotDecisions: zeros() };
   const hotCount = { vpip: zeros(), pfr: zeros() };
   let potTotal = 0;
@@ -126,6 +128,7 @@ export function simulateTable(
     const voluntary = new Array(n).fill(false);
     const raised = new Array(n).fill(false);
     const allIn = new Array(n).fill(false);
+    const postflopAllIn = new Array(n).fill(false);
     const faced = new Array(n).fill(false);
     const thought = zeros();
     const decisions = zeros();
@@ -146,7 +149,10 @@ export function simulateTable(
         if (d.action.type !== "call") raised[seat] = true;
       }
       s = apply(s, d.action, d.thinkMs);
-      if (preflop && s.seats[seat]?.status === "allIn") allIn[seat] = true;
+      if (s.seats[seat]?.status === "allIn") {
+        if (preflop) allIn[seat] = true;
+        else postflopAllIn[seat] = true;
+      }
     }
 
     moods = afterHand(profiles, moods, s);
@@ -170,6 +176,7 @@ export function simulateTable(
         if (wasHot) add(hotCount.pfr, i);
       }
       if (allIn[i]) add(count.allIn, i);
+      if (postflopAllIn[i]) add(count.postflopAllIn, i);
       if (shown.includes(i)) add(count.showdown, i);
       if (faced[i]) add(count.faced, i);
       if (wasHot) add(count.tilted, i);
@@ -195,6 +202,7 @@ export function simulateTable(
       vpip: at(count.vpip, i) / hands,
       pfr: at(count.pfr, i) / hands,
       preflopAllIn: at(count.allIn, i) / hands,
+      postflopAllIn: at(count.postflopAllIn, i) / hands,
       showdown: at(count.showdown, i) / hands,
       tilted: hotHands / hands,
       net: at(count.net, i) / hands,
