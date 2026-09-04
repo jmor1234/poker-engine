@@ -836,6 +836,27 @@ What the studies have taught, and what a tuner should not have to learn again:
   (0.14 standard deviation, lowest 12.02), fifteen standard deviations clear of the floor of 10.
   `climb-study` was not re-run across this change, so the last climb numbers written above are from
   the aggression reading and a next change to the climb compares to those.
+- Thin value against a paying field was built and removed (2026-09-04). The one decision a read had
+  not reached was how thin to bet for value into a player who pays, and the station result said so:
+  with reads the room bluffs a station less and respects its rare bets, both right, and takes about
+  6 BB/100 less from it than the unread room. The term scaled the street's raise margin by half to
+  one and a half with the live field's fold-to-pressure deviation from the table, only when no bet was
+  faced, so it never crossed the bettor read and never brought the raise bar within half a margin of
+  the bar. Sized first on a 3000-hand Nosebleeds sitting: the deviation ran -0.25 to +0.17 with a
+  median of -0.017, and the term moved the postflop margin by a sixth at the median and a fifth with
+  the station in the field. The prediction, written first, was that the station would lose more
+  against the attentive cast. It lost less on five of six seeds: the gap went from about -6 to a mean
+  of -9.0 (standard deviation 5.9), and a seed-1 A/B with the weight forced to 0 isolated 13.9 BB/100
+  handed back to the station. The maniac held on the mean (73.0) and widened in spread (lowest 58.9,
+  from 67.1). The cause is structural, not a weight: "thin value" means a hand that beats what the
+  caller holds, and this brain grades a hand absolutely, against the board and not against a range,
+  so a lower raise bar means weaker hands bet, and a station calling with anything that touched the
+  board beats weaker. Thin value cannot be read into this brain before equity against a range exists.
+  Two more candidates from the same pass were dropped at assessment without being built: opening
+  tighter against aggressive seats still to act compounds with the value term on one signal and
+  predicts nothing that can fail; and a bot adjusting its bluffing to its own image reads mostly its
+  own knobs, so it would be a hidden retune of every authored bluff frequency against the rule that
+  reads adapt to opponents and never to the bot itself.
 
 The history, if it is ever wanted: the pre-retune casts are at commit `61e5ea6`, the pre-draws brain
 at `5caaece` and the equal-stack brain at `9c258e8`, and the git history of this file holds the
@@ -958,8 +979,9 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt, atte
 
 ## Not yet
 
-Cast rotation (eight per room, five drawn); a visible tilt cue; server-side verification would need the bots' inputs, moods and reads included. Multiway adjustment, backdoor draws, boat draws, art, equity against a range, sizing reads,
-per-street reads.
+Cast rotation (eight per room, five drawn); a visible tilt cue; server-side verification would need the bots' inputs, moods and reads included. Multiway adjustment, backdoor draws, boat draws, art, equity against a range (which thin value
+against a paying field waits on), sizing reads, per-street reads, opening against the seats behind,
+own image relative to a bot's own recent play, recency in the reads.
 
 ## Decisions
 
