@@ -977,6 +977,16 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt, atte
 - The play layer takes a function for the bot ids rather than importing the cast: it stays a layer below the bots, and the app is where tables meet casts.
 
 
+## Relative strength
+
+### L. Relative strength
+
+The bots carry their own seven-card evaluator, `src/bots/evaluate7.ts`. It returns exactly the `HandRank` the engine's `evaluate` returns for the same seven cards, from rank counts and per-suit bit masks instead of the 21 five-card subsets, and it repeats the engine's private packing layout rather than importing it. It exists because ranking every opponent combo against a board is 1176 evaluations, and the engine's evaluator costs 22 microseconds a call, so one board would take 26 milliseconds. Measured on this machine, `evaluate7` costs 0.13 microseconds, 7.7 million evaluations per second, 168 times the engine's rate, which builds a board table in 0.15 milliseconds.
+
+The engine's evaluator does not change: it settles real pots, it is checked against the published 7,462 equivalence classes, and here it is the oracle. The suite runs a seeded differential over 200,000 random seven-card hands asserting bit-for-bit equality. A third of those hands come from a two-suit deck and a third from a five-rank deck, so every one of the nine categories appears at least 200 times by construction rather than by luck: a full deck alone would leave straight flushes on a few dozen samples, and with the narrowed decks the rarest category lands 389 times. An authored edge table covers the wheel straight flush, the ace-high straight, quads under a higher kicker, two trips on the board, six suited cards, a straight beside a pair, three pairs where the best two count, and a board that plays; the function throws on any length but seven.
+
+`scripts/evaluate7-check.ts` runs the same differential over two million hands and prints what each evaluator costs. Run on 2026-09-04: zero mismatches, every category present (straight flushes 4,027, quads 25,356, the rest far above), `evaluate7` at 0.131 microseconds and 7,654,063 evaluations per second against the engine's 21.968 and 45,520. Nothing about speed is asserted in the suite; the script is where it is measured.
+
 ## Not yet
 
 Cast rotation (eight per room, five drawn); a visible tilt cue; server-side verification would need the bots' inputs, moods and reads included. Multiway adjustment, backdoor draws, boat draws, art, equity against a range (which thin value
