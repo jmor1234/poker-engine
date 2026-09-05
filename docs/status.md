@@ -52,6 +52,10 @@ What the arc measured about adaptation: with sound fundamentals in place, pure p
 - Section 7.3, review surface: the store reads exist; no screens.
 - Section 8, accounts: sign-up and sign-in exist and are walked, no settings.
 
+## Ideas on the shelf
+
+- Private tables with a friend (raised 2026-09-05, parked by the user). Two to six humans by invitation at one six-max table, bots filling the rest, each person seeing only their own cards. It is the largest change since the engine: the server has to run the hand (deal, hold the cards, run the bots, pace their think times) and each browser receives only its own cards and the public board; both screens stay in sync over a real-time channel; a turn clock folds a person who walks away; a pot moves between two ledgers in one atomic step; the sitting becomes a room that exists apart from either player, which breaks the hero-is-seat-0 assumption through the store, the play layer and the app; and it needs a deployment. It also is the server-verified settlement listed as required before the game is public, and single play would become the same room with one human seat. Overview section 1 says no multiplayer, so the spec changes with it, best written as private invitation-only tables. Highest tier: money across accounts and concurrency at once. Not started.
+
 ## What matters next
 
 The product is one loop: start on the welcome gift, climb eight rooms on a bankroll against characters, with the tension of risking the roll to move up. The climb study measures it, and with the daily bonus the loop closes: the low rungs are an escalator, the climb from Club Level up is played on merit, and a better player gets further. The economy is done. Every study hero is a bot wearing knobs, so what a person feels at the table is the one thing no study can read, and the remaining questions are answered there.
