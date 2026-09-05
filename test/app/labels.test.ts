@@ -1,5 +1,5 @@
-import { hueOf, lastMove } from "../../app/table/labels";
-import type { Event } from "../../src/types";
+import { hueOf, lastMove, presets } from "../../app/table/labels";
+import type { Event, PlayerView } from "../../src/types";
 
 /**
  * Hand-authored event arrays, not engine output: the oracle is what a person reading the hand would expect the pill
@@ -71,4 +71,89 @@ test("a character's hue is the same every time and is a hue", () => {
     expect(hue).toBeGreaterThanOrEqual(0);
     expect(hue).toBeLessThan(360);
   }
+});
+
+/**
+ * Presets. Hand-authored views, not engine output: the oracle is the pot-sized raise a poker player would work out on
+ * paper, `currentBet + (pot + toCall)`, rounded to the small blind and clamped to what the table will take.
+ */
+function view(over: Partial<PlayerView>): PlayerView {
+  return {
+    seat: 0,
+    holeCards: [0, 1],
+    board: [],
+    street: "flop",
+    seats: [{ index: 0, playerId: "hero", stack: 10000, streetCommitted: 0, handCommitted: 0, status: "active" }],
+    button: 0,
+    bigBlind: 100,
+    pot: 0,
+    currentBet: 0,
+    bets: [0],
+    legal: { fold: true, check: true },
+    ...over,
+  };
+}
+
+test("an unopened pot: the pot bet is the pot and the half is half of it", () => {
+  const amounts = presets(view({ pot: 300, currentBet: 0, legal: { fold: true, check: true, bet: { min: 100, max: 5000 } } }), 50);
+  expect(amounts).toEqual([
+    { name: "Min", amount: 100 },
+    { name: "½ Pot", amount: 150 },
+    { name: "Pot", amount: 300 },
+    { name: "All-In", amount: 5000 },
+  ]);
+});
+
+test("facing a bet: the pot raise calls first, so it is the bet plus the pot the call would make", () => {
+  const amounts = presets(
+    view({
+      pot: 500,
+      currentBet: 200,
+      seats: [{ index: 0, playerId: "hero", stack: 10000, streetCommitted: 0, handCommitted: 0, status: "active" }],
+      legal: { fold: true, check: false, call: { to: 200 }, raise: { min: 400, max: 10000 } },
+    }),
+    50,
+  );
+  expect(amounts.map((p) => p.amount)).toEqual([400, 550, 900, 10000]);
+});
+
+test("chips the hero already put in this street are not owed again", () => {
+  // The big blind's option: 100 is already in, so nothing is to call and the pot raise is 100 + 150. Half of that,
+  // 175, is under the minimum raise and clamps up to it.
+  const amounts = presets(
+    view({
+      street: "preflop",
+      pot: 150,
+      currentBet: 100,
+      seats: [{ index: 0, playerId: "hero", stack: 10000, streetCommitted: 100, handCommitted: 100, status: "active" }],
+      legal: { fold: true, check: true, call: { to: 100 }, raise: { min: 200, max: 10000 } },
+    }),
+    50,
+  );
+  expect(amounts.map((p) => p.amount)).toEqual([200, 200, 250, 10000]);
+});
+
+test("a pot bigger than the stack clamps to the top of the range, all-in and pot alike", () => {
+  const amounts = presets(view({ pot: 4000, currentBet: 0, legal: { fold: true, check: true, bet: { min: 100, max: 600 } } }), 50);
+  expect(amounts.map((p) => p.amount)).toEqual([100, 600, 600, 600]);
+});
+
+test("a pot below the minimum clamps up to it", () => {
+  const amounts = presets(view({ pot: 100, currentBet: 0, legal: { fold: true, check: true, bet: { min: 200, max: 5000 } } }), 50);
+  expect(amounts.map((p) => p.amount)).toEqual([200, 200, 200, 5000]);
+});
+
+test("the pot sizings land on the small blind, rounding halves up", () => {
+  // Half of 550 is 275, which is 11 small blinds exactly; the pot bet of 550 is 22 of them.
+  expect(presets(view({ pot: 550, legal: { fold: true, check: true, bet: { min: 25, max: 5000 } } }), 25).map((p) => p.amount)).toEqual([
+    25, 275, 550, 5000,
+  ]);
+  // Half of 525 is 262.5: 10.5 small blinds, which rounds up to 11, and the pot bet of 525 rounds to 525.
+  expect(presets(view({ pot: 525, legal: { fold: true, check: true, bet: { min: 25, max: 5000 } } }), 25).map((p) => p.amount)).toEqual([
+    25, 275, 525, 5000,
+  ]);
+});
+
+test("no legal bet or raise offers nothing to size", () => {
+  expect(presets(view({ legal: { fold: true, check: true, call: { to: 200 } } }), 50)).toEqual([]);
 });

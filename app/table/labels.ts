@@ -1,4 +1,4 @@
-import type { Cents, Event } from "../../src/types";
+import type { Cents, Event, PlayerView } from "../../src/types";
 
 /** What a seat's bet pill says: the move, and the amount that move reads as. */
 export interface Move {
@@ -43,4 +43,35 @@ export function hueOf(id: string): number {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 360;
   return h;
+}
+
+/** One button on the sizing panel: what it is called, and the street total it sets. */
+export interface Preset {
+  name: string;
+  amount: Cents;
+}
+
+/**
+ * The four amounts the sizing panel offers, as street totals, from what the acting seat can see. Min and All-In are
+ * the ends of the legal range and are used as they stand; the two pot sizings are the standard raise, `currentBet +
+ * (pot + toCall)`, and half of that second term. The one formula covers the unopened case as well, where `currentBet`
+ * and `toCall` are both zero and a pot bet is the pot.
+ *
+ * `view.pot` already counts the bet being faced, so `pot + toCall` is the pot as it would stand once the call is made.
+ * Each pot sizing is rounded to the nearest small blind, half up, and then clamped into the legal range, in that
+ * order, so what comes back is always an amount the reducer will take. Two presets can land on the same amount (a
+ * short stack clamps Pot and All-In together); the panel still shows all four.
+ */
+export function presets(view: PlayerView, smallBlind: Cents): Preset[] {
+  const range = view.legal.raise ?? view.legal.bet;
+  if (!range) return [];
+  const committed = view.seats[view.seat]?.streetCommitted ?? 0;
+  const toCall = Math.max((view.legal.call?.to ?? 0) - committed, 0);
+  const fit = (amount: number) => Math.min(Math.max(Math.round(amount / smallBlind) * smallBlind, range.min), range.max);
+  return [
+    { name: "Min", amount: range.min },
+    { name: "½ Pot", amount: fit(view.currentBet + (view.pot + toCall) / 2) },
+    { name: "Pot", amount: fit(view.currentBet + view.pot + toCall) },
+    { name: "All-In", amount: range.max },
+  ];
 }

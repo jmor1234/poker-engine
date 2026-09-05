@@ -372,7 +372,7 @@ input {
  *   three gaps   3 x --gap                   header/felt, felt/hero row, hero row/action bar
  *   felt margins --felt-top + 0.4rem         .felt
  *   hero row     1rem + 1.4 x --big          its padding, and the fanned cards at 5/7 are the tallest thing in it
- *   action bar   --act-h = 110px             48px pills + 0.5rem + (44px input + 0.6rem of .size padding)
+ *   action bar   --act-h = 110px             the three 48px pills, centred in the budget the felt is derived from
  *   slack        0.5rem
  *
  * so --chrome = 3.55rem + --felt-top + 3 x --gap + --bar-h + --act-h + 1.4 x --big. The felt is 5/7 of the column's
@@ -399,6 +399,8 @@ input {
   --felt-w: calc(var(--col) - 1.8rem);
   width: min(100%, var(--col));
   height: 100dvh;
+  /* The containing block for the sizing panel, which is taken out of the flow so opening it does not reflow the felt. */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--gap);
@@ -892,12 +894,13 @@ button.text {
   font-weight: 600;
 }
 
-/* The action bar keeps its height off the hero's turn, so nothing below the felt moves as the hand plays. */
+/* The action bar keeps its height off the hero's turn, so nothing below the felt moves as the hand plays. It holds
+   only its three 48px pills now that sizing has its own panel, but --act-h stays 110px: the felt's geometry and every
+   worked number in this file come off it, and the slack around the pills is the ground the panel rises over. */
 .act {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  /* 48px of pills + 0.5rem + a 44px input in 0.6rem of padding = 110px, which is what --chrome budgets. */
   min-height: var(--act-h);
   margin-top: auto;
   justify-content: center;
@@ -913,18 +916,187 @@ button.text {
   padding: 0 0.6rem;
 }
 
-.size {
+/* The sizing panel: a sheet that rises over the bottom of the screen on the first tap of Bet or Raise, and whose
+   amount the second tap sends, with the hero's row riding on top of it so the player keeps their own cards and stack
+   in front of them while they choose. Absolute, so the felt does not reflow when it opens: the row is then out of the
+   column's flow, but the sheet covers the hole it leaves and every row is `flex: none`, so nothing above it moves.
+   Its bottom is the screen's bottom padding plus half the bar's budget plus half a pill, which is the pills' own top
+   edge, plus one gap: the sheet rises through the slack the 110px bar keeps around its 48px of pills rather than from
+   the whole budget, and that 31px is what buys the felt its clearance below. Left and right match the column's
+   content edge, which the padding box does not (an absolute box is laid out against the padding box, and .screen's
+   padding is 0.9rem plus the side inset).
+
+   Height, at 390x844 where 1rem = 14px (font-size is clamp(14px, 2.6vw, 16px), and 2.6vw is 10.1px there):
+   0.75rem x 2 of padding (21) + the hero's fan (1.4 x --big, and --big = min(91, 93.6, 97) = 91, so 127.4) +
+   0.6rem gap (8.4) + the 46px amount pill (44 and its two borders) + 8.4 + the 32px slider in its 4px of UA margin
+   + 8.4 + the 44px presets = 300px. It sits from 100px off the bottom (12.6 + 79 + 8.4), so it runs 444 to 744, one
+   gap above the pills at 752. The felt runs 90 to 551 (10.5 of padding + 40 of header + 8.4 + 2.25rem of felt margin,
+   then a 329 x 460 oval), so the upper 354px of the oval stays showing: the pot at 38% and the board under it end at
+   361, clear of the sheet by 83px. What goes under is the lower felt, the two low seats and the hero's own place on
+   it, which is where the reference puts it. A shorter window shrinks the oval with the column, so the clearance
+   shrinks with it rather than being eaten: 360x740, the tightest window in the walk matrix, keeps 36px of it, and
+   1024x768 keeps none, the sheet's top edge meeting the board's bottom at 363. */
+.sizing {
+  position: absolute;
+  z-index: 2;
+  left: calc(0.9rem + env(safe-area-inset-left));
+  right: calc(0.9rem + env(safe-area-inset-right));
+  bottom: calc(0.9rem + env(safe-area-inset-bottom) + (var(--act-h) + 48px) / 2 + var(--gap));
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.3rem;
-  border-radius: 14px;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  border-radius: 16px 16px 0 0;
   background: var(--surface);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.55);
 }
 
-.size input {
+/* Inside the sheet the row's own vertical padding is the sheet's padding and gap, so it is dropped: the height above
+   counts the fan alone. */
+.sizing .hero-row {
+  padding: 0;
+}
+
+.sizing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.sizing-label {
+  color: var(--dim);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+/* The amount is a pill you can type in, not a read-out. The pill carries the dollar sign and the outline; the number
+   inside it is still a bare number input, so the numeric keypad and `cents()`'s clamping are untouched. The focus
+   ring goes on the pill rather than around the input inside it. */
+.sizing-amount {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+  width: 8rem;
+  padding: 0 0.7rem;
+  color: var(--win);
+  font-weight: 600;
+  border: 1px solid var(--win);
+  border-radius: 999px;
+}
+
+.sizing-amount input {
   flex: 1;
+  min-width: 0;
   width: auto;
+  padding: 0;
+  text-align: right;
+  color: inherit;
+  font-weight: inherit;
+  background: transparent;
+  border: none;
+}
+
+.sizing-amount:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.sizing-amount input:focus-visible {
+  outline: none;
+}
+
+/* The slider: a 6px track inside a 32px box, so the thumb has a thumb's worth of hit area either side of it. The
+   filled portion is a gradient stop at --fill, which the component sets from the amount. Firefox has its own
+   progress pseudo-element and does not read the gradient, so both are declared. */
+.sizing-slider {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.sizing-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--win) var(--fill), var(--surface-2) var(--fill));
+}
+
+.sizing-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  background: var(--win);
+  /* Centred on the 6px track: (6 - 24) / 2. */
+  margin-top: -9px;
+}
+
+.sizing-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.sizing-slider::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--win);
+}
+
+.sizing-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  background: var(--win);
+}
+
+.sizing-slider:disabled {
+  opacity: 0.35;
+}
+
+/* Four quiet pills, each its name over its amount. Two can read the same amount when the range clamps them together;
+   that is the truth about the range, not a bug to hide. */
+.sizing-presets {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.preset {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.25rem 0.2rem;
+  border-radius: 14px;
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+
+.preset[aria-pressed="true"] {
+  color: var(--win);
+  box-shadow: inset 0 0 0 1px var(--win);
+}
+
+.preset-amount {
+  color: var(--dim);
+  font-size: 0.7rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.preset[aria-pressed="true"] .preset-amount {
+  color: var(--win);
 }
 
 .notice {
@@ -1027,6 +1199,16 @@ button.text {
     grid-row: 6;
   }
 
+  /* The panel is out of the grid's flow, so it is moved by hand to the right column's left edge. The placement above
+     has to be given back first: an absolute box with a definite grid column is laid out against that column's area,
+     not the padding box every other number here is measured from, which put the sheet 518px right of the right
+     column and 24px wide. `grid-column: auto` returns it to the padding box, and the selector matches the placement
+     rule's specificity so it wins on order. */
+  .table-screen > .sizing {
+    grid-column: auto;
+    left: calc(0.9rem + env(safe-area-inset-left) + var(--felt-w) + var(--gap));
+  }
+
   /* A third of the window wide, so the header takes two rows when its three zones do not fit on one. */
   .table-bar {
     display: flex;
@@ -1110,13 +1292,26 @@ button.text {
   }
 }
 
+/* The sizing sheet coming up from the action bar, so the second tap is understood to be the confirm. */
+.sizing {
+  animation: sheet 150ms ease-out;
+}
+
+@keyframes sheet {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .card,
   .bet,
   .pot,
   .win,
   .won,
-  .result-line {
+  .result-line,
+  .sizing {
     animation: none;
   }
 }

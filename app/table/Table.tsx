@@ -17,7 +17,7 @@ import { playerView } from "../../src/view";
 import { addChips, leave, open, settle } from "../actions";
 import { cents, dollars, messageOf, whole } from "../format";
 import { step } from "./driver";
-import { hueOf, lastMove } from "./labels";
+import { hueOf, lastMove, presets } from "./labels";
 
 const NEXT_HAND_PAUSE_MS = 2200;
 const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"];
@@ -37,6 +37,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const [busy, setBusy] = useState(false);
   const [leaveAfterHand, setLeaveAfterHand] = useState(false);
   const [betInput, setBetInput] = useState("");
+  const [sizingOpen, setSizingOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addInput, setAddInput] = useState("");
   const [blurbSeat, setBlurbSeat] = useState<number | null>(null);
@@ -148,9 +149,13 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
 
   const view = hand && hand.street !== "complete" && hand.toAct === HERO_SEAT ? playerView(hand, HERO_SEAT) : null;
   const sizing = view ? (view.legal.raise ?? view.legal.bet) : undefined;
+  const sized = sizing ? cents(betInput, sizing.min, sizing.max) : 0;
 
+  // Every turn starts closed and at the minimum. `hand` is the key because a hand changing is also the only way the
+  // turn changes: the hero acting produces a new state, and so does every bot the loop runs before it comes back.
   useEffect(() => {
     setBetInput(sizing ? (sizing.min / 100).toFixed(2) : "");
+    setSizingOpen(false);
   }, [hand]);
 
   /**
@@ -256,6 +261,19 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       </main>
     );
 
+  // The hero's row has two homes: under the felt, and, while the sizing sheet is up, at the top of that sheet. The
+  // player is choosing an amount with their own cards and stack in front of them either way.
+  const heroRow = (
+    <section className="hero-row">
+      <span className={`face hero-face${view ? " acting" : ""}`} aria-hidden="true" />
+      <HoleCards hand={hand} />
+      <span className="mine">
+        <span className="mine-label">Your stack</span>
+        <span className="stack">{dollars(hand?.seats[HERO_SEAT]?.stack ?? seatStack(session))}</span>
+      </span>
+    </section>
+  );
+
   return (
     <main className="screen table-screen">
       <header className="bar table-bar">
@@ -323,14 +341,57 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
 
       <Felt hand={hand} session={session} members={members} blurbSeat={blurbSeat} onName={(seat) => setBlurbSeat((s) => (s === seat ? null : seat))} />
 
-      <section className="hero-row">
-        <span className={`face hero-face${view ? " acting" : ""}`} aria-hidden="true" />
-        <HoleCards hand={hand} />
-        <span className="mine">
-          <span className="mine-label">Your stack</span>
-          <span className="stack">{dollars(hand?.seats[HERO_SEAT]?.stack ?? seatStack(session))}</span>
-        </span>
-      </section>
+      {/* The sheet takes the row's place in the column: it is absolute, so nothing above it moves, and the row rides
+          on the sheet's surface instead of being covered by it. */}
+      {view && sizing && sizingOpen ? (
+        <section className="sizing">
+          {heroRow}
+          <div className="sizing-head">
+            <span className="sizing-label">{view.legal.raise ? "Raise amount" : "Bet amount"}</span>
+            <span className="sizing-amount">
+              <span aria-hidden="true">$</span>
+              <input
+                type="number"
+                step="0.01"
+                min={(sizing.min / 100).toFixed(2)}
+                max={(sizing.max / 100).toFixed(2)}
+                value={betInput}
+                aria-label={view.legal.raise ? "raise to, in dollars" : "bet to, in dollars"}
+                onChange={(e) => setBetInput(e.target.value)}
+              />
+            </span>
+          </div>
+          <input
+            className="sizing-slider"
+            type="range"
+            min={sizing.min}
+            max={sizing.max}
+            step={session.table.smallBlind}
+            value={sized}
+            disabled={sizing.min === sizing.max}
+            aria-label={view.legal.raise ? "raise amount slider" : "bet amount slider"}
+            /* The filled portion is the track's own gradient stop, so the one number React owns is the percentage. */
+            style={{ "--fill": `${sizing.max > sizing.min ? ((sized - sizing.min) / (sizing.max - sizing.min)) * 100 : 100}%` } as CSSProperties}
+            onChange={(e) => setBetInput((Number(e.target.value) / 100).toFixed(2))}
+          />
+          <div className="sizing-presets">
+            {presets(view, session.table.smallBlind).map((preset) => (
+              <button
+                key={preset.name}
+                type="button"
+                className="preset"
+                aria-pressed={preset.amount === sized}
+                onClick={() => setBetInput((preset.amount / 100).toFixed(2))}
+              >
+                <span>{preset.name}</span>
+                <span className="preset-amount">{dollars(preset.amount)}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : (
+        heroRow
+      )}
 
       <section className="act">
         {busted ? (
@@ -338,37 +399,21 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
             {canAdd ? "You are out of chips. Add chips or leave." : `You are out of chips, and a re-buy here is ${dollars(range.min)}.`}
           </p>
         ) : view ? (
-          <>
-            <div className="pills">
-              <button type="button" className="danger action" onClick={() => act({ type: "fold" })}>
-                Fold
-              </button>
-              <button type="button" className="neutral action" onClick={() => act(view.legal.check ? { type: "check" } : { type: "call" })}>
-                {view.legal.check ? "Check" : `Call ${dollars((view.legal.call?.to ?? 0) - heroCommitted(hand))}`}
-              </button>
-              {sizing ? (
-                <button type="button" className="primary action" onClick={onSize}>
-                  {view.legal.raise ? "Raise to" : "Bet"} {dollars(cents(betInput, sizing.min, sizing.max))}
-                </button>
-              ) : null}
-            </div>
+          <div className="pills">
+            <button type="button" className="danger action" onClick={() => act({ type: "fold" })}>
+              Fold
+            </button>
+            <button type="button" className="neutral action" onClick={() => act(view.legal.check ? { type: "check" } : { type: "call" })}>
+              {view.legal.check ? "Check" : `Call ${dollars((view.legal.call?.to ?? 0) - heroCommitted(hand))}`}
+            </button>
+            {/* Two taps: the first opens the sizing panel, the second sends the amount it is showing. */}
             {sizing ? (
-              <div className="size">
-                <input
-                  type="number"
-                  step="0.01"
-                  min={(sizing.min / 100).toFixed(2)}
-                  max={(sizing.max / 100).toFixed(2)}
-                  value={betInput}
-                  aria-label={view.legal.raise ? "raise to, in dollars" : "bet to, in dollars"}
-                  onChange={(e) => setBetInput(e.target.value)}
-                />
-                <button type="button" className="small" onClick={() => setBetInput((sizing.max / 100).toFixed(2))}>
-                  Max
-                </button>
-              </div>
+              <button type="button" className="primary action" aria-expanded={sizingOpen} onClick={() => (sizingOpen ? onSize() : setSizingOpen(true))}>
+                {view.legal.raise ? "Raise" : "Bet"}
+                {sizingOpen ? (view.legal.raise ? ` to ${dollars(sized)}` : ` ${dollars(sized)}`) : ""}
+              </button>
             ) : null}
-          </>
+          </div>
         ) : null}
       </section>
     </main>
