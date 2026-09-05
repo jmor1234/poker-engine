@@ -1,0 +1,13 @@
+.env*
+.git
+.next
+node_modules
+art
+docs
+test
+scripts
+.playwright-mcp
+overview.md
+CLAUDE.md
+vitest.config.ts
+vitest.db.config.ts

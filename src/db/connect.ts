@@ -25,9 +25,12 @@ export function connect(
   }
   // An empty or truncated file would silently fall back to the system root store. Fail closed instead.
   if (!ca.includes("BEGIN CERTIFICATE")) throw new Error(`${caPath} is not a PEM certificate`);
+  // A serverless instance is frozen between requests and its idle sockets can be dropped underneath it, so an
+  // idle connection is closed after twenty seconds and reopened on the next query rather than erroring once.
   return postgres(url, {
     ssl: { ca, rejectUnauthorized: true },
     max,
+    idle_timeout: 20,
     ...(schema ? { connection: { search_path: schema } } : {}),
   });
 }
