@@ -71,7 +71,7 @@ export function Lobby({ account, signOut }: { account: Account; signOut: () => P
   }
 
   return (
-    <main className="screen">
+    <main className="screen lobby">
       <header className="bar">
         <div className="bar-left">
           <span className="roll-label">Bankroll</span>

@@ -109,9 +109,10 @@ button.leave {
   color: var(--bg);
 }
 
-/* Thumb size, for the moves a hand is played with. */
+/* Thumb size, for the moves a hand is played with. A flat 48px rather than a share of the window: the action bar's
+   height is the one number the table's whole layout is derived from, so it does not get to move with the viewport. */
 button.action {
-  min-height: clamp(44px, 6.5vh, 56px);
+  min-height: 48px;
   padding: 0 0.6rem;
   font-size: clamp(0.85rem, 3.8vw, 1rem);
   white-space: nowrap;
@@ -360,12 +361,53 @@ input {
   margin-top: 0;
 }
 
-/* The table: header, felt with six seats, the hero's row, the action bar. */
+/* The table: header, felt with six seats, the hero's row, the action bar.
+ *
+ * The screen is height-driven, because a player must never scroll to find Fold. `--chrome` is everything down the
+ * column that is not the felt; `--col` is the widest column whose felt still fits under it. The chrome, top to bottom,
+ * each number owned by the rule named beside it:
+ *
+ *   padding      0.75rem + 0.9rem            .screen
+ *   header       --bar-h = 40px              the round Add chips button is the tallest thing in the bar
+ *   three gaps   3 x --gap                   header/felt, felt/hero row, hero row/action bar
+ *   felt margins --felt-top + 0.4rem         .felt
+ *   hero row     1rem + 1.4 x --big          its padding, and the fanned cards at 5/7 are the tallest thing in it
+ *   action bar   --act-h = 110px             48px pills + 0.5rem + (44px input + 0.6rem of .size padding)
+ *   slack        0.5rem
+ *
+ * so --chrome = 3.55rem + --felt-top + 3 x --gap + --bar-h + --act-h + 1.4 x --big. The felt is 5/7 of the column's
+ * content width, so the column that exactly fills the window is (100dvh - --chrome) x 5/7 + 1.8rem of padding back.
+ * Worked, at 1rem = 16px, 768x1024: --big = min(104, 184.3, 117.8) = 104, so --chrome = 56.8 + 36 + 28.8 + 40 + 110 +
+ * 145.6 = 417px, the height rule gives a 462px column, and the felt is 433 x 607 filling the 1024. Every landscape
+ * window is a different table; the two queries below own it.
+ *
+ * Below the 20rem floor the aspect ratio gives way instead of the column: the felt is the one flex item that may
+ * shrink, so on a very short window it flattens and every row is still on the screen. That is also what absorbs a
+ * safe-area inset and the Add chips panel, neither of which is in the arithmetic above.
+ */
 
 .table-screen {
+  --gap: 0.6rem;
+  --felt-top: 2.25rem;
+  --bar-h: 40px;
+  --act-h: 110px;
+  /* The fan caps by height as well as width, or two big cards alone would push the action bar off a short window.
+     11.5vh is above 24vw on every portrait phone, so their cards are the size they were. */
+  --big: min(6.5rem, 24vw, 11.5vh);
+  --chrome: calc(3.55rem + var(--felt-top) + 3 * var(--gap) + var(--bar-h) + var(--act-h) + 1.4 * var(--big));
+  --col: min(100vw, 30rem, max(20rem, calc((100dvh - var(--chrome)) * 5 / 7 + 1.8rem)));
+  --felt-w: calc(var(--col) - 1.8rem);
+  width: min(100%, var(--col));
+  height: 100dvh;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: var(--gap);
+}
+
+/* Only the felt gives. Every other row keeps the size it asked for, so an opening panel flattens the oval rather than
+   pushing the action bar under the fold. */
+.table-screen > * {
+  flex: none;
 }
 
 .table-bar {
@@ -460,9 +502,12 @@ button.text {
    seat 3's name clear of the header above. */
 .felt {
   position: relative;
+  /* The one row that may shrink, and the only one with no minimum: on a window too short for 5/7 the oval flattens
+     and the seats keep their percentage places on it. */
+  flex: 0 1 auto;
+  min-height: 0;
   aspect-ratio: 5 / 7;
-  min-height: 22rem;
-  margin: 2.25rem 0 0.4rem;
+  margin: var(--felt-top) 0 0.4rem;
   border-radius: 50% / 40%;
   background: radial-gradient(ellipse at 50% 35%, var(--felt) 0%, var(--felt-deep) 70%);
   box-shadow:
@@ -528,8 +573,11 @@ button.text {
   gap: 0.3rem;
 }
 
+/* Everything on the felt is a fraction of the felt, not of the viewport, so a column the window's height shrank takes
+   the whole table down with it in one piece. The fractions are today's desktop sizes over today's felt width
+   (451px at the 30rem column): 41.6/451 for a card, 89.6/451 for a seat, 60/451 for a face. */
 .slot {
-  width: clamp(2rem, 9vw, 2.6rem);
+  width: min(2.6rem, calc(var(--felt-w) * 0.092));
   aspect-ratio: 5 / 7;
   border: 1px dashed rgba(255, 255, 255, 0.25);
   border-radius: 8px;
@@ -540,7 +588,7 @@ button.text {
 .seat {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: clamp(4.4rem, 16vw, 5.6rem);
+  width: min(5.6rem, calc(var(--felt-w) * 0.198));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -603,8 +651,8 @@ button.text {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: clamp(44px, 12vw, 60px);
-  height: clamp(44px, 12vw, 60px);
+  width: min(60px, calc(var(--felt-w) * 0.133));
+  height: min(60px, calc(var(--felt-w) * 0.133));
   border-radius: 50%;
   background: hsl(var(--hue, 0) 45% 38%);
   color: var(--ink);
@@ -745,7 +793,7 @@ button.text {
   overflow: hidden;
   display: block;
   flex: none;
-  width: clamp(2rem, 9vw, 2.6rem);
+  width: min(2.6rem, calc(var(--felt-w) * 0.092));
   aspect-ratio: 5 / 7;
   border-radius: 8px;
   background: var(--card);
@@ -754,8 +802,10 @@ button.text {
   line-height: 1;
 }
 
+/* The hero's fan is the one card size the felt does not set: it lives under the felt and is what the chrome budgets
+   1.4 x --big of height for. */
 .card.big {
-  width: clamp(5rem, 24vw, 6.5rem);
+  width: var(--big);
   border-radius: 12px;
   font-size: clamp(1.8rem, 8.5vw, 2.4rem);
 }
@@ -823,7 +873,7 @@ button.text {
 
 .hole .card:last-child {
   --tilt: 6deg;
-  margin-left: calc(clamp(5rem, 24vw, 6.5rem) / -3);
+  margin-left: calc(var(--big) / -3);
 }
 
 .mine {
@@ -847,7 +897,8 @@ button.text {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  min-height: clamp(96px, 14vh, 116px);
+  /* 48px of pills + 0.5rem + a 44px input in 0.6rem of padding = 110px, which is what --chrome budgets. */
+  min-height: var(--act-h);
   margin-top: auto;
   justify-content: center;
 }
@@ -866,7 +917,7 @@ button.text {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.4rem;
+  padding: 0.3rem;
   border-radius: 14px;
   background: var(--surface);
 }
@@ -880,6 +931,122 @@ button.text {
   margin: 0;
   color: var(--ink);
   text-align: center;
+}
+
+/* A landscape window is a different table, not a squeezed one: the oval turns, 3/2 instead of 5/7, and the column
+   widens to 48rem to hold it, with the hero's row and the action bar still under the felt. The felt is 2/3 of its
+   width here, so the column that exactly fills the window is (100dvh - --chrome) x 3/2 + 1.8rem, capped at 48rem.
+   Worked, at 1rem = 16px, 1366x768: --big = min(104, 328, 88.3) = 88.3, so
+   --chrome = 56.8 + 36 + 28.8 + 40 + 110 + 123.6 = 395px; (768 - 395) x 3/2 + 28.8 = 588px of column, a 559 x 373
+   felt, and 760 of the 768 used. 1024x768 lands on the same 588. 1536x864 gives a 708px column and a 680 x 453 felt.
+   On a monitor the height rule stops binding and the 48rem cap does: 1920x1080 asks for 1023px of column and gets
+   768, a 739 x 493 felt with 910 of the 1080 used and the action bar resting at the bottom; 2560x1440 is the same
+   768. There is no upper height limit on this query, because a stacked 5/7 table on a wide window is the strip in a
+   sea of black that this rule exists to prevent.
+   The seat percentages spread: a percentage sits at the same place on the rim whatever the box's ratio, but the seats
+   themselves do not shrink with the box's height, so the bands are pushed apart (30/70 rather than 26/74) and the
+   sides pushed out (6/94) to keep the pot and the board in a clear middle. */
+@media (orientation: landscape) {
+  .table-screen {
+    --col: min(100vw, 48rem, max(20rem, calc((100dvh - var(--chrome)) * 3 / 2 + 1.8rem)));
+  }
+
+  .felt {
+    aspect-ratio: 3 / 2;
+  }
+
+  .seat-0 {
+    top: 97%;
+  }
+  .seat-1 {
+    left: 6%;
+    top: 70%;
+  }
+  .seat-2 {
+    left: 6%;
+    top: 30%;
+  }
+  .seat-3 {
+    top: 4%;
+  }
+  .seat-4 {
+    left: 94%;
+    top: 30%;
+  }
+  .seat-5 {
+    left: 94%;
+    top: 70%;
+  }
+}
+
+/* A phone held sideways, under the 520px of height the stacked column is designed to. Stacking squashes the oval to a
+   strip and shrinks the hero's cards to thumbnails, so the screen turns instead: two columns, the felt down the left
+   at the window's full height and everything else down the right, top to bottom, header, the optional panels, the
+   hero's row, the action bar. Nothing scrolls, and every size comes off the height.
+   The right column's grid is five rows for its five possible items (header, alert, top-up, blurb, hero row) and a
+   sixth taking what is left, so the action bar's `margin-top: auto` rests it at the bottom and that slack is what
+   absorbs a panel opening. The felt spans all six.
+   Worked, at 1rem = 16px. 844x390: --avail-h = 390 - 26.4 = 363.6, so the oval is 363.6 - 32 = 331.6 tall and
+   331.6 x 3/2 = 497.4 wide, under the 552.8 the width allows; the right column is 844 - 28.8 - 6.4 - 497.4 = 311.4
+   and --big = min(64, 74.7, 72.7) = 64, so that column holds a 40px header (two rows if it wraps, 79px), a
+   16 + 89.6 = 105.6 hero row and the 110px action bar, 307 of the 363.6 with the rest under the bar. 932x430: a
+   371.6 x 557.4 felt, a 339.4 right column, --big still the full 64. Seat 3's name clears the top by 6px at 390 and
+   8px at 430, which is what the 2rem the oval is dropped by buys. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .table-screen {
+    --gap: 0.4rem;
+    --felt-top: 2rem;
+    --avail-h: calc(100dvh - 1.65rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    --avail-w: calc(100vw - 1.8rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    /* As tall as the window allows, unless the window is too narrow to hold that beside a 16rem right column, in
+       which case the width binds and the oval keeps its 3/2 by being smaller in both. */
+    --felt-w: min(calc((var(--avail-h) - var(--felt-top)) * 3 / 2), calc(var(--avail-w) - var(--gap) - 16rem));
+    --side: calc(var(--avail-w) - var(--gap) - var(--felt-w));
+    /* The fan is 5/3 of a card wide and 1.4 of one tall, so it is capped by the right column as well as the height. */
+    --big: min(4rem, calc(var(--side) * 0.24), calc(var(--avail-h) * 0.2));
+    width: 100%;
+    display: grid;
+    grid-template-columns: var(--felt-w) 1fr;
+    grid-template-rows: repeat(5, auto) 1fr;
+  }
+
+  .table-screen > *:not(.felt) {
+    grid-column: 2;
+  }
+
+  .felt {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    /* Not stretched: the width of its track and the 3/2 are what set the height. */
+    align-self: start;
+    height: auto;
+    margin: var(--felt-top) 0 0;
+  }
+
+  .act {
+    grid-row: 6;
+  }
+
+  /* A third of the window wide, so the header takes two rows when its three zones do not fit on one. */
+  .table-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 0.3rem;
+  }
+
+  /* The moves are read at a column's width here, not a window's, so the pills take the bottom of their clamp. */
+  .table-screen button.action {
+    font-size: 0.85rem;
+  }
+}
+
+/* A monitor: the lobby's column widens so eight room cards are not eight stamps in the middle of the screen. Two
+   columns throughout, as on a phone; only the cards grow. The table screen sets its own width and is untouched. */
+@media (min-width: 900px) {
+  .lobby {
+    width: min(100%, 44rem);
+  }
 }
 
 /* Motion. Every animation runs on mount, so React putting the element on the screen is the trigger and nothing here
