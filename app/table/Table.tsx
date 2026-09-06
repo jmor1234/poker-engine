@@ -158,6 +158,13 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     setSizingOpen(false);
   }, [hand]);
 
+  // An open profile belongs to the hand it was opened in and never survives into the next one. The key is the hand's
+  // id, not the state object: `hand` is new after every single action, so resetting on it would close the card under
+  // the player as soon as anyone acted.
+  useEffect(() => {
+    setBlurbSeat(null);
+  }, [hand && handIdOf(hand)]);
+
   /**
    * The top-up and the re-buy are one move. A lost success answer looks exactly like a failure here, so a failure is
    * resolved the way a settle's is: re-read once and take that answer, since a stale move or session means it landed.
@@ -331,12 +338,17 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       ) : null}
 
       {talking ? (
-        <p className="blurb">
+        <section className="blurb">
           <img className="blurb-face" src={`/faces/${talking.id}.webp`} alt="" width={256} height={256} />
-          <span>
-            <strong>{talking.name}</strong> {talking.blurb}
+          <span className="blurb-text">
+            <span className="blurb-name">{talking.name}</span>
+            <span className="blurb-room">{session.table.name} regular</span>
+            <span className="blurb-line">{talking.blurb}</span>
           </span>
-        </p>
+          <button type="button" className="blurb-close" aria-label="Close profile" onClick={() => setBlurbSeat(null)}>
+            <span aria-hidden="true">×</span>
+          </button>
+        </section>
       ) : null}
 
       <Felt hand={hand} session={session} members={members} blurbSeat={blurbSeat} onName={(seat) => setBlurbSeat((s) => (s === seat ? null : seat))} />
@@ -481,11 +493,10 @@ function Felt({
         const name = members[i - 1]?.name ?? setup.playerId;
         return (
           <div key={setup.playerId} className={`seat seat-${i}${folded ? " folded" : ""}${acting ? " acting" : ""}`}>
+            {/* The whole column is the hit target: a player who taps the face means the same thing as one who taps the name. */}
             {i === HERO_SEAT ? null : (
-              <>
-                <button type="button" className="who" aria-expanded={blurbSeat === i} onClick={() => onName(i)}>
-                  {name}
-                </button>
+              <button type="button" className="seat-open" aria-expanded={blurbSeat === i} aria-label={`${name}, profile`} onClick={() => onName(i)}>
+                <span className="who">{name}</span>
                 <span className="avatar">
                   <span className="face" style={{ "--hue": hueOf(setup.playerId) } as CSSProperties}>
                     {name.slice(0, 1)}
@@ -494,7 +505,7 @@ function Felt({
                   {folded ? <span className="fold-tag">FOLD</span> : null}
                 </span>
                 <span className="stack">{dollars(seat ? seat.stack : setup.stack)}</span>
-              </>
+              </button>
             )}
             {cards ? (
               <div className="revealed">

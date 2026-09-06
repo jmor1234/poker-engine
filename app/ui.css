@@ -475,10 +475,11 @@ button.text {
   flex: 1 1 8rem;
 }
 
+/* A profile, not an announcement: portrait, name, the room they play in, and the line under it. */
 .blurb {
   display: flex;
-  align-items: center;
-  gap: 0.6rem;
+  align-items: flex-start;
+  gap: 0.65rem;
   margin: 0;
   padding: 0.6rem 0.8rem;
   border-radius: 14px;
@@ -489,15 +490,41 @@ button.text {
 
 .blurb-face {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   object-fit: cover;
   display: block;
 }
 
-.blurb strong {
+.blurb-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.blurb-name {
   color: var(--ink);
+  font-weight: 600;
+}
+
+.blurb-room {
+  font-size: 0.8rem;
+}
+
+.blurb-line {
+  margin-top: 0.25rem;
+}
+
+.blurb-close {
+  flex: none;
+  min-height: 28px;
+  padding: 0 0.5rem;
+  background: none;
+  color: var(--dim);
+  font-size: 1.1rem;
+  line-height: 1;
 }
 
 /* The felt: a tall oval with a rim. Seats straddle the rim, so nothing here clips, and the top margin is what keeps
@@ -623,11 +650,24 @@ button.text {
   top: 74%;
 }
 
-.who {
+/* The seat's own column is the button: name, face and stack are one hit target, so tapping the face opens the
+   profile the way tapping the name does. The pill styling of a bare button is undone; the focus ring is the base
+   rule's. */
+.seat-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  width: 100%;
   min-height: 0;
   padding: 0;
-  border-radius: 0;
+  border-radius: 12px;
   background: none;
+  font-weight: inherit;
+}
+
+.who {
+  display: block;
   color: var(--dim);
   font-size: 0.8rem;
   font-weight: 600;
