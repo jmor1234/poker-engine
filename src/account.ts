@@ -15,7 +15,7 @@ export interface Account {
   version: number;
 }
 
-export type EntryKind = "welcome" | "bonus" | "buyIn" | "cashOut";
+export type EntryKind = "welcome" | "bonus" | "buyIn" | "cashOut" | "gift";
 
 export interface LedgerEntry {
   userId: string;
@@ -41,7 +41,19 @@ export function createAccount(userId: string, now: number): Posting {
   return post({ userId, bankroll: 0, version: 0 }, "welcome", WELCOME_GIFT, now, "welcome");
 }
 
-export const ENTRY_KINDS: readonly EntryKind[] = ["welcome", "bonus", "buyIn", "cashOut"];
+export const ENTRY_KINDS: readonly EntryKind[] = ["welcome", "bonus", "buyIn", "cashOut", "gift"];
+
+/**
+ * Chips handed to an account outside the game's own rules: a re-stake after a bust, a make-good. Positive only, keyed
+ * `gift:<something>` so a gift can never be mistaken for a bonus and the same gift cannot post twice. Play chips; the
+ * operator posts it by hand (`scripts/gift.ts`), never a client.
+ */
+export function giftChips(account: Account, amount: Cents, key: string, now: number): Posting {
+  assertEpochMs(now);
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error(`gift must be a positive whole number of cents, got ${amount}`);
+  if (!key.startsWith("gift:") || key.length < 6) throw new Error("gift key must start with gift:");
+  return post(account, "gift", amount, now, key);
+}
 
 export function assertUserId(userId: unknown): asserts userId is string {
   if (typeof userId !== "string" || !/^[\w.@-]{1,128}$/.test(userId)) throw new Error("userId must be 1..128 characters of letters, digits, _ . @ -");

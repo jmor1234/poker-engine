@@ -7,6 +7,7 @@ import {
   utcDay,
   WELCOME_GIFT,
   type LedgerEntry,
+  giftChips,
 } from "../src/account";
 import { buyInRange, LADDER } from "../src/ladder";
 
@@ -128,4 +129,16 @@ test("version is copied through untouched by the pure layer", () => {
   const account = { userId: "u1", bankroll: 50_000, version: 7 };
   expect(applyTableMove(account, -100, "s1", "k26", T0).account.version).toBe(7);
   expect(claimDailyBonus(account, T0).account.version).toBe(7);
+});
+
+test("a gift is positive, keyed gift:, and sums into the bankroll like any entry", () => {
+  const a = createAccount("u1", 1_000).account;
+  const g = giftChips(a, 100_000, "gift:2026-09-06", 2_000);
+  expect(g.entry).toEqual({ userId: "u1", kind: "gift", amount: 100_000, at: 2_000, key: "gift:2026-09-06" });
+  expect(g.account.bankroll).toBe(a.bankroll + 100_000);
+  expect(() => giftChips(a, 0, "gift:x", 2_000)).toThrow(/positive/);
+  expect(() => giftChips(a, -5, "gift:x", 2_000)).toThrow(/positive/);
+  expect(() => giftChips(a, 5.5, "gift:x", 2_000)).toThrow(/positive/);
+  expect(() => giftChips(a, 100, "bonus:1", 2_000)).toThrow(/gift key/);
+  expect(() => giftChips(a, 100, "gift:", 2_000)).toThrow(/gift key/);
 });

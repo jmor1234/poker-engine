@@ -1,4 +1,4 @@
-import { applyTableMove, claimDailyBonus, createAccount, type Account } from "../src/account";
+import { applyTableMove, claimDailyBonus, createAccount, type Account, giftChips } from "../src/account";
 import { ConflictError, type Store } from "../src/store";
 import type { SessionHandRecord } from "../src/table";
 
@@ -168,6 +168,26 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       (odd.entry as { kind: string }).kind = "jackpot";
       await expect(store.postEntry(b, odd)).rejects.toThrow(/unknown entry kind/);
       expect((await store.entries("u1")).length).toBe(2);
+      await ledgerMatches(store, "u1");
+    });
+
+    test("a gift posts once through the store, and a non-positive or mis-keyed one is refused", async () => {
+      const a = await created("u1");
+      const g = giftChips(a, 100_000, "gift:restake-1", T0 + 1);
+      const after = await store.postEntry(a, g);
+      expect(after.bankroll).toBe(a.bankroll + 100_000);
+      expect(after.version).toBe(a.version + 1);
+      // the same gift again is already applied: nothing written
+      expect(await store.postEntry(after, giftChips(a, 100_000, "gift:restake-1", T0 + 1))).toEqual(after);
+      expect((await store.entries("u1")).filter((e) => e.kind === "gift").length).toBe(1);
+      // a hand-built gift with a bad amount or key is refused by the store, not just the builder
+      const bad = giftChips(after, 100, "gift:restake-2", T0 + 2);
+      bad.entry.amount = 0;
+      bad.account.bankroll = after.bankroll;
+      await expect(store.postEntry(after, bad)).rejects.toThrow(/positive/);
+      const wrongKey = giftChips(after, 100, "gift:restake-3", T0 + 3);
+      wrongKey.entry.key = "bonus:9";
+      await expect(store.postEntry(after, wrongKey)).rejects.toThrow(/gift key/);
       await ledgerMatches(store, "u1");
     });
 

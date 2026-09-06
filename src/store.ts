@@ -73,6 +73,10 @@ export function validatePosting(stored: Account | undefined, expected: Account |
         throw new ConflictError("daily bonus already claimed today");
       }
     }
+    if (entry.kind === "gift") {
+      if (!Number.isSafeInteger(entry.amount) || entry.amount <= 0) throw new Error("gift must be positive");
+      if (!entry.key.startsWith("gift:")) throw new Error("gift key must start with gift:");
+    }
     next = { userId: stored.userId, bankroll: stored.bankroll + entry.amount, version: stored.version + 1 };
     const lastBonusAt = entry.kind === "bonus" ? entry.at : stored.lastBonusAt;
     if (lastBonusAt !== undefined) next.lastBonusAt = lastBonusAt;
