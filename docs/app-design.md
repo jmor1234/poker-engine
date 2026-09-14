@@ -69,7 +69,7 @@ Five actions, each thin: `requireUserId()`, read the account, rebuild the sittin
 | `open()` | `openAccount`, then `claimBonus` if `canClaimDailyBonus` (a `ConflictError` from two tabs claiming at once is swallowed by re-reading); `currentSession` | `{account, session?}` |
 | `sit(tableId, buyIn)` | the open sitting if there is one, whatever table it is at; else the `LADDER` lookup, a `buyInRange` check on `buyIn` (validated, never clamped), then `sitDown` with a server-minted `randomUUID()` id and `castFor(table.id)`'s five ids | `{account, session}` |
 | `addChips(sessionId, move, amount)` | refuses unless `sessionId` is the open sitting, then `topUp` with `move`; the table layer enforces the maximum and the re-buy minimum | `{account, session}` |
-| `leave()` | `leaveTable` on the open sitting | `Account` |
+| `leave()` | `leaveTable` on the open sitting | `{account, summary}` |
 | `settle(state)` | `settleHand` on the open sitting | `HandResult` |
 
 Errors propagate as thrown errors and the client shows the message with a Reload that calls `open()` again.
@@ -139,6 +139,7 @@ Per overview section 6, stripped to what communicates state. One client componen
 - Showdown: revealed cards beside their seats from the `showdown` event, every seat but the hero's, whose cards are already large in the row under the felt and are not drawn twice. The centre shows the result in place of the pot. If the hero won any pot it is `YOU WIN` in gold with the sum of its `potAwarded` amounts under it in green; otherwise `resultLine`'s sentence, which names who won and with what. `role="status"` either way. Brief pause, next hand.
 - Profile card: tapping a bot's seat opens a surface card under the header, and it reads as a profile rather than as a table announcement. The portrait at 44px, the name in semibold, under it a `--dim` line `<table name> regular` from `session.table.name`, and the character's blurb as the description on its own line. Two ways to close it: a small quiet close control at the right (a real button, `aria-label="Close profile"`) and tapping the same seat again. It closes on its own when a new hand starts, keyed on the hand id and not the state object, since `hand` is a new object after every action and that would shut the card as soon as anyone acted. It also clears when the sitting ends.
 - Busted hero: the action bar carries the notice (`role="status"`) and the header's Add chips and Leave are the way out. When the bankroll cannot fund a re-buy the `+` is absent and the notice names the price.
+- Session summary: leaving (Leave, leave after this hand, or leave while busted) shows one screen before the lobby, the net result and the hands played, won and lost. It is `leave()`'s `summary`, derived on the server from the sitting rebuilt from stored state, the same tally `advance` folds alongside the stacks, so a page refresh mid-session loses nothing. Back to the lobby is the `router.refresh()` that renders the ladder.
 
 Every surface but the portraits is colour, radius and type: one CSS file, a handful of classes, no Tailwind, no component library. Portrait-first with a max width so it also sits on a desktop.
 

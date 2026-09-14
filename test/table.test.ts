@@ -65,8 +65,12 @@ test("addChips: up to the maximum exactly, never past it, from zero it must reac
   expect(addChips(busted, 6_000, 50_000).session.seats[0]!.stack).toBe(6_000);
 });
 
-test("leave returns the whole hero stack", () => {
-  expect(leave(sit(12_345).session)).toEqual({ bankrollDelta: 12_345, key: "s1:leave" });
+test("leave returns the whole hero stack and the session summary", () => {
+  expect(leave(sit(12_345).session)).toEqual({
+    bankrollDelta: 12_345,
+    key: "s1:leave",
+    summary: { tableName: kitchen.name, hands: 0, won: 0, lost: 0, net: 0 },
+  });
 });
 
 test("operations leave their input session untouched", () => {
@@ -152,6 +156,9 @@ test("a sitting: button rotates, hero money is conserved against the engine's ow
   let bankroll = 500_000 - 10_000;
   let heroNet = 0;
   let refillsSeen = 0;
+  let invested = 10_000;
+  let won = 0;
+  let lost = 0;
   const heroShove = (s: HandState) => {
     const legal = legalActions(s);
     if (legal.raise) return { type: "raise" as const, to: legal.raise.max };
@@ -163,6 +170,7 @@ test("a sitting: button rotates, hero money is conserved against the engine's ow
       const move = addChips(session, 6_000, bankroll);
       session = move.session;
       bankroll += move.bankrollDelta;
+      invested += 6_000;
     }
     const before = structuredClone(session);
     const state = playHand(session, 100 + hand, hand % 2 ? heroShove : heroRandom(hand));
@@ -173,6 +181,7 @@ test("a sitting: button rotates, hero money is conserved against the engine's ow
       session = move.session;
       bankroll += move.bankrollDelta;
       topUpInFlight = 500;
+      invested += 500;
     }
     const result = finishHand(session, state);
     session = result.session;
@@ -180,7 +189,13 @@ test("a sitting: button rotates, hero money is conserved against the engine's ow
     // independent oracle: the engine's handComplete event says what the hero ended with
     const complete = state.events.at(-1);
     const heroFinal = complete?.type === "handComplete" ? complete.stacks[0]! : NaN;
-    heroNet += heroFinal - before.seats[0]!.stack;
+    const handDelta = heroFinal - before.seats[0]!.stack;
+    heroNet += handDelta;
+    if (handDelta > 0) won++;
+    else if (handDelta < 0) lost++;
+    expect(session.won).toBe(won);
+    expect(session.lost).toBe(lost);
+    expect(session.invested).toBe(invested);
     expect(session.seats[0]!.stack).toBe(heroFinal + topUpInFlight);
     expect(session.seats.slice(1).map((s) => s.stack)).toEqual(
       complete?.type === "handComplete" ? complete.stacks.slice(1).map((s) => (s === 0 ? 15_000 : s)) : [],
@@ -205,6 +220,15 @@ test("a sitting: button rotates, hero money is conserved against the engine's ow
   }
   expect(bankroll + session.seats[0]!.stack).toBe(500_000 + heroNet);
   expect(refillsSeen).toBeGreaterThan(0);
+  expect(won).toBeGreaterThan(0);
+  expect(lost).toBeGreaterThan(0);
+  expect(leave(session).summary).toEqual({
+    tableName: kitchen.name,
+    hands: session.handsPlayed,
+    won,
+    lost,
+    net: session.seats[0]!.stack - invested,
+  });
 });
 
 test("join stores the table by value", () => {

@@ -25,17 +25,18 @@ Sits on the engine, still pure: no I/O, no timers, no clock. It owns what the en
 
 ```
 src/ladder.ts   TableConfig, the eight tables, buyInRange
-src/table.ts    Session, join, addChips, leave, startNextHand, finishHand, replay
+src/table.ts    Session, SessionSummary, join, addChips, leave, startNextHand, finishHand, replay
 test/ladder.test.ts, test/table.test.ts
 ```
 
 ## Model
 
 - `TableConfig`: `{ id, name, smallBlind, bigBlind }`, cents. `buyInRange(table) -> { min, max }`.
-- `Session`: `{ sessionId, table, seats: SeatSetup[], button, handsPlayed }`. No hand state inside; a hand in progress is a `HandState` the caller holds.
+- `Session`: `{ sessionId, table, seats: SeatSetup[], button, handsPlayed, moves, invested, won, lost }`. `invested` is the buy-in plus every top-up; `won` and `lost` count hands where the hero's stack delta for the hand was positive or negative (a zero delta counts as neither). No hand state inside; a hand in progress is a `HandState` the caller holds.
 - `join(table, sessionId, heroId, botIds, buyIn, bankroll) -> { session, bankrollDelta }`.
 - `addChips(session, amount, bankroll) -> { session, bankrollDelta }`: stack + amount must not exceed the max; from zero it must reach the min.
-- `leave(session) -> bankrollDelta`: the whole hero stack. The caller discards the session.
+- `leave(session) -> { bankrollDelta, key, summary }`: `bankrollDelta` is the whole hero stack; `summary` is a `SessionSummary`. The caller discards the session.
+- `SessionSummary`: `{ tableName, hands, won, lost, net }`, where `net` is the hero stack minus `invested`.
 - `startNextHand(session, seed) -> HandState`.
 - `finishHand(session, state) -> { session, record, refills }`.
 - `resume(table, sessionId, heroId, botIds, buyIn, adds, records) -> Session`.
@@ -44,7 +45,7 @@ test/ladder.test.ts, test/table.test.ts
 
 ### Resuming a sitting
 
-`resume` rebuilds a sitting from what a caller already stores: the join, the top-ups posted since, and the hands saved. It starts from `join(...).session`, seats the hero with `sum(adds)` and sets `moves` to `adds.length`, then folds the records in order through the same post-hand step `finishHand` uses (each seat's delta against the setup that played, busted bots refilled to that setup's table maximum, button and hand count advanced), so a resumed session and a session carried in memory across the same hands are the same value. The records must be exactly this session's contiguous `0..n-1`: a record naming another session or table, a position that is not its `handIndex`, a `setup.handId` that is not `sessionId#index`, or events without a `handComplete` are all refused rather than folded into a stack. A top-up is additive whatever hand it landed before, so seating them all up front is right, and `advance`'s existing guard (a seat cannot start a hand with more than the session holds) becomes the consistency check for free: a record reflecting more chips than the adds fund throws. `currentSession` validates the top-up keys before they get here.
+`resume` rebuilds a sitting from what a caller already stores: the join, the top-ups posted since, and the hands saved. It starts from `join(...).session`, seats the hero with `sum(adds)`, adds that same sum to `invested`, and sets `moves` to `adds.length`, then folds the records in order through the same post-hand step `finishHand` uses (each seat's delta against the setup that played, busted bots refilled to that setup's table maximum, button and hand count advanced, `won` or `lost` incremented from the hero's delta), so a resumed session and a session carried in memory across the same hands are the same value, tally included. The records must be exactly this session's contiguous `0..n-1`: a record naming another session or table, a position that is not its `handIndex`, a `setup.handId` that is not `sessionId#index`, or events without a `handComplete` are all refused rather than folded into a stack. A top-up is additive whatever hand it landed before, so seating them all up front is right, and `advance`'s existing guard (a seat cannot start a hand with more than the session holds) becomes the consistency check for free: a record reflecting more chips than the adds fund throws. `currentSession` validates the top-up keys before they get here.
 
 The in-hand loop (apply hero actions, decide and apply bot actions, wait on think time) belongs to the client. This layer has no loop because a loop would need to wait on the hero.
 

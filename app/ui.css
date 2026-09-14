@@ -244,6 +244,47 @@ input {
   font-size: 0.85rem;
 }
 
+/* Session summary: the net result, then the tally, on leaving a table. */
+
+.net {
+  margin: 0;
+  font-size: 2.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.net.win {
+  color: var(--win);
+}
+
+.net.leave {
+  color: var(--leave);
+}
+
+.tally {
+  display: flex;
+  gap: 1rem;
+  margin: 0;
+}
+
+.tally > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.tally dt {
+  color: var(--dim);
+  font-size: 0.75rem;
+}
+
+.tally dd {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Lobby: the bankroll, then the ladder as eight rooms in two columns under their group headings. */
 
 .roll-label {

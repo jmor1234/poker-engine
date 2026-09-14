@@ -11,7 +11,7 @@ import { category } from "../../src/evaluate";
 import { buyInRange } from "../../src/ladder";
 import { apply } from "../../src/reducer";
 import { type Rng, seededRng } from "../../src/rng";
-import { HERO_SEAT, type Session, startNextHand } from "../../src/table";
+import { HERO_SEAT, type Session, type SessionSummary, startNextHand } from "../../src/table";
 import type { Action, Cents, Event, HandState } from "../../src/types";
 import { playerView } from "../../src/view";
 import { addChips, leave, open, settle } from "../actions";
@@ -41,6 +41,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const [adding, setAdding] = useState(false);
   const [addInput, setAddInput] = useState("");
   const [blurbSeat, setBlurbSeat] = useState<number | null>(null);
+  const [summary, setSummary] = useState<SessionSummary | null>(null);
 
   const leaveAfterHandRef = useRef(false);
   const rngRef = useRef<Rng | null>(null);
@@ -207,11 +208,12 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     setError(null);
     if (pauseRef.current) clearTimeout(pauseRef.current);
     try {
-      setAccount(await leave());
+      const result = await leave();
+      setAccount(result.account);
+      setSummary(result.summary);
       settledRef.current = null;
       setHand(null);
       setSession(undefined);
-      router.refresh();
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -260,13 +262,53 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     setAdding((a) => !a);
   }
 
-  // Left the table: the refresh already asked the server, which answers with the ladder.
-  if (!session)
+  // Left the table: the summary the leave answered with, once; then the refresh asks the server, which answers with the ladder.
+  if (!session) {
+    if (!summary)
+      return (
+        <main className="screen">
+          <p className="notice">Cashing out.</p>
+        </main>
+      );
+    const sign = Math.sign(summary.net);
     return (
-      <main className="screen">
-        <p className="notice">Cashing out.</p>
+      <main className="screen narrow summary">
+        <div>
+          <h1 className="table-name">{summary.tableName}</h1>
+          <p className="tagline">Session over</p>
+        </div>
+        <p className={`net${sign > 0 ? " win" : sign < 0 ? " leave" : ""}`}>
+          {sign > 0 ? "+" : sign < 0 ? "-" : ""}
+          {dollars(Math.abs(summary.net))}
+        </p>
+        <dl className="tally">
+          <div>
+            <dt>Hands</dt>
+            <dd>{summary.hands}</dd>
+          </div>
+          <div>
+            <dt>Won</dt>
+            <dd>{summary.won}</dd>
+          </div>
+          <div>
+            <dt>Lost</dt>
+            <dd>{summary.lost}</dd>
+          </div>
+        </dl>
+        <button
+          type="button"
+          className="primary full"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            router.refresh();
+          }}
+        >
+          Back to the lobby
+        </button>
       </main>
     );
+  }
 
   // The hero's row has two homes: under the felt, and, while the sizing sheet is up, at the top of that sheet. The
   // player is choosing an amount with their own cards and stack in front of them either way.

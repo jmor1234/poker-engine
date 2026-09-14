@@ -1,7 +1,18 @@
 import { type Account, applyTableMove, claimDailyBonus, createAccount, type LedgerEntry, type Posting } from "./account.ts";
 import { LADDER, type TableConfig } from "./ladder.ts";
 import type { Store } from "./store.ts";
-import { addChips, assertSessionId, finishHand, type HandResult, join, leave, resume, type Session, type SessionHandRecord } from "./table.ts";
+import {
+  addChips,
+  assertSessionId,
+  finishHand,
+  type HandResult,
+  join,
+  leave,
+  resume,
+  type Session,
+  type SessionHandRecord,
+  type SessionSummary,
+} from "./table.ts";
 import type { Cents, HandState } from "./types.ts";
 
 /**
@@ -82,12 +93,18 @@ export async function topUp(
  * Cash out and end the sitting. A busted hero posts a zero cash-out: the `leave` entry is the sentinel that closes the
  * session, so it must exist even when no chips come back. The caller discards the session.
  */
-export async function leaveTable(store: Store, account: Account, session: Session, now: number): Promise<Account> {
+export async function leaveTable(
+  store: Store,
+  account: Account,
+  session: Session,
+  now: number,
+): Promise<{ account: Account; summary: SessionSummary }> {
   assertSessionId(session.sessionId);
   const move = leave(session);
   const ledger = await store.entries(account.userId);
   if (!ledger.some((e) => e.key === `${session.sessionId}:join`)) throw new Error(`session ${session.sessionId} was never joined`);
-  return store.postEntry(account, applyTableMove(account, move.bankrollDelta, session.sessionId, move.key, now));
+  const posted = await store.postEntry(account, applyTableMove(account, move.bankrollDelta, session.sessionId, move.key, now));
+  return { account: posted, summary: move.summary };
 }
 
 const JOIN_SUFFIX = ":join";

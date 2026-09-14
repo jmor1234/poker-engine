@@ -65,9 +65,12 @@ test("a scripted sitting: the ledger holds exactly the moves made, hands are sav
     expect((await store.handsBySession("u1", "s1")).length).toBe(hand + 1);
   }
   const stack = session.seats[0]!.stack;
-  account = await leaveTable(store, account, session, T0 + 500);
+  const left = await leaveTable(store, account, session, T0 + 500);
+  account = left.account;
+  expect(left.summary).toEqual({ tableName: kitchen.name, hands: session.handsPlayed, won: session.won, lost: session.lost, net: stack - session.invested });
   const after = await leaveTable(store, account, session, T0 + 501);
-  expect(after).toStrictEqual(account);
+  expect(after.account).toStrictEqual(account);
+  expect(after.summary).toEqual(left.summary);
 
   const entries = await store.entries("u1");
   const counts = entries.reduce<Record<string, number>>((c, e) => ({ ...c, [e.kind]: (c[e.kind] ?? 0) + 1 }), {});
@@ -130,7 +133,7 @@ test("a reused key with a different amount, and a session that already ended, ar
   const t1 = await topUp(store, first.account, first.session, 0, 500, T0 + 3);
   await expect(topUp(store, first.account, first.session, 0, 5_000, T0 + 4)).rejects.toThrow(/already used for a different posting/);
   // after leaving, the same sessionId cannot be funded again, even with the identical buy-in
-  const left = await leaveTable(store, t1.account, t1.session, T0 + 5);
+  const { account: left } = await leaveTable(store, t1.account, t1.session, T0 + 5);
   await expect(sitDown(store, left, kitchen, "s1", bots, 10_000, T0 + 6)).rejects.toThrow(/already ended/);
   await expect(topUp(store, left, first.session, 0, 500, T0 + 7)).rejects.toThrow(/already ended/);
   // even an exact replay of a move that landed before the session closed is refused: no funding call returns a session for a closed sitting
@@ -154,8 +157,9 @@ test("a busted hero's leave posts a zero cash-out that closes the session; a re-
   let session: Session;
   ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 6_000, T0 + 1));
   const busted: Session = { ...session, seats: session.seats.map((s, i) => (i === 0 ? { ...s, stack: 0 } : s)) };
-  const left = await leaveTable(store, account, busted, T0 + 2);
+  const { account: left, summary } = await leaveTable(store, account, busted, T0 + 2);
   expect(left.bankroll).toBe(account.bankroll);
+  expect(summary).toEqual({ tableName: kitchen.name, hands: 0, won: 0, lost: 0, net: -6_000 });
   expect((await store.entries("u1")).at(-1)).toMatchObject({ kind: "cashOut", amount: 0, key: "s1:leave" });
   // the busted sitting cannot be resurrected for free under the same sessionId
   await expect(sitDown(store, left, kitchen, "s1", bots, 6_000, T0 + 3)).rejects.toThrow(/already ended/);
@@ -197,7 +201,7 @@ test("currentSession rebuilds the open sitting from the ledger and the saved han
   }
   expect(hands).toBeGreaterThan(2);
 
-  account = await leaveTable(store, account, session, T0 + 100);
+  ({ account } = await leaveTable(store, account, session, T0 + 100));
   expect(await currentSession(store, account, () => bots)).toBeUndefined();
 });
 
@@ -224,7 +228,7 @@ test("a sitting at Back Room: the ledger names the table, holds both top-ups, an
   expect(session.moves).toBe(2);
   expect(await currentSession(store, account, () => bots)).toStrictEqual(session);
 
-  account = await leaveTable(store, account, session, T0 + 4);
+  ({ account } = await leaveTable(store, account, session, T0 + 4));
   expect(await currentSession(store, account, () => bots)).toBeUndefined();
   expect((await store.entries("u1")).map((e) => [e.key, e.tableId])).toEqual([
     ["welcome", undefined],
@@ -326,7 +330,7 @@ test("currentSession returns the sitting that is open now, not the one that clos
   let account = await openAccount(store, "u1", T0);
   let session: Session;
   ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
-  account = await leaveTable(store, account, session, T0 + 2);
+  ({ account } = await leaveTable(store, account, session, T0 + 2));
   ({ account, session } = await sitDown(store, account, kitchen, "s2", bots, 6_000, T0 + 3));
   const open = await currentSession(store, account, () => bots);
   expect(open).toStrictEqual(session);

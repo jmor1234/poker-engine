@@ -5,7 +5,7 @@ import { type Account, canClaimDailyBonus } from "../src/account";
 import { buyInRange, LADDER, type TableConfig } from "../src/ladder";
 import { claimBonus, currentSession, leaveTable, openAccount, settleHand, sitDown, topUp } from "../src/play";
 import { ConflictError, type Store } from "../src/store";
-import type { HandResult, Session } from "../src/table";
+import type { HandResult, Session, SessionSummary } from "../src/table";
 import type { Cents, HandState } from "../src/types";
 import { requireUserId } from "./auth";
 import { castFor } from "../src/bots/cast";
@@ -71,7 +71,7 @@ export async function addChips(sessionId: string, move: number, amount: Cents): 
   return topUp(store, account, session, move, amount, now);
 }
 
-export async function leave(): Promise<Account> {
+export async function leave(): Promise<{ account: Account; summary: SessionSummary }> {
   const userId = await requireUserId();
   const store = await getStore();
   const now = Date.now();

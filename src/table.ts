@@ -17,6 +17,21 @@ export interface Session {
   handsPlayed: number;
   /** Count of chip additions so far; part of each top-up's ledger key. */
   moves: number;
+  /** Buy-in plus every top-up. */
+  invested: Cents;
+  /** Hands where the hero's stack delta for the hand was positive. */
+  won: number;
+  /** Hands where the hero's stack delta for the hand was negative. */
+  lost: number;
+}
+
+/** What the player sees on leaving: how the sitting went. */
+export interface SessionSummary {
+  tableName: string;
+  hands: number;
+  won: number;
+  lost: number;
+  net: Cents;
 }
 
 export interface SessionHandRecord extends HandRecord {
@@ -64,6 +79,9 @@ function seatSession(table: TableConfig, sessionId: string, heroId: string, botI
     button: 0,
     handsPlayed: 0,
     moves: 0,
+    invested: buyIn,
+    won: 0,
+    lost: 0,
   };
 }
 
@@ -80,12 +98,24 @@ export function addChips(session: Session, amount: Cents, bankroll: Cents): Mone
   const copy = structuredClone(session);
   heroSeat(copy).stack = next;
   copy.moves = session.moves + 1;
+  copy.invested = session.invested + amount;
   return { session: copy, bankrollDelta: -amount, key: `${session.sessionId}:add:${session.moves}` };
 }
 
 /** Cash out the whole hero stack. The caller discards the session. */
-export function leave(session: Session): { bankrollDelta: Cents; key: string } {
-  return { bankrollDelta: heroSeat(session).stack, key: `${session.sessionId}:leave` };
+export function leave(session: Session): { bankrollDelta: Cents; key: string; summary: SessionSummary } {
+  const stack = heroSeat(session).stack;
+  return {
+    bankrollDelta: stack,
+    key: `${session.sessionId}:leave`,
+    summary: {
+      tableName: session.table.name,
+      hands: session.handsPlayed,
+      won: session.won,
+      lost: session.lost,
+      net: stack - session.invested,
+    },
+  };
 }
 
 export function startNextHand(session: Session, seed: number): HandState {
@@ -151,6 +181,10 @@ function advance(session: Session, setup: Setup, finalStacks: readonly Cents[]):
     net += delta;
     target.stack += delta;
     if (target.stack < 0 || !Number.isInteger(target.stack)) throw new Error(`seat ${index} stack went to ${target.stack}`);
+    if (index === HERO_SEAT) {
+      if (delta > 0) copy.won += 1;
+      else if (delta < 0) copy.lost += 1;
+    }
   });
   if (net !== 0) throw new Error("hand did not conserve chips");
 
@@ -190,7 +224,9 @@ export function resume(
   for (const amount of adds) {
     if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error(`top-up amount must be a positive integer, got ${amount}`);
   }
-  heroSeat(session).stack += adds.reduce((total, amount) => total + amount, 0);
+  const added = adds.reduce((total, amount) => total + amount, 0);
+  heroSeat(session).stack += added;
+  session.invested += added;
   session.moves = adds.length;
   records.forEach((record, index) => {
     if (record.sessionId !== sessionId) throw new Error(`record ${index} belongs to session ${record.sessionId}`);
