@@ -69,7 +69,8 @@ main {
 
 /* Buttons are pills. The bare button is the quiet one; a class names any other role. */
 
-button {
+button,
+a.small {
   font: inherit;
   font-weight: 600;
   color: var(--ink);
@@ -79,6 +80,10 @@ button {
   min-height: 40px;
   padding: 0 1.1rem;
   cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition:
     opacity 150ms,
     box-shadow 150ms;
@@ -122,7 +127,8 @@ button.full {
   width: 100%;
 }
 
-button.small {
+button.small,
+a.small {
   min-height: 34px;
   padding: 0 0.85rem;
   font-size: 0.85rem;
@@ -1310,6 +1316,87 @@ button.text {
   .lobby {
     width: min(100%, 44rem);
   }
+}
+
+/* A pill that is a link sits at the start of its grid cell instead of stretching across it. */
+.table-bar > a.small {
+  justify-self: start;
+}
+
+/* History: the career table by room, the session list, and a hand read back in full. */
+
+.rooms {
+  width: 100%;
+  margin-top: 1rem;
+  border-collapse: collapse;
+}
+
+.rooms th {
+  color: var(--dim);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: right;
+}
+
+.rooms th:first-child,
+.rooms td:first-child {
+  text-align: left;
+}
+
+.rooms td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding: 0.3rem 0;
+}
+
+.rooms .up {
+  color: var(--win);
+}
+
+.rooms .down {
+  color: var(--leave);
+}
+
+.sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.session-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-row .up {
+  color: var(--win);
+}
+
+.session-row .down {
+  color: var(--leave);
+}
+
+.hand {
+  margin-top: 0.75rem;
+  padding: 0.9rem;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.hand pre {
+  white-space: pre-wrap;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
 }
 
 /* Motion. Every animation runs on mount, so React putting the element on the screen is the trigger and nothing here

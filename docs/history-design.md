@@ -11,6 +11,7 @@ Sits above the table and account layers, still pure: no I/O, no timers. Turns wh
 ## Model
 
 - `narrate(record: SessionHandRecord, names: readonly string[]): string[]` — one hand as lines, the familiar hand-history layout: the table and stakes, each seat's starting stack, blinds, every seat's hole cards, each street's cards and action line, an uncalled return, the showdown (hand rank category only, no kicker text), each pot's winner, and a result line of every seat's non-zero stack delta for the hand. `names[i]` is seat `i`'s display name; the caller puts the hero's at index 0. Verbs conjugate to the hero ("You fold") and to everyone else ("Gus folds").
+- `seatNames(record: SessionHandRecord): string[]`: the names `narrate` wants, built from the record alone. "You" at seat 0, every other seat its cast member's name (`memberOf`), the raw id when it is not one. Both `scripts/history.ts` and the History screen build names this way, so there is one function that knows how.
 - `career(ledger, recordsBySession) -> { sessions: SessionLine[], rooms: RoomLine[] }`. Sessions are found from the ledger the way `currentSession` does (`<sid>:join`, `<sid>:add:<n>`, `<sid>:leave`; open when no leave entry exists), each folded against its records from `recordsBySession` (a `ReadonlyMap<sessionId, HandRecord[]>` the caller already fetched, so this stays synchronous). A session's `net` is the sum of its own ledger entries, whatever its state; a room's `net` sums only its closed sessions', since an open sitting's stack is not a settled result. `won`/`lost` count hands by the hero's per-hand stack delta, the same rule `table.ts`'s session tally uses. Rooms are in `LADDER` order, only the ones with a session; sessions are in start order.
 - Money is formatted by one function in this module, `dollars`, cents to a dollar string with two decimals and thousands separators; the script reuses it rather than formatting twice.
 
@@ -20,4 +21,4 @@ Bundled with esbuild like `scripts/gift.ts` (the store's parameter property trip
 
 ## Out of scope
 
-No app screen, no store change, no schema change. This increment is the text and the numbers; a History screen is a later layer.
+No store change, no schema change. This layer is the text and the numbers; the History screen that reads it (`/history` and `/history/<sessionId>`) is `docs/app-design.md`'s.

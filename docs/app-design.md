@@ -140,6 +140,7 @@ Per overview section 6, stripped to what communicates state. One client componen
 - Profile card: tapping a bot's seat opens a surface card under the header, and it reads as a profile rather than as a table announcement. The portrait at 44px, the name in semibold, under it a `--dim` line `<table name> regular` from `session.table.name`, and the character's blurb as the description on its own line. Two ways to close it: a small quiet close control at the right (a real button, `aria-label="Close profile"`) and tapping the same seat again. It closes on its own when a new hand starts, keyed on the hand id and not the state object, since `hand` is a new object after every action and that would shut the card as soon as anyone acted. It also clears when the sitting ends.
 - Busted hero: the action bar carries the notice (`role="status"`) and the header's Add chips and Leave are the way out. When the bankroll cannot fund a re-buy the `+` is absent and the notice names the price.
 - Session summary: leaving (Leave, leave after this hand, or leave while busted) shows one screen before the lobby, the net result and the hands played, won and lost. It is `leave()`'s `summary`, derived on the server from the sitting rebuilt from stored state, the same tally `advance` folds alongside the stacks, so a page refresh mid-session loses nothing. Back to the lobby is the `router.refresh()` that renders the ladder.
+- History: two server components, `app/history/page.tsx` and `app/history/[sessionId]/page.tsx`, both read only, no client state, no actions. `/history` reads `career(entries, recordsBySession)` (`src/history.ts`) and shows the rooms table (sessions, hands, won, lost, net, in `LADDER` order) above the session list, newest first, each a link to its session. `/history/<sessionId>` reads `store.handsBySession` and renders every hand with `narrate(record, seatNames(record))` inside a `<pre>`, oldest at the top so the page reads as the session played. The text is `narrate`'s and the numbers are `career`'s; the screen adds no logic of its own beyond formatting a date and picking a room's name off `LADDER`. A `History` link sits in the lobby's header bar.
 
 Every surface but the portraits is colour, radius and type: one CSS file, a handful of classes, no Tailwind, no component library. Portrait-first with a max width so it also sits on a desktop.
 
@@ -175,6 +176,7 @@ Animation communicates a state change and never delays the player (overview sect
 5. Server owns the sitting: `resume`, `currentSession`, no session in the browser.
 6. Close the settle loop: one settle per completed hand keyed by handId, a settle failure resolved by re-reading, `finishHand` pinned to one source of final stacks.
 7. The ladder: the join entry names its table, `resume` folds top-ups, `sit`/`addChips` take a table and an amount, and the lobby screen replaces the fixed Kitchen Table (`docs/lobby-design.md`).
+8. History: the two read-only routes over `src/history.ts`'s `narrate` and `career`, linked from the lobby.
 
 ## Decisions
 

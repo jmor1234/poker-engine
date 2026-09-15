@@ -7,3 +7,4 @@ tsconfig.tsbuildinfo
 art/faces/
 
 .vercel
+.*-run.mjs

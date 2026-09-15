@@ -1,4 +1,5 @@
 import type { LedgerEntry } from "./account.ts";
+import { memberOf } from "./bots/cast.ts";
 import { type Card, rank, suit } from "./cards.ts";
 import { category } from "./evaluate.ts";
 import { LADDER } from "./ladder.ts";
@@ -47,6 +48,18 @@ function actionText(name: string, seat: number, action: Action, amount: Cents): 
 
 function capitalize(s: string): string {
   return s[0]!.toUpperCase() + s.slice(1);
+}
+
+/** Seat 0 is "You"; every other seat is its cast member's name, or the raw id when it is not one. */
+export function seatNames(record: SessionHandRecord): string[] {
+  return record.setup.seats.map((s, i) => {
+    if (i === 0) return "You";
+    try {
+      return memberOf(s.playerId).name;
+    } catch {
+      return s.playerId;
+    }
+  });
 }
 
 /** One hand as lines, in the familiar hand-history layout. Every seat's hole cards are shown on purpose. */

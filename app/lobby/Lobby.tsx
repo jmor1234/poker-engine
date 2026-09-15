@@ -78,6 +78,9 @@ export function Lobby({ account, signOut }: { account: Account; signOut: () => P
           <span className="roll">{dollars(account.bankroll)}</span>
         </div>
         <div className="bar-right">
+          <a href="/history" className="small">
+            History
+          </a>
           <form action={signOut}>
             <button type="submit" className="small">
               Sign out

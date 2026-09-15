@@ -1,4 +1,4 @@
-import { career, dollars, narrate } from "../src/history";
+import { career, dollars, narrate, seatNames } from "../src/history";
 import type { SessionHandRecord } from "../src/table";
 import { rig, setup } from "./helpers";
 import { dealHand, apply } from "../src/reducer";
@@ -71,6 +71,18 @@ test("narrate: a hand that ends preflop with everyone folding to a raise, no sho
     "You win pot $2.50",
     "Result: You +$1.50, Gus -$0.50, Nadia -$1.00",
   ]);
+});
+
+test("seatNames: seat 0 is You, a cast id resolves to its name, an unknown id falls back to itself", () => {
+  const r: SessionHandRecord = {
+    tableId: "kitchen",
+    sessionId: "s1",
+    handIndex: 0,
+    setup: { smallBlind: 50, bigBlind: 100, button: 0, seats: [{ playerId: "u1", stack: 5_000 }, { playerId: "bot-mel", stack: 5_000 }, { playerId: "nobody", stack: 5_000 }] },
+    seed: 1,
+    events: [],
+  };
+  expect(seatNames(r)).toEqual(["You", "Mel", "nobody"]);
 });
 
 test("dollars: zero, cents, and thousands", () => {

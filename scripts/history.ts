@@ -14,10 +14,9 @@
  * the app schema.
  */
 import { config } from "dotenv";
-import { memberOf } from "../src/bots/cast.ts";
 import { connect } from "../src/db/connect.ts";
 import { PostgresStore } from "../src/db/postgres-store.ts";
-import { career, dollars, narrate } from "../src/history.ts";
+import { career, dollars, narrate, seatNames } from "../src/history.ts";
 import { LADDER } from "../src/ladder.ts";
 import type { SessionHandRecord } from "../src/table.ts";
 
@@ -37,19 +36,6 @@ async function resolveUserId(prefix: string): Promise<string> {
 
 function tableName(tableId: string): string {
   return LADDER.find((t) => t.id === tableId)?.name ?? tableId;
-}
-
-function nameFor(seat: number, playerId: string): string {
-  if (seat === 0) return "You";
-  try {
-    return memberOf(playerId).name;
-  } catch {
-    return playerId;
-  }
-}
-
-function namesFor(record: SessionHandRecord): string[] {
-  return record.setup.seats.map((s, i) => nameFor(i, s.playerId));
 }
 
 async function listAccounts(): Promise<void> {
@@ -85,7 +71,7 @@ async function printCareer(userId: string): Promise<void> {
 }
 
 function printHands(records: readonly SessionHandRecord[]): void {
-  console.log(records.map((r) => narrate(r, namesFor(r)).join("\n")).join("\n\n"));
+  console.log(records.map((r) => narrate(r, seatNames(r)).join("\n")).join("\n\n"));
 }
 
 async function printSession(userId: string, sessionId: string): Promise<void> {
