@@ -169,10 +169,10 @@ function topUps(ledger: LedgerEntry[], sessionId: string): Cents[] {
 }
 
 /** Finish the hand and save its record under the authenticated user. The client must not deal again until this returns. */
-export async function settleHand(store: Store, account: Account, session: Session, state: HandState): Promise<HandResult> {
+export async function settleHand(store: Store, account: Account, session: Session, state: HandState, now: number): Promise<HandResult> {
   assertSessionId(session.sessionId);
   const result = finishHand(session, state);
-  await store.saveHand(account.userId, result.record);
+  await store.saveHand(account.userId, result.record, now);
   return result;
 }
 

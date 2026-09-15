@@ -82,8 +82,9 @@ export async function leave(): Promise<{ account: Account; summary: SessionSumma
 export async function settle(state: HandState): Promise<HandResult> {
   const userId = await requireUserId();
   const store = await getStore();
-  const account = await openAccount(store, userId, Date.now());
-  return settleHand(store, account, await sitting(store, account), state);
+  const now = Date.now();
+  const account = await openAccount(store, userId, now);
+  return settleHand(store, account, await sitting(store, account), state, now);
 }
 
 async function sitting(store: Store, account: Account): Promise<Session> {

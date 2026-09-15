@@ -16,8 +16,8 @@ export interface Store {
   postEntry(expected: Account | undefined, posting: Posting): Promise<Account>;
   /** In write order. */
   entries(userId: string): Promise<LedgerEntry[]>;
-  /** Insert-if-absent on (userId, sessionId, handIndex). The same record again is a no-op; a different one throws. */
-  saveHand(userId: string, record: SessionHandRecord): Promise<void>;
+  /** Insert-if-absent on (userId, sessionId, handIndex). The same record again is a no-op; a different one throws. Stores `savedAt: now`. */
+  saveHand(userId: string, record: SessionHandRecord, now: number): Promise<void>;
   /** By hand index. */
   handsBySession(userId: string, sessionId: string): Promise<SessionHandRecord[]>;
   /** In save order. */
@@ -91,7 +91,11 @@ export function assertHandOwner(userId: string, record: SessionHandRecord): void
   if (record.setup.seats[0]?.playerId !== userId) throw new Error("hand does not belong to this user");
 }
 
-/** Same key, same hand: nothing to do. Same key, a different deal or a different play: the client re-dealt a settled hand. */
+/**
+ * Same key, same hand: nothing to do. Same key, a different deal or a different play: the client re-dealt a settled
+ * hand. Compared field by field, never as a whole object, so `savedAt` (the stored record carries it, an incoming
+ * one never does) plays no part: a retry still reads as the same hand.
+ */
 export function assertSameHand(stored: SessionHandRecord, incoming: SessionHandRecord): void {
   if (
     stored.seed !== incoming.seed ||
@@ -154,8 +158,9 @@ export class MemoryStore implements Store {
     return (this.ledger.get(userId) ?? []).map(copyEntry);
   }
 
-  async saveHand(userId: string, record: SessionHandRecord): Promise<void> {
+  async saveHand(userId: string, record: SessionHandRecord, now: number): Promise<void> {
     assertHandOwner(userId, record);
+    assertEpochMs(now);
     const user = this.hands.get(userId) ?? new Map<string, Map<number, SessionHandRecord>>();
     const session = user.get(record.sessionId) ?? new Map<number, SessionHandRecord>();
     const existing = session.get(record.handIndex);
@@ -163,7 +168,7 @@ export class MemoryStore implements Store {
       assertSameHand(existing, record);
       return;
     }
-    const copy = structuredClone(record);
+    const copy = { ...structuredClone(record), savedAt: now };
     session.set(record.handIndex, copy);
     this.saved.set(userId, [...(this.saved.get(userId) ?? []), copy]);
     user.set(record.sessionId, session);

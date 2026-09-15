@@ -38,6 +38,8 @@ export interface SessionHandRecord extends HandRecord {
   tableId: string;
   sessionId: string;
   handIndex: number;
+  /** Epoch ms the store saved this record at. Set by the store on save; absent on a record saved before the field existed and on a record a client builds. */
+  savedAt?: number;
 }
 
 export interface MoneyMove {

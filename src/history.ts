@@ -50,6 +50,11 @@ function capitalize(s: string): string {
   return s[0]!.toUpperCase() + s.slice(1);
 }
 
+/** Epoch ms to the minute, UTC: "2026-09-15 13:57 UTC". Formats a stored number; it never reads the clock. */
+function formatSavedAt(savedAt: number): string {
+  return `${new Date(savedAt).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
 /** Seat 0 is "You"; every other seat is its cast member's name, or the raw id when it is not one. */
 export function seatNames(record: SessionHandRecord): string[] {
   return record.setup.seats.map((s, i) => {
@@ -67,8 +72,9 @@ export function narrate(record: SessionHandRecord, names: readonly string[]): st
   const table = LADDER.find((t) => t.id === record.tableId);
   const tableName = table?.name ?? record.tableId;
   const { setup } = record;
+  const savedAt = record.savedAt !== undefined ? `, ${formatSavedAt(record.savedAt)}` : "";
   const lines: string[] = [
-    `Hand ${record.handIndex + 1}, ${tableName} (${dollars(setup.smallBlind)} / ${dollars(setup.bigBlind)}), button seat ${setup.button}`,
+    `Hand ${record.handIndex + 1}, ${tableName} (${dollars(setup.smallBlind)} / ${dollars(setup.bigBlind)}), button seat ${setup.button}${savedAt}`,
     ...setup.seats.map((s, i) => `Seat ${i}: ${names[i]} (${dollars(s.stack)})`),
   ];
 

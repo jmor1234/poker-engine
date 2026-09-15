@@ -4,7 +4,7 @@ import { applyTableMove, createAccount } from "../src/account";
 import { connect } from "../src/db/connect";
 import { PostgresStore } from "../src/db/postgres-store";
 import { assertDesignatedTestDatabase, isDesignatedTestDatabase } from "../src/db/test-guard";
-import { runStoreContract } from "./store-contract";
+import { hand, runStoreContract } from "./store-contract";
 
 // Reads TEST_DATABASE_URL, never DATABASE_URL: a test run truncates tables and must only ever hit a designated database.
 const url = process.env.TEST_DATABASE_URL;
@@ -112,6 +112,19 @@ if (!url) {
       await expect(sql`insert into ledger (user_id, version, kind, amount, at, key) values ('nobody', 0, 'bonus', 1, 1, 'k2')`).rejects.toThrow(/foreign key/i);
       await sql`insert into ledger (user_id, version, kind, amount, at, key) values ('x', 0, 'welcome', 1, 1, 'k3')`;
       await expect(sql`insert into ledger (user_id, version, kind, amount, at, key) values ('x', 0, 'bonus', 1, 1, 'k4')`).rejects.toThrow(/duplicate key/i);
+    });
+
+    test("a hand saved before saved_at existed reads back with no savedAt, and a re-save of it keeps the column null", async () => {
+      const store = new PostgresStore(sql);
+      const legacy = hand("u1", "s1", 0);
+      await sql`insert into hands (user_id, session_id, hand_index, record) values ('u1', 's1', 0, ${sql.json(legacy as never)})`;
+      const [read] = await store.handsBySession("u1", "s1");
+      expect(read).toEqual(legacy);
+      expect("savedAt" in read!).toBe(false);
+      // the same hand offered again is the idempotent no-op, and it does not backfill a time the row never had
+      await store.saveHand("u1", legacy, T0);
+      expect(await store.handsBySession("u1", "s1")).toEqual([legacy]);
+      expect((await sql`select saved_at from hands where user_id = 'u1'`)[0]?.saved_at).toBeNull();
     });
 
     test("the ledger's (user_id, key) index rejects a second row with the same key", async () => {

@@ -40,7 +40,7 @@ test/ladder.test.ts, test/table.test.ts
 - `startNextHand(session, seed) -> HandState`.
 - `finishHand(session, state) -> { session, record, refills }`.
 - `resume(table, sessionId, heroId, botIds, buyIn, adds, records) -> Session`.
-- `SessionHandRecord`: `{ tableId, sessionId, handIndex, setup, seed, events }`.
+- `SessionHandRecord`: `{ tableId, sessionId, handIndex, setup, seed, events, savedAt? }`. `savedAt` (epoch ms) is set by the store on save; absent on a record saved before the field existed and on a record this layer builds.
 - `replay(record) -> HandState`: rebuilds the used deck prefix from the events (the unused tail is arbitrary, which is what proves the record is sufficient), deals, re-applies the recorded actions. Used by tests as the oracle and by the product for review.
 
 ### Resuming a sitting

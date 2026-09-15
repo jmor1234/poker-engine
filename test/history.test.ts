@@ -51,6 +51,13 @@ test("narrate: header, blinds, dealt, a street's actions, showdown and the resul
   ]);
 });
 
+test("narrate: the header line carries the saved time when the record has one, and is unchanged without it", () => {
+  const r = record(0, ["2c 3d", "4h 5s", "6c 7d"], "", [{ type: "raise", to: 1_000 }, { type: "fold" }, { type: "fold" }]);
+  expect(narrate(r, NAMES)[0]).toBe("Hand 1, The Kitchen Table ($0.50 / $1.00), button seat 0");
+  const withTime: SessionHandRecord = { ...r, savedAt: 1_789_480_650_000 };
+  expect(narrate(withTime, NAMES)[0]).toBe("Hand 1, The Kitchen Table ($0.50 / $1.00), button seat 0, 2026-09-15 13:57 UTC");
+});
+
 test("narrate: a hand that ends preflop with everyone folding to a raise, no showdown, uncalled returned", () => {
   const raise: Action = { type: "raise", to: 1_000 };
   const fold: Action = { type: "fold" };

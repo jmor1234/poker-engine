@@ -55,10 +55,11 @@ test("a scripted sitting: the ledger holds exactly the moves made, hands are sav
       topUps++;
     }
     const state = playOut(session, 1000 + hand);
-    const result = await settleHand(store, account, session, state);
+    const result = await settleHand(store, account, session, state, T0 + 200 + hand);
+    expect((await store.handsBySession("u1", "s1")).at(-1)?.savedAt).toBe(T0 + 200 + hand);
     // saving twice is a no-op: the save-ordered list does not grow on the retry
     const savedBefore = (await store.handsByBot("u1", "wade")).length;
-    const again = await settleHand(store, account, session, state);
+    const again = await settleHand(store, account, session, state, T0 + 201 + hand);
     expect((await store.handsByBot("u1", "wade")).length).toBe(savedBefore);
     expect(again.session).toStrictEqual(result.session);
     session = result.session;
@@ -103,7 +104,7 @@ test("a replay of a funding move posts nothing; a session is handed back only wh
   expect(again).toStrictEqual(first);
   expect((await store.entries("u1")).filter((e) => e.kind === "buyIn").length).toBe(1);
   // once a hand has been saved, the same replay must not synthesize a fresh stack
-  await settleHand(store, first.account, first.session, playOut(first.session, 1));
+  await settleHand(store, first.account, first.session, playOut(first.session, 1), T0 + 1);
   await expect(sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1)).rejects.toBeInstanceOf(AlreadyAppliedError);
   await expect(sitDown(store, first.account, kitchen, "s1", bots, 10_000, T0 + 1)).rejects.toBeInstanceOf(AlreadyAppliedError);
   expect((await store.entries("u1")).filter((e) => e.kind === "buyIn").length).toBe(1);
@@ -168,9 +169,9 @@ test("a busted hero's leave posts a zero cash-out that closes the session; a re-
   expect((await store.entries("u1")).length).toBe(3);
 
   const state = playOut(session, 7);
-  await settleHand(store, account, session, state);
+  await settleHand(store, account, session, state, T0 + 5);
   const redealt = playOut(session, 8);
-  await expect(settleHand(store, account, session, redealt)).rejects.toThrow(/different record/);
+  await expect(settleHand(store, account, session, redealt, T0 + 6)).rejects.toThrow(/different record/);
   expect((await store.handsBySession("u1", "s1")).length).toBe(1);
 });
 
@@ -180,7 +181,7 @@ test("settleHand writes under the authenticated account, not the session's own s
   const other = await openAccount(store, "u2", T0);
   const { session } = await sitDown(store, account, kitchen, "s1", bots, 6_000, T0 + 1);
   const state = playOut(session, 3);
-  await expect(settleHand(store, other, session, state)).rejects.toThrow(/belong/);
+  await expect(settleHand(store, other, session, state, T0 + 2)).rejects.toThrow(/belong/);
   expect(await store.handsBySession("u1", "s1")).toEqual([]);
   expect(await store.handsBySession("u2", "s1")).toEqual([]);
 });
@@ -196,7 +197,7 @@ test("currentSession rebuilds the open sitting from the ledger and the saved han
 
   let hands = 0;
   for (let seed = 500; seed < 512 && session.seats[HERO_SEAT]!.stack > 0; seed++, hands++) {
-    session = (await settleHand(store, account, session, playOut(session, seed))).session;
+    session = (await settleHand(store, account, session, playOut(session, seed), T0 + 10 + seed)).session;
     expect(await currentSession(store, account, () => bots)).toStrictEqual(session);
   }
   expect(hands).toBeGreaterThan(2);
@@ -245,12 +246,12 @@ test("currentSession rebuilds a sitting topped up between hands", async () => {
   let account = await openAccount(store, "u1", T0);
   let session: Session;
   ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
-  session = (await settleHand(store, account, session, playOut(session, 701))).session;
+  session = (await settleHand(store, account, session, playOut(session, 701), T0 + 2)).session;
   const before = session.seats[HERO_SEAT]!.stack;
-  ({ account, session } = await topUp(store, account, session, session.moves, 500, T0 + 2));
+  ({ account, session } = await topUp(store, account, session, session.moves, 500, T0 + 3));
   expect(session.seats[HERO_SEAT]!.stack).toBe(before + 500);
   expect(await currentSession(store, account, () => bots)).toStrictEqual(session);
-  session = (await settleHand(store, account, session, playOut(session, 702))).session;
+  session = (await settleHand(store, account, session, playOut(session, 702), T0 + 4)).session;
   expect(await currentSession(store, account, () => bots)).toStrictEqual(session);
 });
 
@@ -357,7 +358,7 @@ test("a sitting with a hand behind it seats the ids its records name, not the ta
   // Nothing played yet, so the cast is the only source there is.
   expect((await currentSession(store, account, cast))?.seats.map((s) => s.playerId)).toEqual(["u1", ...cast()]);
 
-  session = (await settleHand(store, account, session, playOut(session, 900))).session;
+  session = (await settleHand(store, account, session, playOut(session, 900), T0 + 2)).session;
   const open = await currentSession(store, account, cast);
   expect(open?.seats.map((s) => s.playerId)).toEqual(["u1", ...bots]);
   expect(open).toStrictEqual(session);
@@ -368,11 +369,11 @@ test("a sitting whose records disagree about who sat is refused, not rebuilt", a
   let account = await openAccount(store, "u1", T0);
   let session: Session;
   ({ account, session } = await sitDown(store, account, kitchen, "s1", bots, 10_000, T0 + 1));
-  session = (await settleHand(store, account, session, playOut(session, 910))).session;
+  session = (await settleHand(store, account, session, playOut(session, 910), T0 + 2)).session;
 
   // The second hand is dealt to a different five. The rebuild seats the first record's ids, so this one cannot fold in.
   const swapped: Session = { ...session, seats: session.seats.map((s, i) => (i === 0 ? s : { ...s, playerId: `other-${i}` })) };
-  await settleHand(store, account, swapped, playOut(swapped, 911));
+  await settleHand(store, account, swapped, playOut(swapped, 911), T0 + 3);
   expect((await store.handsBySession("u1", "s1")).length).toBe(2);
   await expect(currentSession(store, account, () => bots)).rejects.toThrow(/seat identity changed/);
 });

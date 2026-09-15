@@ -1,5 +1,5 @@
 import type { Sql } from "postgres";
-import type { Account, EntryKind, LedgerEntry, Posting } from "../account.ts";
+import { type Account, assertEpochMs, type EntryKind, type LedgerEntry, type Posting } from "../account.ts";
 import { assertHandOwner, assertPostingShape, assertSameEntry, assertSameHand, ConflictError, type Store, validatePosting } from "../store.ts";
 import type { SessionHandRecord } from "../table.ts";
 
@@ -78,30 +78,31 @@ export class PostgresStore implements Store {
     return rows.map(toEntry);
   }
 
-  async saveHand(userId: string, record: SessionHandRecord): Promise<void> {
+  async saveHand(userId: string, record: SessionHandRecord, now: number): Promise<void> {
     assertHandOwner(userId, record);
+    assertEpochMs(now);
     // One transaction under READ COMMITTED (Postgres's default, and what the pool uses): the re-read after a
     // do-nothing insert sees the row that caused the conflict.
     await this.sql.begin(async (tx) => {
-      const inserted = await tx`insert into hands (user_id, session_id, hand_index, record)
-        values (${userId}, ${record.sessionId}, ${record.handIndex}, ${tx.json(record as never)})
+      const inserted = await tx`insert into hands (user_id, session_id, hand_index, record, saved_at)
+        values (${userId}, ${record.sessionId}, ${record.handIndex}, ${tx.json(record as never)}, ${now})
         on conflict (user_id, session_id, hand_index) do nothing`;
       if (inserted.count === 0) {
-        const rows = await tx<HandRow[]>`select record from hands where user_id = ${userId} and session_id = ${record.sessionId} and hand_index = ${record.handIndex}`;
+        const rows = await tx<HandRow[]>`select record, saved_at from hands where user_id = ${userId} and session_id = ${record.sessionId} and hand_index = ${record.handIndex}`;
         if (!rows[0]) throw new Error("hand insert did nothing and no row was found");
-        assertSameHand(rows[0].record, record);
+        assertSameHand(toRecord(rows[0]), record);
       }
     });
   }
 
   async handsBySession(userId: string, sessionId: string): Promise<SessionHandRecord[]> {
-    const rows = await this.sql<HandRow[]>`select record from hands where user_id = ${userId} and session_id = ${sessionId} order by hand_index`;
-    return rows.map((r) => r.record);
+    const rows = await this.sql<HandRow[]>`select record, saved_at from hands where user_id = ${userId} and session_id = ${sessionId} order by hand_index`;
+    return rows.map(toRecord);
   }
 
   async handsByBot(userId: string, botId: string): Promise<SessionHandRecord[]> {
-    const rows = await this.sql<HandRow[]>`select record from hands where user_id = ${userId} order by saved_seq`;
-    return rows.map((r) => r.record).filter((r) => r.setup.seats.slice(1).some((s) => s.playerId === botId));
+    const rows = await this.sql<HandRow[]>`select record, saved_at from hands where user_id = ${userId} order by saved_seq`;
+    return rows.map(toRecord).filter((r) => r.setup.seats.slice(1).some((s) => s.playerId === botId));
   }
 }
 
@@ -122,6 +123,7 @@ interface LedgerRow {
 }
 interface HandRow {
   record: SessionHandRecord;
+  saved_at: string | number | null;
 }
 
 /** bigint columns arrive as strings; cents and epoch milliseconds fit a safe integer. */
@@ -142,6 +144,10 @@ function toEntry(r: LedgerRow): LedgerEntry {
   if (r.session_id !== null) e.sessionId = r.session_id;
   if (r.table_id !== null) e.tableId = r.table_id;
   return e;
+}
+
+function toRecord(r: HandRow): SessionHandRecord {
+  return r.saved_at !== null ? { ...r.record, savedAt: int(r.saved_at) } : r.record;
 }
 
 function isUniqueViolation(e: unknown): boolean {

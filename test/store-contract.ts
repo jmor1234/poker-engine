@@ -232,25 +232,35 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
     });
 
     test("saveHand: the same record again is a no-op, a different record at the key throws", async () => {
-      await store.saveHand("u1", hand("u1", "s1", 0));
-      await store.saveHand("u1", hand("u1", "s1", 0));
-      await expect(store.saveHand("u1", { ...hand("u1", "s1", 0), seed: 999 })).rejects.toThrow(/different record/);
+      await store.saveHand("u1", hand("u1", "s1", 0), T0);
+      await store.saveHand("u1", hand("u1", "s1", 0), T0);
+      await expect(store.saveHand("u1", { ...hand("u1", "s1", 0), seed: 999 }, T0)).rejects.toThrow(/different record/);
       // same deal, different play: still a different record
       const replayed = hand("u1", "s1", 0);
       replayed.events = [{ type: "handComplete", stacks: [1, 2, 3, 4, 5, 6] }];
-      await expect(store.saveHand("u1", replayed)).rejects.toThrow(/different record/);
+      await expect(store.saveHand("u1", replayed, T0)).rejects.toThrow(/different record/);
       // same seed and events, different setup: still a different record
       const reseated = hand("u1", "s1", 0);
       reseated.setup.seats[1]!.playerId = "someone-else";
-      await expect(store.saveHand("u1", reseated)).rejects.toThrow(/different record/);
+      await expect(store.saveHand("u1", reseated, T0)).rejects.toThrow(/different record/);
       // the same record with object keys in a different order (what jsonb hands back) is still a no-op
       const reordered = hand("u1", "s1", 0);
       reordered.setup = Object.fromEntries(Object.entries(reordered.setup).reverse()) as typeof reordered.setup;
       reordered.events = reordered.events.map((e) => Object.fromEntries(Object.entries(e).reverse()) as typeof e);
-      await store.saveHand("u1", reordered);
+      await store.saveHand("u1", reordered, T0);
       // a different table is a different record
-      await expect(store.saveHand("u1", { ...hand("u1", "s1", 0), tableId: "vault" })).rejects.toThrow(/different record/);
+      await expect(store.saveHand("u1", { ...hand("u1", "s1", 0), tableId: "vault" }, T0)).rejects.toThrow(/different record/);
       expect((await store.handsBySession("u1", "s1")).length).toBe(1);
+    });
+
+    test("saveHand stores the saved time; a repeat with a later now keeps the first time and writes nothing; a bad now is rejected", async () => {
+      await store.saveHand("u1", hand("u1", "s1", 0), T0);
+      expect((await store.handsBySession("u1", "s1"))[0]?.savedAt).toBe(T0);
+      await store.saveHand("u1", hand("u1", "s1", 0), T0 + DAY);
+      expect((await store.handsBySession("u1", "s1"))[0]?.savedAt).toBe(T0);
+      await expect(store.saveHand("u1", hand("u1", "s2", 0), 1.5)).rejects.toThrow(/epoch milliseconds/);
+      await expect(store.saveHand("u1", hand("u1", "s2", 0), -1)).rejects.toThrow(/epoch milliseconds/);
+      expect(await store.handsBySession("u1", "s2")).toEqual([]);
     });
 
     test("posting against an account that does not exist conflicts", async () => {
@@ -333,33 +343,33 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
     });
 
     test("saveHand is insert-if-absent and scoped to the owner", async () => {
-      await store.saveHand("u1", hand("u1", "s1", 0));
-      await expect(store.saveHand("u1", { ...hand("u1", "s1", 0), seed: 999 })).rejects.toThrow(/different record/);
+      await store.saveHand("u1", hand("u1", "s1", 0), T0);
+      await expect(store.saveHand("u1", { ...hand("u1", "s1", 0), seed: 999 }, T0)).rejects.toThrow(/different record/);
       const [only] = await store.handsBySession("u1", "s1");
       expect(only?.seed).toBe(0);
       expect((await store.handsBySession("u1", "s1")).length).toBe(1);
-      await expect(store.saveHand("u2", hand("u1", "s1", 1))).rejects.toThrow(/belong/);
-      await store.saveHand("u2", hand("u2", "s1", 0));
+      await expect(store.saveHand("u2", hand("u1", "s1", 1), T0)).rejects.toThrow(/belong/);
+      await store.saveHand("u2", hand("u2", "s1", 0), T0);
       expect((await store.handsBySession("u1", "s1")).map((r) => r.setup.seats[0]!.playerId)).toEqual(["u1"]);
       expect((await store.handsBySession("u2", "s1")).map((r) => r.setup.seats[0]!.playerId)).toEqual(["u2"]);
       expect(await store.handsBySession("u3", "s1")).toEqual([]);
     });
 
     test("handsBySession is in index order across interleaved sessions", async () => {
-      await store.saveHand("u1", hand("u1", "s1", 2));
-      await store.saveHand("u1", hand("u1", "s2", 0));
-      await store.saveHand("u1", hand("u1", "s1", 0));
-      await store.saveHand("u1", hand("u1", "s1", 1));
+      await store.saveHand("u1", hand("u1", "s1", 2), T0);
+      await store.saveHand("u1", hand("u1", "s2", 0), T0);
+      await store.saveHand("u1", hand("u1", "s1", 0), T0);
+      await store.saveHand("u1", hand("u1", "s1", 1), T0);
       expect((await store.handsBySession("u1", "s1")).map((r) => r.handIndex)).toEqual([0, 1, 2]);
       expect((await store.handsBySession("u1", "s2")).map((r) => r.handIndex)).toEqual([0]);
     });
 
     test("handsByBot returns only hands where that bot sat, only for that user, in save order", async () => {
       // saved out of index order on purpose: save order, not index order, is the contract
-      await store.saveHand("u1", hand("u1", "s1", 5, ["wade", "b2", "b3", "b4", "b5"]));
-      await store.saveHand("u1", hand("u1", "s2", 0, ["b1", "b2", "b3", "b4", "b5"]));
-      await store.saveHand("u1", hand("u1", "s1", 2, ["wade", "b2", "b3", "b4", "b5"]));
-      await store.saveHand("u2", hand("u2", "s9", 0, ["wade", "b2", "b3", "b4", "b5"]));
+      await store.saveHand("u1", hand("u1", "s1", 5, ["wade", "b2", "b3", "b4", "b5"]), T0);
+      await store.saveHand("u1", hand("u1", "s2", 0, ["b1", "b2", "b3", "b4", "b5"]), T0);
+      await store.saveHand("u1", hand("u1", "s1", 2, ["wade", "b2", "b3", "b4", "b5"]), T0);
+      await store.saveHand("u2", hand("u2", "s9", 0, ["wade", "b2", "b3", "b4", "b5"]), T0);
       const mine = await store.handsByBot("u1", "wade");
       expect(mine.map((r) => [r.sessionId, r.handIndex])).toEqual([["s1", 5], ["s1", 2]]);
       expect(await store.handsByBot("u1", "nobody")).toEqual([]);
@@ -377,7 +387,7 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       read.bankroll = 0;
       expect((await store.getAccount("u1"))?.bankroll).toBe(49_000);
       const record = hand("u1", "s1", 0);
-      await store.saveHand("u1", record);
+      await store.saveHand("u1", record, T0);
       record.setup.seats[0]!.stack = 1;
       const [stored] = await store.handsBySession("u1", "s1");
       expect(stored?.setup.seats[0]!.stack).toBe(10_000);

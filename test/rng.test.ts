@@ -26,7 +26,8 @@ test("shuffle is a permutation and is deterministic", () => {
 });
 
 test("engine source contains no nondeterminism", () => {
-  const banned = /Math\.random|\bDate\b|performance\.now|\bcrypto\b/;
+  // Reading the clock is what breaks replay; formatting a stored epoch (`new Date(ms)`) does not.
+  const banned = /Math\.random|Date\.now|new Date\(\s*\)|\bDate\(\)|performance\.now|\bcrypto\b/;
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((f) => {
       const p = join(dir, f);

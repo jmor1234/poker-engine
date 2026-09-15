@@ -34,8 +34,11 @@ create table if not exists hands (
   hand_index bigint    not null,
   saved_seq  bigserial not null,
   record     jsonb     not null,
+  saved_at   bigint,
   primary key (user_id, session_id, hand_index)
 );
+-- For hands saved before this column existed. Nullable on purpose: those rows have no saved time. 2026-09-15.
+alter table hands add column if not exists saved_at bigint;
 
 -- No policies: nothing is readable through the Data API. The owner connection bypasses RLS.
 alter table accounts enable row level security;
