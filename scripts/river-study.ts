@@ -39,7 +39,7 @@ function run(script: Script, room: readonly Profile[], seed: number) {
 
 console.error(`river study: ${hands} hands, seeds 1..${seeds}, rungs ${rungs.join(", ")}`);
 console.log(`\nriver study: ${hands} hands per run, seeds 1 to ${seeds}, RIVER and STATION scripted in seat 0, stacks carry, a busted seat re-buys the maximum\n`);
-console.log('"uncalled" is bets that won the pot with no later call or raise, as a share of river bets. "folded better" is the share of those uncalled bets where the folder held the better hand; the harness only counts folders on uncalled bets, so it is a share of uncalled bets and not of every fold to a river bet.\n');
+console.log('"uncalled" is bets that won the pot with no later call or raise, as a share of river bets. "folded better" is the share of those uncalled bets where the folder held the better hand; the harness only counts folders on uncalled bets, so it is a share of uncalled bets and not of every fold to a river bet. "folds ahead of odds" is the share of every fold to his river bet where the folder beat at least a third of all hands on the board, the call pot odds alone would make against a pot-sized bet from a player who could hold anything.\n');
 
 for (const rungId of rungs) {
   const cast = castFor(rungId);
@@ -64,6 +64,7 @@ for (const rungId of rungs) {
       riverBets: riverAtt.me.riverBets,
       uncalled: riverAtt.me.riverBets > 0 ? riverAtt.me.riverUncalled / riverAtt.me.riverBets : 0,
       foldedBetter: riverAtt.me.riverUncalled > 0 ? riverAtt.me.riverFoldedBetter / riverAtt.me.riverUncalled : 0,
+      foldsAhead: riverAtt.me.riverFolds > 0 ? riverAtt.me.riverFoldsAhead / riverAtt.me.riverFolds : 0,
     });
   }
 
@@ -80,6 +81,7 @@ for (const rungId of rungs) {
       "river bets": r.riverBets,
       uncalled: pct(r.uncalled),
       "folded better": pct(r.foldedBetter),
+      "folds ahead of odds": pct(r.foldsAhead),
     })),
   );
   console.table([
@@ -94,6 +96,7 @@ for (const rungId of rungs) {
       "river bets": Math.round(mean(rows.map((r) => r.riverBets))),
       uncalled: pct(mean(rows.map((r) => r.uncalled))),
       "folded better": pct(mean(rows.map((r) => r.foldedBetter))),
+      "folds ahead of odds": pct(mean(rows.map((r) => r.foldsAhead))),
     },
   ]);
 }
