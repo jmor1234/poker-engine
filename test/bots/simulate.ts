@@ -1,10 +1,11 @@
 import { decide } from "../../src/bots/decide.ts";
+import { evaluateFast } from "../../src/bots/evaluate-fast.ts";
 import { afterHand, inMood, type Mood } from "../../src/bots/mood.ts";
 import type { Profile } from "../../src/bots/profile.ts";
 import { observe, type Reads } from "../../src/bots/reads.ts";
 import { apply, startHand } from "../../src/reducer.ts";
 import { seededRng } from "../../src/rng.ts";
-import type { Action, PlayerView } from "../../src/types.ts";
+import type { Action, HandState, PlayerView } from "../../src/types.ts";
 import { playerView } from "../../src/view.ts";
 
 /**
@@ -60,6 +61,13 @@ export interface SeatStats {
   thinkMs: number;
   /** How many times the seat was refilled to the buy-in after busting. Always zero on reset stacks. */
   refills: number;
+  /** Bets or raises this seat made on the river. */
+  riverBets: number;
+  /** Of those, the ones where every other live seat folded and the seat took the pot without a call. */
+  riverUncalled: number;
+  /** Folds by other seats to this seat's river bet where the folder's seven cards evaluated higher
+   * than the bettor's; a fold to a bet counts once per folder. */
+  riverFoldedBetter: number;
   /** The same seat split by mood. Only meaningful when the profile tilts. */
   hot: MoodStats;
   cold: MoodStats;
@@ -101,6 +109,42 @@ const add = (a: number[], i: number, x = 1) => {
 };
 
 /**
+ * The river counts for one finished hand, by seat: bets or raises made on the river, the ones among
+ * them that won the pot with no later call or raise from another seat, and, of those, the folds by a
+ * seat whose seven cards beat the bettor's on the river board.
+ */
+function riverCounts(state: HandState): { riverBets: number[]; riverUncalled: number[]; riverFoldedBetter: number[] } {
+  const n = state.seats.length;
+  const riverBets = new Array<number>(n).fill(0);
+  const riverUncalled = new Array<number>(n).fill(0);
+  const riverFoldedBetter = new Array<number>(n).fill(0);
+
+  const dealt = state.events.findIndex((e) => e.type === "streetDealt" && e.street === "river");
+  if (dealt < 0) return { riverBets, riverUncalled, riverFoldedBetter };
+  const after = state.events.slice(dealt + 1);
+  const board = state.board;
+
+  after.forEach((e, i) => {
+    if (e.type !== "action" || (e.action.type !== "bet" && e.action.type !== "raise")) return;
+    const bettor = e.seat;
+    add(riverBets, bettor);
+    const later = after.slice(i + 1);
+    const contested = later.some((f) => f.type === "action" && f.seat !== bettor && (f.action.type === "call" || f.action.type === "raise"));
+    const wonUncalled = !contested && later.some((f) => f.type === "potAwarded" && f.seat === bettor);
+    if (!wonUncalled) return;
+    add(riverUncalled, bettor);
+    const bettorCards = [...(state.seats[bettor]?.holeCards ?? []), ...board];
+    for (const f of later) {
+      if (f.type !== "action" || f.action.type !== "fold" || f.seat === bettor) continue;
+      const folderCards = [...(state.seats[f.seat]?.holeCards ?? []), ...board];
+      if (evaluateFast(folderCards) > evaluateFast(bettorCards)) add(riverFoldedBetter, bettor);
+    }
+  });
+
+  return { riverBets, riverUncalled, riverFoldedBetter };
+}
+
+/**
  * `simulate` plus the table-level numbers, which need the same run to produce.
  *
  * `scripted` replaces a seat's brain with a script, by seat index: that seat's action comes from the
@@ -122,7 +166,20 @@ export function simulateTable(
   const bigBlind = 100;
   const zeros = () => new Array<number>(n).fill(0);
   // hot counters are a subset of the totals; cold is the difference
-  const count = { vpip: zeros(), pfr: zeros(), allIn: zeros(), postflopAllIn: zeros(), showdown: zeros(), tilted: zeros(), faced: zeros(), net: zeros(), refills: zeros() };
+  const count = {
+    vpip: zeros(),
+    pfr: zeros(),
+    allIn: zeros(),
+    postflopAllIn: zeros(),
+    showdown: zeros(),
+    tilted: zeros(),
+    faced: zeros(),
+    net: zeros(),
+    refills: zeros(),
+    riverBets: zeros(),
+    riverUncalled: zeros(),
+    riverFoldedBetter: zeros(),
+  };
   const think = { total: zeros(), decisions: zeros(), hotTotal: zeros(), hotDecisions: zeros() };
   const hotCount = { vpip: zeros(), pfr: zeros() };
   let potTotal = 0;
@@ -182,7 +239,12 @@ export function simulateTable(
     if (shown.length > 0) showdownHands++;
     if (pot >= BIG_POT_BB * bigBlind) bigPots++;
 
+    const river = riverCounts(s);
+
     for (let i = 0; i < n; i++) {
+      add(count.riverBets, i, at(river.riverBets, i));
+      add(count.riverUncalled, i, at(river.riverUncalled, i));
+      add(count.riverFoldedBetter, i, at(river.riverFoldedBetter, i));
       // inMood hands back the profile itself when the mood is cold, so this is "played this hand hot"
       const wasHot = hot[i] !== profiles[i];
       if (voluntary[i]) {
@@ -227,6 +289,9 @@ export function simulateTable(
       facedRaise: at(count.faced, i) / hands,
       thinkMs: over(at(think.total, i), at(think.decisions, i)),
       refills: at(count.refills, i),
+      riverBets: at(count.riverBets, i),
+      riverUncalled: at(count.riverUncalled, i),
+      riverFoldedBetter: at(count.riverFoldedBetter, i),
       hot: {
         hands: hotHands,
         vpip: over(at(hotCount.vpip, i), hotHands),

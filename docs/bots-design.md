@@ -744,6 +744,44 @@ least one standard deviation under the lowest seed it was measured on, in its ow
 moved to fit a regression protects nothing, which is why the maniac case is left failing rather than
 re-based.
 
+The river bettor. A human beat every room from Club Level up, and the hand history showed one flat
+pattern across all five rooms alike: 42 of his 51 river bets won the pot uncalled, 82 percent
+(2026-09-15). `RIVER` in `test/bots/patterns.ts` isolates that one action: `STATION` on every street
+but the river, where he bets the pot when a bet is legal. `STATION` is his control, identical to him
+everywhere else, so `RIVER` minus `STATION` on a room's BB/100 is what a pot-sized river bet buys
+against it, and the room's own fold rate to that bet is the number the human's 82 percent is
+compared with. `scripts/river-study.ts` runs him, and `STATION`, against every rung as authored and
+against the same rung with attentiveness 0, per seed, and prints the room's river bets, its uncalled
+share and, of the uncalled ones, the share where a folder held the better hand.
+
+Prediction, written before the run: the authored rooms fold to his river bets far above a human
+table's rate, alike across rungs, because the per-bet range narrowing does not depend on who is
+betting.
+
+The numbers, six 20000-hand seeds per rung, `RIVER` and `STATION` scripted in seat 0 with stacks
+carrying and every seat re-buying (2026-09-15):
+
+| rung | RIVER att, BB/100 | STATION att, BB/100 | gap att, BB/100 | river bets | uncalled | folded better |
+|---|---|---|---|---|---|---|
+| The Kitchen Table | -739.3, sd 84.1 | -1473.6, sd 67.5 | 734.4, sd 79.1 | 13484 | 47.9% | 51.8% |
+| Club Level | -964.4, sd 126.3 | -1811.4, sd 101.8 | 847.0, sd 167.7 | 13159 | 56.7% | 42.6% |
+| High Society | -867.7, sd 113.9 | -1992.3, sd 94.4 | 1124.7, sd 121.4 | 12550 | 58.8% | 44.4% |
+| The Vault | -828.7, sd 215.2 | -2065.2, sd 50.9 | 1236.5, sd 239.2 | 11824 | 62.8% | 42.1% |
+| Whale Waters | -988.2, sd 252.3 | -2125.5, sd 49.4 | 1137.2, sd 220.4 | 11582 | 65.6% | 42.3% |
+| Nosebleeds | -1083.8, sd 231.3 | -2104.5, sd 44.5 | 1020.7, sd 264.8 | 11456 | 66.2% | 41.9% |
+
+The prediction failed on both halves. The rooms fold to a pot-sized river bet 48 to 66 percent of
+the time, below the human table's 82 percent at every rung rather than far above it, and the rate
+climbs with the rung instead of sitting alike: the Kitchen folds less than half the time and the
+Nosebleeds two in three. A higher rung reads more (higher attentiveness) and folds to the bet more,
+so attentiveness accounts for some of the climb, but not for why every rung sits under a human
+table. The gap (`RIVER` minus `STATION`) is hundreds of BB/100 positive at every rung, so betting
+the river pays even against a room that underfolds this badly; that is a different measurement from
+the human's fold rate and answers neither for it nor against it. Folded-better runs 42 to 52 percent
+of the uncalled folds counted, near even, which is the expected reading when `RIVER` bets every
+river regardless of his own hand: a folder's cards and his are close to two independent random
+hands, so this column is a check on the counting and not on room quality.
+
 ## The ladder's casts
 
 The lobby made the ladder real and left every rung seating the same five regulars, so climbing was plumbing, not yet a climb. Overview 5.2 and 5.3: each tier is its own room with its own faces, and difficulty is the subtraction of flaws from the one brain. This increment gives every table its own cast of five. Overview asks for eight per tier with five drawn per sitting; five fixed per table is the smallest thing that makes each room a different room, and rotation is a later increment that adds members, not mechanism. Sections A to H above are shipped and untouched here: the brain never learned about tables.

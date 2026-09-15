@@ -3,7 +3,7 @@ import type { Action, PlayerView } from "../../src/types.ts";
 import type { Script } from "./simulate.ts";
 
 /**
- * Three heroes who are a pattern and nothing else. A profile hero runs the same brain the room runs,
+ * Four heroes who are a pattern and nothing else. A profile hero runs the same brain the room runs,
  * so it answers to the same prices and is never exploitable enough for the room's reads to show up
  * over the noise; that is the maniac history in `docs/bots-design.md` under section K. A script does
  * not think at all, so the gap between the attentive room and the same room with attentiveness 0 is
@@ -56,5 +56,18 @@ export const FOLDER: Script = (view: PlayerView): Action => {
   return { type: "fold" };
 };
 
-/** The three, by name, for the study and the tests. */
-export const PATTERNS: Readonly<Record<string, Script>> = { BARRELS, STATION, FOLDER };
+/**
+ * `STATION` on every street but the river. On the river, when a bet is legal, he bets the pot.
+ * `STATION` is his control: identical everywhere else, so the gap between them is what the river bet
+ * buys.
+ */
+export const RIVER: Script = (view: PlayerView): Action => {
+  const { legal } = view;
+  if (view.street === "river" && legal.bet) return { type: "bet", to: Math.min(Math.max(view.pot, legal.bet.min), legal.bet.max) };
+  if (legal.check) return { type: "check" };
+  if (legal.call) return { type: "call" };
+  return { type: "fold" };
+};
+
+/** The four, by name, for the study and the tests. */
+export const PATTERNS: Readonly<Record<string, Script>> = { BARRELS, STATION, FOLDER, RIVER };

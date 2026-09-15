@@ -1,7 +1,7 @@
 import type { Action, HandState, PlayerView } from "../../src/types.ts";
 import { playerView } from "../../src/view.ts";
 import { play, start } from "../helpers.ts";
-import { BARRELS, FOLDER, PATTERN_PROFILE, STATION } from "./patterns.ts";
+import { BARRELS, FOLDER, PATTERN_PROFILE, RIVER, STATION } from "./patterns.ts";
 import { GUEST, simulateTable } from "./simulate.ts";
 
 /**
@@ -102,6 +102,19 @@ test("FOLDER calls one preflop bet, folds to a re-raise, and gives up to any bet
   });
 });
 
+test("RIVER is STATION off the river, and bets the pot, clamped to the legal range, on it", () => {
+  expect(RIVER(shapes.facingRaise())).toEqual({ type: "call" });
+  expect(RIVER(shapes.flopChecked())).toEqual({ type: "check" });
+
+  const river = (pot: number, legal: PlayerView["legal"]): PlayerView => ({ ...shapes.flopChecked(), street: "river", pot, legal });
+  const { legal: betLegal } = shapes.flopChecked();
+
+  expect(RIVER(river(3_000, betLegal))).toEqual({ type: "bet", to: 3_000 });
+  expect(RIVER(river(50, betLegal))).toEqual({ type: "bet", to: betLegal.bet?.min });
+  expect(RIVER(river(20_000, betLegal))).toEqual({ type: "bet", to: betLegal.bet?.max });
+  expect(RIVER(river(3_000, { fold: true, check: false, call: { to: 300 } }))).toEqual({ type: "call" });
+});
+
 /**
  * The harness path. Seat 0 is scripted, so the brain must never be asked what seat 0 does, and the
  * seat must still be a seat: dealt in, counted, and playing a pattern the stats can see.
@@ -117,4 +130,30 @@ test("a scripted seat never reaches the brain, and is still a seat in the run", 
   expect(me.hands).toBe(200);
   expect(me.pfr).toBe(0);
   expect(me.vpip).toBeGreaterThan(0.5);
+});
+
+/** RIVER against five FOLDERs, who fold to any bet: every river bet he makes should win uncalled. */
+test("river counters: a FOLDER table folds to every river bet, so RIVER's bets and uncalled match", () => {
+  const profiles = [PATTERN_PROFILE, ...new Array(5).fill(GUEST).map((p, i) => ({ ...(p as typeof GUEST), id: `sim-${i}` }))];
+  const scripted = new Map([
+    [0, RIVER],
+    [1, FOLDER],
+    [2, FOLDER],
+    [3, FOLDER],
+    [4, FOLDER],
+    [5, FOLDER],
+  ]);
+  const run = simulateTable(profiles, 300, 5, 15_000, false, scripted);
+  const me = run.rows[0] as (typeof run.rows)[number];
+  expect(me.riverBets).toBeGreaterThan(0);
+  expect(me.riverUncalled).toBe(me.riverBets);
+  // five live folders per uncalled bet, so this is the loose sanity bound and not a tight one
+  expect(me.riverFoldedBetter).toBeGreaterThan(0);
+  expect(me.riverFoldedBetter).toBeLessThanOrEqual(me.riverUncalled * 5);
+
+  const stationScripted = new Map(scripted);
+  stationScripted.set(0, STATION);
+  const station = simulateTable(profiles, 300, 5, 15_000, false, stationScripted);
+  const stationMe = station.rows[0] as (typeof station.rows)[number];
+  expect(stationMe.riverBets).toBe(0);
 });
