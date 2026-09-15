@@ -1,0 +1,23 @@
+# History Design
+
+Sits above the table and account layers, still pure: no I/O, no timers. Turns what is already saved into what a person or an assistant reads back.
+
+## What fundamentally matters
+
+1. Nothing is hidden: every seat's hole cards are shown, because this is a training game and the point of reviewing a hand is seeing what the others held.
+2. A career total is a fact about closed sittings only; an open sitting's stack is still on the table, not yet a result.
+3. The module does no I/O; the script is the only thing that touches the database, and it only reads.
+
+## Model
+
+- `narrate(record: SessionHandRecord, names: readonly string[]): string[]` — one hand as lines, the familiar hand-history layout: the table and stakes, each seat's starting stack, blinds, every seat's hole cards, each street's cards and action line, an uncalled return, the showdown (hand rank category only, no kicker text), each pot's winner, and a result line of every seat's non-zero stack delta for the hand. `names[i]` is seat `i`'s display name; the caller puts the hero's at index 0. Verbs conjugate to the hero ("You fold") and to everyone else ("Gus folds").
+- `career(ledger, recordsBySession) -> { sessions: SessionLine[], rooms: RoomLine[] }`. Sessions are found from the ledger the way `currentSession` does (`<sid>:join`, `<sid>:add:<n>`, `<sid>:leave`; open when no leave entry exists), each folded against its records from `recordsBySession` (a `ReadonlyMap<sessionId, HandRecord[]>` the caller already fetched, so this stays synchronous). A session's `net` is the sum of its own ledger entries, whatever its state; a room's `net` sums only its closed sessions', since an open sitting's stack is not a settled result. `won`/`lost` count hands by the hero's per-hand stack delta, the same rule `table.ts`'s session tally uses. Rooms are in `LADDER` order, only the ones with a session; sessions are in start order.
+- Money is formatted by one function in this module, `dollars`, cents to a dollar string with two decimals and thousands separators; the script reuses it rather than formatting twice.
+
+## The script: `scripts/history.ts`
+
+Bundled with esbuild like `scripts/gift.ts` (the store's parameter property trips the strip-types loader), read only, against `DATABASE_URL` and the app schema. Its header comment has the exact commands. Seat 0 is always "You"; other seats are named by `castFor`'s member for the player id (`memberOf`), falling back to the id if it is not a cast member. A `userId` argument may be a prefix, refused if it matches more than one account.
+
+## Out of scope
+
+No app screen, no store change, no schema change. This increment is the text and the numbers; a History screen is a later layer.

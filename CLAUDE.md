@@ -15,6 +15,7 @@ One TypeScript package, pure below the store, tested exhaustively. Layers, botto
 | Store: interface, memory store, shared validation | `src/store.ts` | `docs/store-design.md` |
 | Postgres store on Supabase | `src/db/` `scripts/apply-schema.ts` `certs/supabase-ca.crt` | `docs/postgres-store-design.md` |
 | Play: the loop a client runs, the sitting rebuilt from stored state | `src/play.ts` | `docs/play-design.md` |
+| History: a hand as text, the career table by room | `src/history.ts` `scripts/history.ts` | `docs/history-design.md` |
 | App: Next.js, Supabase Auth, server actions, the lobby and the table | `app/` (`app/store.ts` is the only file that touches `src/db`) | `docs/app-design.md`, `docs/lobby-design.md` |
 
 `src/index.ts` is the public barrel and never exports `src/db` (a test enforces it). Nothing under `src/` except `src/db` does I/O. Client code under `app/` imports engine modules directly, never the barrel; `test/app/boundary.test.ts` greps the boundary.
@@ -28,6 +29,7 @@ One TypeScript package, pure below the store, tested exhaustively. Layers, botto
 - `node --experimental-strip-types scripts/portraits.ts [--limit N] [id ...]`: generate the character faces still missing from `art/portraits.md`, with `OPENAI_API_KEY` in `.env.local`, writing `public/faces`.
 - `npm run dev` / `npm run build` / `npm run start`: the Next.js app. `next build` and `next dev` rewrite `tsconfig.json`; revert that and delete `.next/` before committing.
 - `npm run db:schema`: apply `src/db/schema.sql` to the test database's `public` schema and stamp the `test_database_marker`. `npm run db:schema:app -- --schema app` targets `DATABASE_URL` and the app's own schema, and prints host and schema first.
+- `node .history-run.mjs [userId [sessionId | last [n]]]` (bundle `scripts/history.ts` first, see its header): with no arguments, lists accounts; with a `userId`, the career table then the session list; with a `sessionId`, that session's hands narrated; with `last [n]`, the last n closed sessions' hands.
 
 ## Rules specific to this repo
 
