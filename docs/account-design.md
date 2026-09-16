@@ -4,7 +4,7 @@ The bankroll and everything that moves it. Pure, like the layers below: the cloc
 
 ## What fundamentally matters
 
-1. The bankroll is one number, and it only changes through four movements: welcome gift, daily bonus, chips to the table, chips from the table.
+1. The bankroll is one number, and it only changes through five movements: welcome gift, daily bonus, chips to the table, chips from the table, and an operator gift (a restake or a make-good, never posted by a client).
 2. The bankroll never goes negative, and money is minted at most once per day.
 3. Every movement is a ledger entry, so the bankroll is always re-derivable and every change is attributable.
 
