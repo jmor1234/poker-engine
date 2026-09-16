@@ -820,6 +820,81 @@ test("the effective stack bounds a deep seat by the largest opponent who has not
   expect(effectiveStack(both, both.seats[0] as PublicSeat)).toBe(15_000);
 });
 
+/**
+ * River: no streets left to protect, so the commitment term drops out of the bar and the call is
+ * exempt from the stack cap. Seat 0 folds preflop, seat 1 (the hero) and seat 2 check to the named
+ * street where seat 2 bets; heads up throughout. Seat 2's cards never matter, only the hero's.
+ */
+const RIVER_PROFILE: Profile = { id: "river-test", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0, attentiveness: 0 };
+
+const turnFacingBet = (hole: string, board: string, bet: string) =>
+  play(start([600, 600, 600], ["5s 2s", hole, "Jc Td"], board, 0), "f", "c", "x", "x", "x", "x", bet);
+
+const riverFacingBet = (hole: string, board: string, bet: string) =>
+  play(start([600, 600, 600], ["5s 2s", hole, "Jc Td"], board, 0), "f", "c", "x", "x", "x", "x", "x", "x", bet);
+
+test("the river call is the price alone: no commitment term, and the bar admits what the same call would have cost pre-change", () => {
+  // Pocket eights on 2c-7d-9h-Ks-4d against one villain whose only action all hand is this river bet
+  // (bets = 1, so the width is NARROW = 0.6, no read and no narrowing from attentiveness 0) grades
+  // 0.6165, found by search rather than derived (comment states so per the plan).
+  const v = playerView(riverFacingBet("8h 8d", "2c 7d 9h Ks 4d", "b200"), 1);
+  const me = v.seats[v.seat] as PublicSeat;
+  expect(v.legal.call?.to).toBe(200);
+  expect(200 / (v.pot + 200)).toBeCloseTo(1 / 3, 6); // a pot-sized bet
+  expect(200 / (effectiveStack(v, me) - me.handCommitted)).toBeCloseTo(0.4, 6); // commit, pre-change only
+  expect(grade(v, {})).toBeCloseTo(0.616, 3);
+  // bar = price * (1 - 0*stickiness) + EDGE * (1 - looseness) = 1/3 + 0.15 * 0.5 = 0.408
+  // before the change, + COMMIT_WEIGHT * commit = 0.408 + 1.15 * 0.4 = 0.868, which the hand would fail
+  expect(decide(RIVER_PROFILE, v, seededRng(7)).action).toEqual({ type: "call" });
+});
+
+test("the same price and commitment on the turn still folds: the guard that the change is river-only", () => {
+  // Same construction one street earlier, board short by the river card, and a hand chosen so the
+  // grade stays near 0.6 (0.587, found the same way): the commitment term still applies there.
+  const v = playerView(turnFacingBet("7c 6d", "2c 7d 9h Ks", "b200"), 1);
+  const me = v.seats[v.seat] as PublicSeat;
+  expect(v.legal.call?.to).toBe(200);
+  expect(grade(v, {})).toBeCloseTo(0.587, 3);
+  expect(decide(RIVER_PROFILE, v, seededRng(7)).action).toEqual({ type: "fold" });
+});
+
+/**
+ * Deep three-handed (15,000 each), seat 0 folded preflop, seat 1 three-bets to 3,000 and is called,
+ * then both check to a bet of 3,600: past 40% of the 15,000 effective stack (6,000), at a price of
+ * 3,600 / (9,600 + 3,600) = 0.2727, well above `CAP_FREE_PRICE`. Pocket queens grade in the low 0.8s
+ * on both boards, under `CAP_EXEMPT_POSTFLOP`, so only the river change decides the call.
+ */
+const capThreeBet = (board: string, ...streets: string[]) =>
+  play(start([15_000, 15_000, 15_000], ["5s 2s", "Qh Qd", "Jc Td"], board, 0), "f", "r3000", "c", ...streets);
+
+test("the stack cap still refuses the turn call and no longer refuses the river call", () => {
+  const turn = playerView(capThreeBet("2c 7d 9h Ks", "x", "x", "x", "b3600"), 1);
+  const turnMe = turn.seats[turn.seat] as PublicSeat;
+  expect(turnMe.handCommitted + (turn.legal.call!.to - turnMe.streetCommitted)).toBeGreaterThan(0.4 * 15_000);
+  expect(3600 / (turn.pot + 3600)).toBeGreaterThan(0.15);
+  expect(grade(turn, {})).toBeCloseTo(0.784, 3);
+  expect(decide(RIVER_PROFILE, turn, seededRng(7)).action).toEqual({ type: "fold" });
+
+  const river = playerView(capThreeBet("2c 7d 9h Ks 4d", "x", "x", "x", "x", "x", "b3600"), 1);
+  const riverMe = river.seats[river.seat] as PublicSeat;
+  expect(riverMe.handCommitted + (river.legal.call!.to - riverMe.streetCommitted)).toBeGreaterThan(0.4 * 15_000);
+  expect(grade(river, {})).toBeCloseTo(0.767, 3);
+  expect(decide(RIVER_PROFILE, river, seededRng(7)).action).toEqual({ type: "call" });
+});
+
+test("the cap still refuses a river bet the bot initiates", () => {
+  // Checked to on the river with the same deep three-bet pot: two thirds of the 6,000 pot is 4,000,
+  // and 3,000 already in plus 4,000 more is 7,000, past the 6,000 cap. Aggression 1 forces the attempt;
+  // `breaksStackCap` still gates the bot's own bets and raises, so the size is refused exactly as it
+  // was before the change and the bot checks instead, whatever the roll of `aggression` would have bet.
+  const v = playerView(capThreeBet("2c 7d 9h Ks 4d", "x", "x", "x", "x"), 1);
+  const me = v.seats[v.seat] as PublicSeat;
+  expect(v.legal.bet).toEqual({ min: 100, max: 12_000 });
+  expect(me.handCommitted + Math.round((v.pot * 2) / 3)).toBeGreaterThan(0.4 * 15_000);
+  expect(grade(v, {})).toBeCloseTo(0.796, 3);
+  expect(decide({ ...RIVER_PROFILE, aggression: 1 }, v, seededRng(7)).action).toEqual({ type: "check" });
+});
+
 test("every decision is legal, sized in whole cents, and respects the stack cap", () => {
   const rng = seededRng(3);
   const profiles = [
@@ -867,7 +942,9 @@ test("every decision is legal, sized in whole cents, and respects the stack cap"
           // 0.65 preflop and 0.92 postflop, the values section D names.
           const exempt = grade(v) >= (v.board.length === 0 ? 0.65 : 0.92);
           const outsideTheRule =
-            starting < 20 * v.bigBlind || me.handCommitted >= cap || (d.action.type === "call" && price <= 0.15);
+            starting < 20 * v.bigBlind ||
+            me.handCommitted >= cap ||
+            (d.action.type === "call" && (price <= 0.15 || v.board.length === 5));
           if (!exempt && !outsideTheRule) {
             const to =
               d.action.type === "call" ? v.legal.call!.to
