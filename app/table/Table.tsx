@@ -38,8 +38,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const [leaveAfterHand, setLeaveAfterHand] = useState(false);
   const [betInput, setBetInput] = useState("");
   const [sizingOpen, setSizingOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [addInput, setAddInput] = useState("");
+  const [refill, setRefill] = useState(false);
   const [blurbSeat, setBlurbSeat] = useState<number | null>(null);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
 
@@ -71,7 +70,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
 
   // A refresh mid-hand abandons that hand: nothing was settled, so the sitting is exactly as it was at hand start.
   useEffect(() => {
-    if (!session || hand || busted || error || leaveAfterHand || adding) return;
+    if (!session || hand || busted || error || leaveAfterHand || refill) return;
     const seed = Math.floor(Math.random() * 0x100000000);
     rngRef.current = seededRng(seed);
     try {
@@ -79,7 +78,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     } catch (e) {
       setError(messageOf(e));
     }
-  }, [session, hand, busted, error, leaveAfterHand, adding]);
+  }, [session, hand, busted, error, leaveAfterHand, refill]);
 
   // One turn at a time: a bot's action lands after the think time the engine chose, the hero's waits on the pills.
   useEffect(() => {
@@ -167,29 +166,6 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   }, [hand && handIdOf(hand)]);
 
   /**
-   * The top-up and the re-buy are one move. A lost success answer looks exactly like a failure here, so a failure is
-   * resolved the way a settle's is: re-read once and take that answer, since a stale move or session means it landed.
-   */
-  async function onAdd() {
-    if (!session) return;
-    setBusy(true);
-    setError(null);
-    try {
-      take(await addChips(session.sessionId, session.moves, addCents));
-      setAdding(false);
-    } catch {
-      try {
-        take(await open());
-        setAdding(false);
-      } catch (e) {
-        setError(messageOf(e));
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /**
    * Asked for while a hand exists (in play, or complete and not yet settled), the leave waits: the flag is read by
    * `settleOnce` once that hand's money has moved. Guarding on `hand` covers the frame between a hand completing and
    * the settle effect arming.
@@ -247,19 +223,42 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     act(view.legal.raise ? { type: "raise", to } : { type: "bet", to });
   }
 
-  // Add chips: from a busted stack it must reach the table minimum, otherwise any amount up to the maximum, and never
+  // Refill: from a busted stack it must reach the table minimum, otherwise any amount up to the maximum, and never
   // more than the bankroll. An empty range is the one case with nothing to offer, so the control does not appear.
   const range = session ? buyInRange(session.table) : { min: 0, max: 0 };
   const addMin = busted ? range.min : 1;
   const addMax = session ? Math.min(range.max - seatStack(session), account.bankroll) : 0;
   const canAdd = addMax >= addMin;
-  const addCents = cents(addInput, addMin, addMax);
-  // Between hands: none dealt, or one finished and still being read. The control is disabled outright during a hand.
-  const betweenHands = !hand || hand.street === "complete";
+  // A refill asked for waits here until no hand is on the table, which is only after the last one's settle has
+  // landed and the pause has cleared it, so the amount is `addMax` against the settled stack, and the pending flag
+  // holds the next deal. A busted hero has no hand either, so a press then posts at once.
+  useEffect(() => {
+    if (!refill || hand || busy || !session) return;
+    // The hand since the press may have left nothing to add (the hero won back to the maximum): nothing to post.
+    if (!canAdd) return setRefill(false);
+    void doRefill();
+  }, [refill, hand, busy, session, addMax, canAdd]);
 
-  function onAddClick() {
-    setAddInput((addMax / 100).toFixed(2));
-    setAdding((a) => !a);
+  /**
+   * The top-up and the re-buy are one move. A lost success answer looks exactly like a failure here, so a failure is
+   * resolved the way a settle's is: re-read once and take that answer, since a stale move or session means it landed.
+   */
+  async function doRefill() {
+    if (!session) return;
+    setBusy(true);
+    setError(null);
+    try {
+      take(await addChips(session.sessionId, session.moves, addMax));
+    } catch {
+      try {
+        take(await open());
+      } catch (e) {
+        setError(messageOf(e));
+      }
+    } finally {
+      setBusy(false);
+      setRefill(false);
+    }
   }
 
   // Left the table: the summary the leave answered with, once; then the refresh asks the server, which answers with the ladder.
@@ -337,8 +336,8 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
         </div>
         <div className="bar-right">
           {canAdd ? (
-            <button type="button" className="round" aria-label="Add chips" aria-expanded={adding} onClick={onAddClick} disabled={busy || !betweenHands}>
-              +
+            <button type="button" className="small" onClick={() => setRefill(true)} disabled={busy || refill}>
+              {refill ? "Refilling after this hand" : `Refill ${dollars(addMax)}`}
             </button>
           ) : null}
           <form action={signOut}>
@@ -356,27 +355,6 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
             Reload
           </button>
         </p>
-      ) : null}
-
-      {adding ? (
-        <section className="topup">
-          <input
-            type="number"
-            step="0.01"
-            min={(addMin / 100).toFixed(2)}
-            max={(addMax / 100).toFixed(2)}
-            value={addInput}
-            aria-label="chips to add, in dollars"
-            onChange={(e) => setAddInput(e.target.value)}
-          />
-          <span className="bankroll">Bankroll {dollars(account.bankroll)}</span>
-          <button type="button" className="primary" onClick={() => void onAdd()} disabled={busy}>
-            Add {dollars(addCents)}
-          </button>
-          <button type="button" onClick={() => setAdding(false)} disabled={busy}>
-            Cancel
-          </button>
-        </section>
       ) : null}
 
       {talking ? (
@@ -450,7 +428,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       <section className="act">
         {busted ? (
           <p className="notice" role="status">
-            {canAdd ? "You are out of chips. Add chips or leave." : `You are out of chips, and a re-buy here is ${dollars(range.min)}.`}
+            {canAdd ? "You are out of chips. Refill or leave." : `You are out of chips, and a re-buy here is ${dollars(range.min)}.`}
           </p>
         ) : view ? (
           <div className="pills">
@@ -491,21 +469,27 @@ function Felt({
   const pot = hand ? hand.seats.reduce((t, s) => t + s.handCommitted, 0) : 0;
   const button = hand ? hand.button : session.button;
   const over = hand !== null && hand.street === "complete";
-  // The hero's share of this hand, summed where it is shown; `resultLine` is what everyone else's win reads as.
-  const heroWon = hand ? hand.events.reduce((t, e) => (e.type === "potAwarded" && e.seat === HERO_SEAT ? t + e.amount : t), 0) : 0;
+  // The hero's net for the hand: the stack now against the stack dealt in, both on the completed state (the reducer
+  // zeroes `handCommitted` at completion, so it cannot be read back). The pot awarded is the gross, not the profit,
+  // and a won side pot can still leave the hand a loss, so the net alone decides which result the hero reads.
+  const started = hand?.events[0];
+  const heroNet = hand && started?.type === "handStarted" ? (hand.seats[HERO_SEAT]?.stack ?? 0) - (started.setup.seats[HERO_SEAT]?.stack ?? 0) : 0;
 
   return (
     <section className="felt">
       <div className="center">
         {over ? (
           <div className="result" role="status">
-            {heroWon > 0 ? (
+            {heroNet > 0 ? (
               <>
                 <span className="win">YOU WIN</span>
-                <span className="won">+{dollars(heroWon)}</span>
+                <span className="won">+{dollars(heroNet)}</span>
               </>
             ) : (
-              <span className="result-line">{resultLine(hand.events, members)}</span>
+              <>
+                <span className="result-line">{resultLine(hand.events, members)}</span>
+                {heroNet < 0 ? <span className="lost">-{dollars(-heroNet)}</span> : null}
+              </>
             )}
           </div>
         ) : (

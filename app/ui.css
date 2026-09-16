@@ -415,7 +415,7 @@ input {
  * each number owned by the rule named beside it:
  *
  *   padding      0.75rem + 0.9rem            .screen
- *   header       --bar-h = 40px              the round Add chips button is the tallest thing in the bar
+ *   header       --bar-h = 40px              a conservative budget: the small pills and the two-line centre block both sit under it
  *   three gaps   3 x --gap                   header/felt, felt/hero row, hero row/action bar
  *   felt margins --felt-top + 0.4rem         .felt
  *   hero row     1rem + 1.4 x --big          its padding, and the fanned cards at 5/7 are the tallest thing in it
@@ -430,7 +430,7 @@ input {
  *
  * Below the 20rem floor the aspect ratio gives way instead of the column: the felt is the one flex item that may
  * shrink, so on a very short window it flattens and every row is still on the screen. That is also what absorbs a
- * safe-area inset and the Add chips panel, neither of which is in the arithmetic above.
+ * safe-area inset, which is not in the arithmetic above.
  */
 
 .table-screen {
@@ -483,14 +483,7 @@ input {
   font-weight: 600;
 }
 
-/* The round Add chips button, and Sign out as text so it is reachable without competing with the moves. */
-button.round {
-  width: 40px;
-  padding: 0;
-  font-size: 1.3rem;
-  line-height: 1;
-}
-
+/* Sign out, reachable without competing with the moves. */
 button.text {
   min-height: 34px;
   padding: 0 0.4rem;
@@ -498,28 +491,6 @@ button.text {
   color: var(--dim);
   font-size: 0.8rem;
   font-weight: 500;
-}
-
-/* Add chips: the bankroll sits here, where the number decides something. Cancel is always visible, since an open
-   panel holds the next deal. */
-.topup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  border-radius: 16px;
-  background: var(--surface);
-}
-
-.topup .bankroll {
-  flex: 1;
-  color: var(--dim);
-  font-size: 0.85rem;
-}
-
-.topup button {
-  flex: 1 1 8rem;
 }
 
 /* A profile, not an announcement: portrait, name, the room they play in, and the line under it. */
@@ -633,6 +604,15 @@ button.text {
 
 .won {
   color: var(--win);
+  font-size: 1.1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* What the hero lost this hand, under the result sentence when there was no pot to win. Sized and weighted like
+   `.won`, in the loss colour the leave pill and the summary's down net already use. */
+.lost {
+  color: var(--leave);
   font-size: 1.1rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -1443,11 +1423,13 @@ button.text {
    text inside, which is what actually mounts. The amount follows the headline. */
 .win,
 .won,
+.lost,
 .result-line {
   animation: rise 260ms ease-out;
 }
 
-.won {
+.won,
+.lost {
   animation-delay: 120ms;
   /* Held at the keyframe's start through the delay, or the amount would flash before it rises. */
   animation-fill-mode: backwards;
@@ -1478,6 +1460,7 @@ button.text {
   .pot,
   .win,
   .won,
+  .lost,
   .result-line,
   .sizing {
     animation: none;
