@@ -30,6 +30,7 @@ One TypeScript package, pure below the store, tested exhaustively. Layers, botto
 - `npm run dev` / `npm run build` / `npm run start`: the Next.js app. `next build` and `next dev` rewrite `tsconfig.json`; revert that and delete `.next/` before committing.
 - `npm run db:schema`: apply `src/db/schema.sql` to the test database's `public` schema and stamp the `test_database_marker`. `npm run db:schema:app -- --schema app` targets `DATABASE_URL` and the app's own schema, and prints host and schema first.
 - `node .history-run.mjs [userId [sessionId | last [n]]]` (bundle `scripts/history.ts` first, see its header): with no arguments, lists accounts; with a `userId`, the career table then the session list; with a `sessionId`, that session's hands narrated; with `last [n]`, the last n closed sessions' hands.
+- `node .hands-study-run.mjs <userIdPrefix> [after]` (bundle `scripts/hands-study.ts` first, see its header): a per-room assessment of one user's saved hands, entry and net, street bet stats, river folds to a hero bet, postflop bets faced, showdowns, and the over-call pot-odds check, then the five biggest losing hands narrated. `after` is an ISO date-time or `new`; omitted, every hand.
 
 ## Rules specific to this repo
 

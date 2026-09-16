@@ -22,3 +22,7 @@ Bundled with esbuild like `scripts/gift.ts` (the store's parameter property trip
 ## Out of scope
 
 No store change, no schema change. This layer is the text and the numbers; the History screen that reads it (`/history` and `/history/<sessionId>`) is `docs/app-design.md`'s.
+
+## The study: `scripts/hands-study.ts`
+
+Read only, bundled and run the same way as `scripts/history.ts`. Prints, per room in `LADDER` order, one user's hand, entry, and street-level bet stats; postflop bets faced and folded; showdowns reached and won; and the over-call check: every call of a hero postflop bet or raise, how many were below pot odds against a random hand on the board, and how often the caller won anyway. That check is the guard against the rooms calling too light after the river change of 2026-09-15 (`docs/bots-design.md` sections C and K): if callers are routinely ahead of a wide random baseline yet still call below its price and still win, the room's calling is looser than even that generous bar allows. Ends with the five biggest losing hands in the selection, narrated.
