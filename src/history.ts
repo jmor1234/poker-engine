@@ -4,7 +4,7 @@ import { type Card, rank, suit } from "./cards.ts";
 import { category } from "./evaluate.ts";
 import { LADDER } from "./ladder.ts";
 import type { SessionHandRecord } from "./table.ts";
-import type { Action, Cents, HandRecord, SeatSetup } from "./types.ts";
+import type { Action, Cents, Event, HandRecord, HandState, SeatSetup, Setup } from "./types.ts";
 
 const RANK_CHARS = "23456789TJQKA";
 const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"];
@@ -67,16 +67,21 @@ export function seatNames(record: SessionHandRecord): string[] {
   });
 }
 
-/** One hand as lines, in the familiar hand-history layout. Every seat's hole cards are shown on purpose. */
-export function narrate(record: SessionHandRecord, names: readonly string[]): string[] {
-  const table = LADDER.find((t) => t.id === record.tableId);
-  const tableName = table?.name ?? record.tableId;
-  const { setup } = record;
-  const savedAt = record.savedAt !== undefined ? `, ${formatSavedAt(record.savedAt)}` : "";
-  const lines: string[] = [
-    `Hand ${record.handIndex + 1}, ${tableName} (${dollars(setup.smallBlind)} / ${dollars(setup.bigBlind)}), button seat ${setup.button}${savedAt}`,
-    ...setup.seats.map((s, i) => `Seat ${i}: ${names[i]} (${dollars(s.stack)})`),
-  ];
+/** Which seats' hole cards the walk may narrate: every seat, or a fixed set (the hero plus any seat a showdown revealed). */
+type Reveal = "all" | ReadonlySet<number>;
+
+function shows(reveal: Reveal, seat: number): boolean {
+  return reveal === "all" || reveal.has(seat);
+}
+
+/**
+ * The shared walk: header and seat lines, then every event in order, stopping wherever `events` stops. `reveal`
+ * decides which seats' `holeCardsDealt` cards are narrated; a seat a `showdown` event reveals shows there regardless,
+ * since a shown hand is never a secret. Used by both `narrate` (a finished, saved hand, every seat revealed) and
+ * `narrateLive` (a hand still on the table, the hero plus whoever has already shown).
+ */
+function walk(header: string, setup: Setup, events: readonly Event[], names: readonly string[], reveal: Reveal): string[] {
+  const lines: string[] = [header, ...setup.seats.map((s, i) => `Seat ${i}: ${names[i]} (${dollars(s.stack)})`)];
 
   let street: string = "preflop";
   let flushedStreet: string | null = null;
@@ -94,7 +99,7 @@ export function narrate(record: SessionHandRecord, names: readonly string[]): st
     streetActions = [];
   };
 
-  for (const e of record.events) {
+  for (const e of events) {
     switch (e.type) {
       case "handStarted":
         break;
@@ -106,6 +111,7 @@ export function narrate(record: SessionHandRecord, names: readonly string[]): st
       }
       case "holeCardsDealt":
         e.cards.forEach((cards, seat) => {
+          if (!shows(reveal, seat)) return;
           lines.push(`Dealt to ${names[seat]}: ${cards.map(cardGlyph).join(" ")}`);
         });
         break;
@@ -144,7 +150,50 @@ export function narrate(record: SessionHandRecord, names: readonly string[]): st
       }
     }
   }
+  // A hand still in progress stops mid-street with no event left to flush it; a finished hand's handComplete already
+  // did, so this is a no-op there.
+  flushStreet();
   return lines;
+}
+
+/** One hand as lines, in the familiar hand-history layout. Every seat's hole cards are shown on purpose. */
+export function narrate(record: SessionHandRecord, names: readonly string[]): string[] {
+  const table = LADDER.find((t) => t.id === record.tableId);
+  const tableName = table?.name ?? record.tableId;
+  const { setup } = record;
+  const savedAt = record.savedAt !== undefined ? `, ${formatSavedAt(record.savedAt)}` : "";
+  const header = `Hand ${record.handIndex + 1}, ${tableName} (${dollars(setup.smallBlind)} / ${dollars(setup.bigBlind)}), button seat ${setup.button}${savedAt}`;
+  return walk(header, setup, record.events, names, "all");
+}
+
+/**
+ * A hand still on the table, narrated the same way as a saved one, except only the hero's (seat 0) hole cards and any
+ * seat a `showdown` event has already revealed are shown; other seats' cards are omitted, not masked. Stops where the
+ * events stop: a hand mid-street ends after its last action, with one final `Pot $X` line (the seats' `handCommitted`
+ * summed) when the hand has not reached `handComplete`. `handId` (`<sessionId>#<index>`) supplies the hand number.
+ */
+export function narrateLive(state: HandState, names: readonly string[], tableName: string): string[] {
+  const started = state.events[0];
+  if (started?.type !== "handStarted") throw new Error("hand has no handStarted event");
+  const { setup } = started;
+  const handIndex = handIndexOf(setup.handId);
+  const header = `Hand ${handIndex + 1}, ${tableName} (${dollars(setup.smallBlind)} / ${dollars(setup.bigBlind)}), button seat ${setup.button}`;
+
+  const revealed = new Set<number>([0]);
+  for (const e of state.events) if (e.type === "showdown") for (const h of e.hands) revealed.add(h.seat);
+
+  const lines = walk(header, setup, state.events, names, revealed);
+  const complete = state.events.some((e) => e.type === "handComplete");
+  if (!complete) lines.push(`Pot ${dollars(state.seats.reduce((total, s) => total + s.handCommitted, 0))}`);
+  return lines;
+}
+
+/** The hand index out of a `<sessionId>#<index>` handId, the same shape `table.ts` writes. */
+function handIndexOf(handId: string | undefined): number {
+  const raw = handId?.split("#").pop();
+  const n = raw !== undefined ? Number(raw) : NaN;
+  if (!Number.isInteger(n)) throw new Error(`handId ${String(handId)} does not carry a hand index`);
+  return n;
 }
 
 export interface SessionLine {

@@ -69,8 +69,15 @@ test("every server action authenticates, and none takes a user id or a session f
       expect(`${name}: ${body}`).toMatch(/await requireUserId\(\)/);
     }
   }
-  expect(checked).toBe(8);
-  expect(exportedFunctions(readFileSync(join(APP, "actions.ts"), "utf8")).map((f) => f.name)).toEqual(["open", "sit", "addChips", "leave", "settle"]);
+  expect(checked).toBe(9);
+  expect(exportedFunctions(readFileSync(join(APP, "actions.ts"), "utf8")).map((f) => f.name)).toEqual([
+    "open",
+    "sit",
+    "addChips",
+    "leave",
+    "settle",
+    "sessionText",
+  ]);
   const auth = exportedFunctions(readFileSync(join(APP, "auth.ts"), "utf8"));
   expect(auth.filter((f) => f.body.includes('"use server"')).map((f) => f.name)).toEqual(["signIn", "signUp", "signOut"]);
 });

@@ -1,8 +1,8 @@
-import { career, dollars, narrate, seatNames } from "../src/history";
+import { career, dollars, narrate, narrateLive, seatNames } from "../src/history";
 import type { SessionHandRecord } from "../src/table";
 import { rig, setup } from "./helpers";
 import { dealHand, apply } from "../src/reducer";
-import type { Action } from "../src/types";
+import type { Action, HandState } from "../src/types";
 
 const NAMES = ["You", "Gus", "Nadia"];
 
@@ -73,6 +73,55 @@ test("narrate: a hand that ends preflop with everyone folding to a raise, no sho
     "Dealt to You: 2♣ 3♦",
     "Dealt to Gus: 4♥ 5♠",
     "Dealt to Nadia: 6♣ 7♦",
+    "Preflop: You raise to $10.00, Gus folds, Nadia folds",
+    "Uncalled $9.00 returned to You",
+    "You win pot $2.50",
+    "Result: You +$1.50, Gus -$0.50, Nadia -$1.00",
+  ]);
+});
+
+/** A live `HandState` carrying a handId, the shape `table.ts` writes (`<sessionId>#<index>`), which `narrateLive` needs. */
+function liveState(handId: string, holes: string[], board: string, actions: Action[]): HandState {
+  let state = dealHand({ ...setup([500_000, 500_000, 500_000], 0, 50, 100), handId }, rig(holes, board));
+  for (const a of actions) state = apply(state, a);
+  return state;
+}
+
+test("narrateLive: mid-hand, a bot's cards never appear, and the hand ends with a Pot line", () => {
+  const raise: Action = { type: "raise", to: 300 };
+  const call: Action = { type: "call" };
+  const fold: Action = { type: "fold" };
+  const bet: Action = { type: "bet", to: 200 };
+  const state = liveState("s1#11", ["As Ad", "Kc Kd", "7h 2c"], "Qs 4d 9c 2h 6d", [raise, call, fold, bet]);
+
+  expect(narrateLive(state, NAMES, "The Kitchen Table")).toEqual([
+    "Hand 12, The Kitchen Table ($0.50 / $1.00), button seat 0",
+    "Seat 0: You ($5,000.00)",
+    "Seat 1: Gus ($5,000.00)",
+    "Seat 2: Nadia ($5,000.00)",
+    "Gus posts small blind $0.50",
+    "Nadia posts big blind $1.00",
+    "Dealt to You: A♠ A♦",
+    "Preflop: You raise to $3.00, Gus calls $2.50, Nadia folds",
+    "Flop: Q♠ 4♦ 9♣",
+    "Gus bets $2.00",
+    "Pot $9.00",
+  ]);
+});
+
+test("narrateLive: a completed hand matches narrate's own text, minus the bots' hole cards and the saved-time header", () => {
+  const raise: Action = { type: "raise", to: 1_000 };
+  const fold: Action = { type: "fold" };
+  const state = liveState("s1#0", ["2c 3d", "4h 5s", "6c 7d"], "", [raise, fold, fold]);
+
+  expect(narrateLive(state, NAMES, "The Kitchen Table")).toEqual([
+    "Hand 1, The Kitchen Table ($0.50 / $1.00), button seat 0",
+    "Seat 0: You ($5,000.00)",
+    "Seat 1: Gus ($5,000.00)",
+    "Seat 2: Nadia ($5,000.00)",
+    "Gus posts small blind $0.50",
+    "Nadia posts big blind $1.00",
+    "Dealt to You: 2♣ 3♦",
     "Preflop: You raise to $10.00, Gus folds, Nadia folds",
     "Uncalled $9.00 returned to You",
     "You win pot $2.50",

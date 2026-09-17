@@ -8,13 +8,14 @@ import { afterHand, inMood, type Mood } from "../../src/bots/mood";
 import { observe, type Reads } from "../../src/bots/reads";
 import { type Card, RANKS, rank, suit } from "../../src/cards";
 import { category } from "../../src/evaluate";
+import { narrateLive } from "../../src/history";
 import { buyInRange } from "../../src/ladder";
 import { apply } from "../../src/reducer";
 import { type Rng, seededRng } from "../../src/rng";
 import { HERO_SEAT, type Session, type SessionSummary, startNextHand } from "../../src/table";
 import type { Action, Cents, Event, HandState } from "../../src/types";
 import { playerView } from "../../src/view";
-import { addChips, leave, open, settle } from "../actions";
+import { addChips, leave, open, sessionText, settle } from "../actions";
 import { cents, dollars, messageOf, whole } from "../format";
 import { step } from "./driver";
 import { hueOf, lastMove, presets } from "./labels";
@@ -41,6 +42,8 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const [refill, setRefill] = useState(false);
   const [blurbSeat, setBlurbSeat] = useState<number | null>(null);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
+  // Which of the two copy buttons is showing "Copied" or "Copy failed", and for how much longer.
+  const [copyFlash, setCopyFlash] = useState<{ which: "hand" | "session"; label: string } | null>(null);
 
   const leaveAfterHandRef = useRef(false);
   const rngRef = useRef<Rng | null>(null);
@@ -48,6 +51,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const moodsRef = useRef<Mood[]>([]);
   const readsRef = useRef<Reads>({});
   const pauseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyFlashRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const busted = session !== undefined && seatStack(session) === 0;
   // A resumed sitting seats whoever its records say sat, and the screen must show those faces.
@@ -55,6 +59,8 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   // answer still names them once the state's session has gone.
   const members = (session ?? seated).seats.slice(1).map((s) => memberOf(s.playerId));
   const talking = blurbSeat === null ? undefined : members[blurbSeat - 1];
+  // The names `narrate`'s callers build: "You" at seat 0, every other seat its cast member's name.
+  const names = ["You", ...members.map((m) => m.name)];
 
   // The blurb belongs to the sitting: leaving or busting out closes it.
   useEffect(() => {
@@ -106,6 +112,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   useEffect(
     () => () => {
       if (pauseRef.current) clearTimeout(pauseRef.current);
+      if (copyFlashRef.current) clearTimeout(copyFlashRef.current);
     },
     [],
   );
@@ -309,6 +316,42 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     );
   }
 
+  /** Flashes a copy button's label for a moment, then returns it to its resting label. */
+  function flashCopy(which: "hand" | "session", label: string) {
+    setCopyFlash({ which, label });
+    if (copyFlashRef.current) clearTimeout(copyFlashRef.current);
+    copyFlashRef.current = setTimeout(() => setCopyFlash(null), 1500);
+  }
+
+  /** The live hand's narration, hero's cards only (plus anyone a showdown has already revealed). */
+  function liveNarration(): string | null {
+    if (!hand || !session) return null;
+    return narrateLive(hand, names, session.table.name).join("\n");
+  }
+
+  async function onCopyHand() {
+    const text = liveNarration();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      flashCopy("hand", "Copied");
+    } catch {
+      flashCopy("hand", "Copy failed");
+    }
+  }
+
+  async function onCopySession() {
+    if (!session) return;
+    try {
+      const saved = await sessionText(session.sessionId);
+      const live = liveNarration();
+      await navigator.clipboard.writeText(live ? (saved ? `${saved}\n\n${live}` : live) : saved);
+      flashCopy("session", "Copied");
+    } catch {
+      flashCopy("session", "Copy failed");
+    }
+  }
+
   // The hero's row has two homes: under the felt, and, while the sizing sheet is up, at the top of that sheet. The
   // player is choosing an amount with their own cards and stack in front of them either way.
   const heroRow = (
@@ -318,6 +361,14 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       <span className="mine">
         <span className="mine-label">Your stack</span>
         <span className="stack">{dollars(hand?.seats[HERO_SEAT]?.stack ?? seatStack(session))}</span>
+        <span className="mine-copy">
+          <button type="button" className="text" disabled={!hand} onClick={onCopyHand}>
+            {copyFlash?.which === "hand" ? copyFlash.label : "Copy hand"}
+          </button>
+          <button type="button" className="text" onClick={onCopySession}>
+            {copyFlash?.which === "session" ? copyFlash.label : "Copy session"}
+          </button>
+        </span>
       </span>
     </section>
   );

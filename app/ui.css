@@ -961,6 +961,18 @@ button.text {
   font-weight: 600;
 }
 
+/* The two copy buttons sit in a row under the stack, inside the same column: the fanned cards beside them are still
+   the tallest thing in the hero row, so this adds no height the row's budget does not already have. */
+.mine-copy {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.mine-copy button.text {
+  min-height: 0;
+  padding: 0;
+}
+
 /* The action bar keeps its height off the hero's turn, so nothing below the felt moves as the hand plays. It holds
    only its three 48px pills now that sizing has its own panel, but --act-h stays 110px: the felt's geometry and every
    worked number in this file come off it, and the slack around the pills is the ground the panel rises over. */

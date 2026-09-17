@@ -9,6 +9,7 @@ import type { HandResult, Session, SessionSummary } from "../src/table";
 import type { Cents, HandState } from "../src/types";
 import { requireUserId } from "./auth";
 import { castFor } from "../src/bots/cast";
+import { narrate, seatNames } from "../src/history";
 import { getStore } from "./store";
 
 /**
@@ -85,6 +86,14 @@ export async function settle(state: HandState): Promise<HandResult> {
   const now = Date.now();
   const account = await openAccount(store, userId, now);
   return settleHand(store, account, await sitting(store, account), state, now);
+}
+
+/** Every saved hand of the caller's own session, narrated in full and joined by blank lines, oldest first. */
+export async function sessionText(sessionId: string): Promise<string> {
+  const userId = await requireUserId();
+  const store = await getStore();
+  const records = await store.handsBySession(userId, sessionId);
+  return records.map((record) => narrate(record, seatNames(record)).join("\n")).join("\n\n");
 }
 
 async function sitting(store: Store, account: Account): Promise<Session> {
