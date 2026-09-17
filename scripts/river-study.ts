@@ -61,10 +61,10 @@ for (const rungId of rungs) {
       stationUnread: stationUnread.bb100,
       gapAtt: riverAtt.bb100 - stationAtt.bb100,
       gapUnread: riverUnread.bb100 - stationUnread.bb100,
-      riverBets: riverAtt.me.riverBets,
-      uncalled: riverAtt.me.riverBets > 0 ? riverAtt.me.riverUncalled / riverAtt.me.riverBets : 0,
-      foldedBetter: riverAtt.me.riverUncalled > 0 ? riverAtt.me.riverFoldedBetter / riverAtt.me.riverUncalled : 0,
-      foldsAhead: riverAtt.me.riverFolds > 0 ? riverAtt.me.riverFoldsAhead / riverAtt.me.riverFolds : 0,
+      riverBets: riverAtt.me.streets.river.bets,
+      uncalled: riverAtt.me.streets.river.bets > 0 ? riverAtt.me.streets.river.uncalled / riverAtt.me.streets.river.bets : 0,
+      foldedBetter: riverAtt.me.streets.river.uncalled > 0 ? riverAtt.me.streets.river.foldedBetter / riverAtt.me.streets.river.uncalled : 0,
+      foldsAhead: riverAtt.me.streets.river.folds > 0 ? riverAtt.me.streets.river.foldsAhead / riverAtt.me.streets.river.folds : 0,
     });
   }
 

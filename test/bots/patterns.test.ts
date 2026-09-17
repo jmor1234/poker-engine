@@ -1,7 +1,7 @@
 import type { Action, HandState, PlayerView } from "../../src/types.ts";
 import { playerView } from "../../src/view.ts";
 import { play, start } from "../helpers.ts";
-import { BARRELS, FOLDER, PATTERN_PROFILE, RIVER, STATION } from "./patterns.ts";
+import { BARRELS, FOLDER, PATTERN_PROFILE, PRESSURE, RIVER, STATION } from "./patterns.ts";
 import { GUEST, simulateTable } from "./simulate.ts";
 
 /**
@@ -115,6 +115,18 @@ test("RIVER is STATION off the river, and bets the pot, clamped to the legal ran
   expect(RIVER(river(3_000, { fold: true, check: false, call: { to: 300 } }))).toEqual({ type: "call" });
 });
 
+test("PRESSURE is STATION preflop, and bets the pot on every postflop street when a bet is legal", () => {
+  expect(PRESSURE(shapes.facingBlind())).toEqual({ type: "call" });
+  expect(PRESSURE(shapes.option())).toEqual({ type: "check" });
+  expect(PRESSURE(shapes.facingRaise())).toEqual({ type: "call" });
+  expect(PRESSURE(shapes.facingReRaise())).toEqual({ type: "call" });
+  expect(PRESSURE(shapes.facingAllIn())).toEqual({ type: "call" });
+
+  expect(PRESSURE(shapes.flopChecked())).toEqual({ type: "bet", to: shapes.flopChecked().pot });
+  expect(PRESSURE(shapes.flopFacingBet())).toEqual({ type: "call" });
+  expect(PRESSURE(shapes.flopFacingAllIn())).toEqual({ type: "call" });
+});
+
 /**
  * The harness path. Seat 0 is scripted, so the brain must never be asked what seat 0 does, and the
  * seat must still be a seat: dealt in, counted, and playing a pattern the stats can see.
@@ -145,15 +157,15 @@ test("river counters: a FOLDER table folds to every river bet, so RIVER's bets a
   ]);
   const run = simulateTable(profiles, 300, 5, 15_000, false, scripted);
   const me = run.rows[0] as (typeof run.rows)[number];
-  expect(me.riverBets).toBeGreaterThan(0);
-  expect(me.riverUncalled).toBe(me.riverBets);
+  expect(me.streets.river.bets).toBeGreaterThan(0);
+  expect(me.streets.river.uncalled).toBe(me.streets.river.bets);
   // five live folders per uncalled bet, so this is the loose sanity bound and not a tight one
-  expect(me.riverFoldedBetter).toBeGreaterThan(0);
-  expect(me.riverFoldedBetter).toBeLessThanOrEqual(me.riverUncalled * 5);
+  expect(me.streets.river.foldedBetter).toBeGreaterThan(0);
+  expect(me.streets.river.foldedBetter).toBeLessThanOrEqual(me.streets.river.uncalled * 5);
 
   const stationScripted = new Map(scripted);
   stationScripted.set(0, STATION);
   const station = simulateTable(profiles, 300, 5, 15_000, false, stationScripted);
   const stationMe = station.rows[0] as (typeof station.rows)[number];
-  expect(stationMe.riverBets).toBe(0);
+  expect(stationMe.streets.river.bets).toBe(0);
 });

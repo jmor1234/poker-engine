@@ -1,9 +1,12 @@
 /**
  * Read one user's saved hands and print the room-by-room assessment the parent has been running by hand: entry
- * rate and net by room, uncalled bets by street, river folds to a hero bet that actually held the better hand,
- * postflop bets faced and folded to, showdowns reached and won, and the over-call check (calls of a hero postflop
- * bet or raise made below pot odds, and how often those callers won anyway). Ends with the five biggest losing
- * hands in the selection, narrated.
+ * rate and net by room, uncalled bets by street, postflop folds to a hero bet or raise on every street (folds
+ * to a hand that actually held the better cards, and folds that would have cost 80%+ of the folder's remaining
+ * stack), postflop bets faced and folded to, showdowns reached and won, the over-call check (calls of a hero
+ * postflop bet or raise made below pot odds, and how often those callers won anyway), bot preflop re-raises
+ * (3-bet or larger: count, median size as a multiple of the previous raise-to, and how often the re-raiser then
+ * folded flop or turn to a hero bet without a showdown), and how often the hero called a bot re-raise preflop
+ * and for what net. Ends with the five biggest losing hands in the selection, narrated.
  *
  *   npx esbuild scripts/hands-study.ts --bundle --platform=node --format=esm --packages=external --outfile=.hands-study-run.mjs
  *
@@ -79,19 +82,34 @@ interface OvercallStats {
   belowOddsWon: number;
 }
 
+interface FoldStats {
+  toHero: number;
+  foldedBetter: number;
+  foldForRest: number;
+}
+
+interface ReraiseStats {
+  count: number;
+  multiples: number[];
+  handsWithReraise: number;
+  handsFoldedNoShowdown: number;
+}
+
 interface RoomStats {
   hands: number;
   entryHands: number;
   netCents: Cents;
   bigLossHands: number;
   streets: Record<PostflopStreet, StreetStats>;
-  riverFoldsToHero: number;
-  riverFoldedBetter: number;
+  folds: Record<PostflopStreet, FoldStats>;
   facedBets: number;
   facedFolds: number;
   showdowns: number;
   showdownsWon: number;
   overcalls: Record<PostflopStreet, OvercallStats>;
+  botReraise: ReraiseStats;
+  heroCalledReraiseHands: number;
+  heroCalledReraiseNetCents: Cents;
 }
 
 function emptyRoomStats(): RoomStats {
@@ -101,8 +119,11 @@ function emptyRoomStats(): RoomStats {
     netCents: 0,
     bigLossHands: 0,
     streets: { flop: { bets: 0, uncalled: 0 }, turn: { bets: 0, uncalled: 0 }, river: { bets: 0, uncalled: 0 } },
-    riverFoldsToHero: 0,
-    riverFoldedBetter: 0,
+    folds: {
+      flop: { toHero: 0, foldedBetter: 0, foldForRest: 0 },
+      turn: { toHero: 0, foldedBetter: 0, foldForRest: 0 },
+      river: { toHero: 0, foldedBetter: 0, foldForRest: 0 },
+    },
     facedBets: 0,
     facedFolds: 0,
     showdowns: 0,
@@ -112,7 +133,17 @@ function emptyRoomStats(): RoomStats {
       turn: { count: 0, belowOdds: 0, belowOddsWon: 0 },
       river: { count: 0, belowOdds: 0, belowOddsWon: 0 },
     },
+    botReraise: { count: 0, multiples: [], handsWithReraise: 0, handsFoldedNoShowdown: 0 },
+    heroCalledReraiseHands: 0,
+    heroCalledReraiseNetCents: 0,
   };
+}
+
+function median(values: readonly number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2 : (sorted[mid] as number);
 }
 
 /** Walks one hand's events once, folding its findings into `room`. Returns the hero's net for the hand. */
@@ -135,6 +166,16 @@ function analyzeHand(record: SessionHandRecord, room: RoomStats): Cents {
   let heroActed = false;
   const streetLog: Record<PostflopStreet, { seat: number; type: string }[]> = { flop: [], turn: [], river: [] };
 
+  const seatStack: Cents[] = record.setup.seats.map((s) => s.stack);
+  let seatStreetCommitted: Cents[] = new Array(record.setup.seats.length).fill(0);
+  let preflopRaiseCount = 0;
+  let lastRaiseTo: Cents | undefined;
+  let lastRaiseIsBotReraise = false;
+  const reraiseSeats = new Set<number>();
+  let anyBotReraise = false;
+  let reraiseFoldedFlopOrTurn = false;
+  let heroCalledAnyReraise = false;
+
   for (const e of record.events) {
     switch (e.type) {
       case "holeCardsDealt":
@@ -142,16 +183,22 @@ function analyzeHand(record: SessionHandRecord, room: RoomStats): Cents {
         break;
       case "blindPosted":
         pot += e.amount;
+        seatStack[e.seat] = (seatStack[e.seat] as number) - e.amount;
+        seatStreetCommitted[e.seat] = (seatStreetCommitted[e.seat] as number) + e.amount;
         break;
       case "streetDealt":
         street = e.street;
         board = [...board, ...e.cards];
         aggressor = undefined;
         heroFaced = false;
+        seatStreetCommitted = new Array(record.setup.seats.length).fill(0);
         break;
       case "action": {
         const { seat, action, amount } = e;
         const type = action.type;
+
+        seatStack[seat] = (seatStack[seat] as number) - amount;
+        seatStreetCommitted[seat] = (seatStreetCommitted[seat] as number) + amount;
 
         if (isPostflop(street)) streetLog[street].push({ seat, type });
 
@@ -178,11 +225,34 @@ function analyzeHand(record: SessionHandRecord, room: RoomStats): Cents {
           }
         }
 
-        if (type === "fold" && seat !== HERO_SEAT && street === "river" && aggressor === HERO_SEAT) {
-          room.riverFoldsToHero += 1;
+        if (type === "fold" && seat !== HERO_SEAT && isPostflop(street) && aggressor === HERO_SEAT) {
+          const fs = room.folds[street];
+          fs.toHero += 1;
           const folderHole = holeCards[seat] as Card[];
           const heroHole = holeCards[HERO_SEAT] as Card[];
-          if (evaluateFast([...folderHole, ...board]) > evaluateFast([...heroHole, ...board])) room.riverFoldedBetter += 1;
+          if (evaluateFast([...folderHole, ...board]) > evaluateFast([...heroHole, ...board])) fs.foldedBetter += 1;
+          const callPrice = (seatStreetCommitted[HERO_SEAT] as number) - (seatStreetCommitted[seat] as number);
+          const remaining = seatStack[seat] as number;
+          if (remaining > 0 && callPrice >= 0.8 * remaining) fs.foldForRest += 1;
+          if ((street === "flop" || street === "turn") && reraiseSeats.has(seat)) reraiseFoldedFlopOrTurn = true;
+        }
+
+        if (street === "preflop" && action.type === "raise") {
+          preflopRaiseCount += 1;
+          const to = action.to;
+          const isBotReraise = preflopRaiseCount >= 2 && seat !== HERO_SEAT;
+          if (isBotReraise) {
+            anyBotReraise = true;
+            reraiseSeats.add(seat);
+            room.botReraise.count += 1;
+            if (lastRaiseTo !== undefined && lastRaiseTo > 0) room.botReraise.multiples.push(to / lastRaiseTo);
+          }
+          lastRaiseIsBotReraise = isBotReraise;
+          lastRaiseTo = to;
+        }
+
+        if (street === "preflop" && seat === HERO_SEAT && type === "call" && lastRaiseIsBotReraise) {
+          heroCalledAnyReraise = true;
         }
 
         if (type === "bet" || type === "raise") {
@@ -206,6 +276,16 @@ function analyzeHand(record: SessionHandRecord, room: RoomStats): Cents {
   }
 
   if (heroActed) room.entryHands += 1;
+
+  if (anyBotReraise) {
+    room.botReraise.handsWithReraise += 1;
+    const hadShowdown = record.events.some((ev) => ev.type === "showdown");
+    if (reraiseFoldedFlopOrTurn && !hadShowdown) room.botReraise.handsFoldedNoShowdown += 1;
+  }
+  if (heroCalledAnyReraise) {
+    room.heroCalledReraiseHands += 1;
+    room.heroCalledReraiseNetCents += net;
+  }
 
   for (const st of POSTFLOP) {
     const log = streetLog[st];
@@ -236,9 +316,12 @@ function printRoom(tableId: string, records: readonly SessionHandRecord[]): void
     const s = room.streets[st];
     console.log(`  ${st}: bets/raises ${s.bets}, uncalled ${s.uncalled} (${pct(s.uncalled, s.bets)})`);
   }
-  console.log(
-    `  river folds to a hero bet: ${room.riverFoldsToHero}, folded better ${room.riverFoldedBetter} (${pct(room.riverFoldedBetter, room.riverFoldsToHero)})`,
-  );
+  for (const st of POSTFLOP) {
+    const fs = room.folds[st];
+    console.log(
+      `  ${st} folds to a hero bet: ${fs.toHero}, folded better ${fs.foldedBetter} (${pct(fs.foldedBetter, fs.toHero)}), fold for the rest ${fs.foldForRest} (${pct(fs.foldForRest, fs.toHero)})`,
+    );
+  }
   console.log(`  postflop bets faced: ${room.facedBets}, folded ${room.facedFolds} (${pct(room.facedFolds, room.facedBets)})`);
   console.log(`  showdowns reached: ${room.showdowns}, won ${room.showdownsWon} (${pct(room.showdownsWon, room.showdowns)})`);
   let belowOddsTotal = 0;
@@ -250,6 +333,15 @@ function printRoom(tableId: string, records: readonly SessionHandRecord[]): void
     console.log(`  over-calls ${st}: ${oc.count}, below pot odds ${oc.belowOdds}`);
   }
   console.log(`  below-odds calls the caller went on to win: ${belowOddsWonTotal} of ${belowOddsTotal} (${pct(belowOddsWonTotal, belowOddsTotal)})`);
+
+  const br = room.botReraise;
+  const med = median(br.multiples);
+  console.log(
+    `  bot preflop 3-bets+: ${br.count}, median size ${med === undefined ? "n/a" : `${med.toFixed(2)}x`} previous raise, folded flop/turn to hero without showdown ${br.handsFoldedNoShowdown} of ${br.handsWithReraise} hands`,
+  );
+  console.log(
+    `  hero called a bot preflop 3-bet+: ${room.heroCalledReraiseHands} of ${room.hands} hands, net ${dollars(room.heroCalledReraiseNetCents)}`,
+  );
 }
 
 function printBiggestLosses(records: readonly SessionHandRecord[]): void {
@@ -278,10 +370,14 @@ function printBiggestLosses(records: readonly SessionHandRecord[]): void {
 function printFootnotes(): void {
   console.log("\n---");
   console.log("uncalled: a hero bet or raise on that street that no other seat later called or raised, so it won the pot outright.");
-  console.log("folded better: a fold to a hero river bet by a seat whose seven cards actually ranked higher than the hero's.");
+  console.log(
+    "folded better: a fold to a hero postflop bet or raise by a seat whose actual hand on the board as it then stood ranked higher than the hero's.",
+  );
+  console.log("fold for the rest: a fold to a hero bet or raise where the call would have cost 80% or more of the folder's remaining stack.");
   console.log(
     "below pot odds: a call of a hero postflop bet or raise where the caller's chance to be ahead of a random hand on the board was less than the price the pot offered.",
   );
+  console.log("bot 3-bet+: a bot preflop raise made after another preflop raise already stood; size is the new raise-to as a multiple of the previous raise-to.");
 }
 
 const [userArg, afterArg] = process.argv.slice(2);

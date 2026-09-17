@@ -62,21 +62,37 @@ export interface SeatStats {
   thinkMs: number;
   /** How many times the seat was refilled to the buy-in after busting. Always zero on reset stacks. */
   refills: number;
-  /** Bets or raises this seat made on the river. */
-  riverBets: number;
-  /** Of those, the ones where every other live seat folded and the seat took the pot without a call. */
-  riverUncalled: number;
-  /** Folds by other seats to this seat's river bet where the folder's seven cards evaluated higher
-   * than the bettor's; a fold to a bet counts once per folder. */
-  riverFoldedBetter: number;
-  /** Folds by other seats to this seat's river bets, counted once per folder, on every bet and not only the uncalled ones. */
-  riverFolds: number;
-  /** Of those folds, the ones where the folder's hand beat at least a third of every hand on that board: the call
-   * pot odds alone would make against a pot-sized bet from a player who could hold anything. */
-  riverFoldsAhead: number;
+  /** Pressure counts by street: bets or raises this seat made, folds they bought, and what those folds
+   * say. See `StreetStats`. */
+  streets: Record<PressureStreet, StreetStats>;
   /** The same seat split by mood. Only meaningful when the profile tilts. */
   hot: MoodStats;
   cold: MoodStats;
+}
+
+/** The three streets a made hand can be pressured on. Preflop has no board to grade a fold against. */
+export type PressureStreet = "flop" | "turn" | "river";
+
+/** One seat's pressure numbers on one street. Every field is a raw count, not a rate; divide at the call site. */
+export interface StreetStats {
+  /** Bets or raises this seat made on this street. */
+  bets: number;
+  /** Of those, the ones where every other live seat folded and the seat took the pot without a call. */
+  uncalled: number;
+  /** Folds by other seats to this seat's uncalled bets on this street where the folder's seven cards
+   * evaluated higher than the bettor's; a fold to a bet counts once per folder. */
+  foldedBetter: number;
+  /** Folds by other seats to this seat's bets on this street, counted once per folder, on every bet
+   * and not only the uncalled ones. */
+  folds: number;
+  /** Of those folds, the ones where the folder's hand beat at least a third of every hand on that
+   * board: the call pot odds alone would make against a pot-sized bet from a player who could hold
+   * anything. */
+  foldsAhead: number;
+  /** Of those folds, the ones where the call would have cost at least 80% of the folder's own
+   * remaining stack at the moment of the fold: not the effective stack `decide` bounds by the largest
+   * opponent, but this seat's own chips behind, the plainest reading of "what was left of theirs". */
+  foldsForRest: number;
 }
 
 /** What the table did, beside what the seats did. */
@@ -114,52 +130,119 @@ const add = (a: number[], i: number, x = 1) => {
   a[i] = at(a, i) + x;
 };
 
-/**
- * The river counts for one finished hand, by seat: bets or raises made on the river, the ones among
- * them that won the pot with no later call or raise from another seat, and, of those, the folds by a
- * seat whose seven cards beat the bettor's on the river board.
- */
-function riverCounts(state: HandState): { riverBets: number[]; riverUncalled: number[]; riverFoldedBetter: number[]; riverFolds: number[]; riverFoldsAhead: number[] } {
-  const n = state.seats.length;
-  const riverBets = new Array<number>(n).fill(0);
-  const riverUncalled = new Array<number>(n).fill(0);
-  const riverFoldedBetter = new Array<number>(n).fill(0);
-  const riverFolds = new Array<number>(n).fill(0);
-  const riverFoldsAhead = new Array<number>(n).fill(0);
+/** One seat's slice of a street's counter arrays, as the row-shaped `StreetStats` a caller reads. */
+function streetRow(counts: ReturnType<typeof emptyStreetCounts>, i: number): StreetStats {
+  return {
+    bets: at(counts.bets, i),
+    uncalled: at(counts.uncalled, i),
+    foldedBetter: at(counts.foldedBetter, i),
+    folds: at(counts.folds, i),
+    foldsAhead: at(counts.foldsAhead, i),
+    foldsForRest: at(counts.foldsForRest, i),
+  };
+}
 
-  const dealt = state.events.findIndex((e) => e.type === "streetDealt" && e.street === "river");
-  if (dealt < 0) return { riverBets, riverUncalled, riverFoldedBetter, riverFolds, riverFoldsAhead };
-  const after = state.events.slice(dealt + 1);
+const PRESSURE_STREETS: readonly PressureStreet[] = ["flop", "turn", "river"];
+
+/** The share of a folder's own remaining stack a call has to reach for `foldsForRest` to count it. */
+const REST_SHARE = 0.8;
+
+function emptyStreetCounts(n: number): { bets: number[]; uncalled: number[]; foldedBetter: number[]; folds: number[]; foldsAhead: number[]; foldsForRest: number[] } {
+  return {
+    bets: new Array<number>(n).fill(0),
+    uncalled: new Array<number>(n).fill(0),
+    foldedBetter: new Array<number>(n).fill(0),
+    folds: new Array<number>(n).fill(0),
+    foldsAhead: new Array<number>(n).fill(0),
+    foldsForRest: new Array<number>(n).fill(0),
+  };
+}
+
+/**
+ * One window per street a hand reached (flop, turn, river): the event range that street's action sits
+ * in, and each seat's stack carried into it, replayed from the hand's own start so it is never a
+ * restatement of `commit`'s effective-stack bound.
+ */
+function streetWindows(state: HandState): { street: PressureStreet; from: number; to: number; stack: number[] }[] {
+  const start = state.events[0];
+  if (start?.type !== "handStarted") return [];
+  const stack = start.setup.seats.map((s) => s.stack);
+  const marks: { street: PressureStreet; at: number; stack: number[] }[] = [];
+  state.events.forEach((e, i) => {
+    if (e.type === "streetDealt" && (e.street === "flop" || e.street === "turn" || e.street === "river")) {
+      marks.push({ street: e.street, at: i + 1, stack: [...stack] });
+    }
+    if (e.type === "blindPosted" || e.type === "action") stack[e.seat] = (stack[e.seat] as number) - e.amount;
+  });
+  return marks.map((m, i) => ({
+    street: m.street,
+    from: m.at,
+    to: i + 1 < marks.length ? (marks[i + 1] as { at: number }).at - 1 : state.events.length,
+    stack: m.stack,
+  }));
+}
+
+/**
+ * The pressure counts for one finished hand, by seat and by street: bets or raises made on that
+ * street, the ones among them that won the pot with no later call or raise from another seat, the
+ * folds by a seat whose seven cards beat the bettor's, every fold to a bet and whether pot odds alone
+ * would have called it, and folds where the call would have cost most of the folder's own stack. This
+ * is `riverCounts` generalised off the river alone: the river window's numbers are unchanged.
+ */
+function streetCounts(state: HandState): Record<PressureStreet, ReturnType<typeof emptyStreetCounts>> {
+  const n = state.seats.length;
+  const result = {
+    flop: emptyStreetCounts(n),
+    turn: emptyStreetCounts(n),
+    river: emptyStreetCounts(n),
+  };
   const board = state.board;
 
-  after.forEach((e, i) => {
-    if (e.type !== "action" || (e.action.type !== "bet" && e.action.type !== "raise")) return;
-    const bettor = e.seat;
-    add(riverBets, bettor);
-    const later = after.slice(i + 1);
-    // every fold to this bet, and whether pot odds alone would have called it (a pot-sized bet needs a third)
-    for (const f of later) {
-      if (f.type !== "action" || f.seat === bettor) continue;
-      if (f.action.type === "call" || f.action.type === "raise") break;
-      if (f.action.type !== "fold") continue;
-      add(riverFolds, bettor);
-      const hole = state.seats[f.seat]?.holeCards ?? [];
-      const ahead = relative(evaluateFast([...hole, ...board]), boardTable(board), 1, hole);
-      if (ahead >= 1 / 3) add(riverFoldsAhead, bettor);
-    }
-    const contested = later.some((f) => f.type === "action" && f.seat !== bettor && (f.action.type === "call" || f.action.type === "raise"));
-    const wonUncalled = !contested && later.some((f) => f.type === "potAwarded" && f.seat === bettor);
-    if (!wonUncalled) return;
-    add(riverUncalled, bettor);
-    const bettorCards = [...(state.seats[bettor]?.holeCards ?? []), ...board];
-    for (const f of later) {
-      if (f.type !== "action" || f.action.type !== "fold" || f.seat === bettor) continue;
-      const folderCards = [...(state.seats[f.seat]?.holeCards ?? []), ...board];
-      if (evaluateFast(folderCards) > evaluateFast(bettorCards)) add(riverFoldedBetter, bettor);
-    }
-  });
+  for (const { street, from, to, stack } of streetWindows(state)) {
+    const counts = result[street];
+    const segment = state.events.slice(from, to);
+    // what each seat has put in this street so far, reset at the street's own start like the reducer does
+    const streetCommitted = new Array<number>(n).fill(0);
 
-  return { riverBets, riverUncalled, riverFoldedBetter, riverFolds, riverFoldsAhead };
+    segment.forEach((e, i) => {
+      if (e.type === "action" && (e.action.type === "bet" || e.action.type === "raise")) {
+        const bettor = e.seat;
+        add(counts.bets, bettor);
+        const toCallBase = e.action.to;
+        const later = segment.slice(i + 1);
+        // every fold to this bet: whether pot odds alone would have called it, and whether the call
+        // would have cost most of what the folder had left
+        for (const f of later) {
+          if (f.type !== "action" || f.seat === bettor) continue;
+          if (f.action.type === "call" || f.action.type === "raise") break;
+          if (f.action.type !== "fold") continue;
+          add(counts.folds, bettor);
+          const hole = state.seats[f.seat]?.holeCards ?? [];
+          const ahead = relative(evaluateFast([...hole, ...board]), boardTable(board), 1, hole);
+          if (ahead >= 1 / 3) add(counts.foldsAhead, bettor);
+          const committed = streetCommitted[f.seat] ?? 0;
+          const toCall = Math.max(0, toCallBase - committed);
+          const folderStack = Math.max(0, (stack[f.seat] as number) - committed);
+          const callCost = Math.min(toCall, folderStack);
+          if (folderStack > 0 && callCost >= REST_SHARE * folderStack) add(counts.foldsForRest, bettor);
+        }
+        const contested = later.some((f) => f.type === "action" && f.seat !== bettor && (f.action.type === "call" || f.action.type === "raise"));
+        const wonUncalled = !contested && later.some((f) => f.type === "potAwarded" && f.seat === bettor);
+        if (wonUncalled) {
+          add(counts.uncalled, bettor);
+          const bettorCards = [...(state.seats[bettor]?.holeCards ?? []), ...board];
+          for (const f of later) {
+            if (f.type !== "action" || f.action.type !== "fold" || f.seat === bettor) continue;
+            const folderCards = [...(state.seats[f.seat]?.holeCards ?? []), ...board];
+            if (evaluateFast(folderCards) > evaluateFast(bettorCards)) add(counts.foldedBetter, bettor);
+          }
+        }
+      }
+      if (e.type === "action") streetCommitted[e.seat] = (streetCommitted[e.seat] ?? 0) + e.amount;
+    });
+  }
+
+  return result;
 }
 
 /**
@@ -194,11 +277,11 @@ export function simulateTable(
     faced: zeros(),
     net: zeros(),
     refills: zeros(),
-    riverBets: zeros(),
-    riverUncalled: zeros(),
-    riverFoldedBetter: zeros(),
-    riverFolds: zeros(),
-    riverFoldsAhead: zeros(),
+  };
+  const streetCount: Record<PressureStreet, ReturnType<typeof emptyStreetCounts>> = {
+    flop: emptyStreetCounts(n),
+    turn: emptyStreetCounts(n),
+    river: emptyStreetCounts(n),
   };
   const think = { total: zeros(), decisions: zeros(), hotTotal: zeros(), hotDecisions: zeros() };
   const hotCount = { vpip: zeros(), pfr: zeros() };
@@ -259,14 +342,19 @@ export function simulateTable(
     if (shown.length > 0) showdownHands++;
     if (pot >= BIG_POT_BB * bigBlind) bigPots++;
 
-    const river = riverCounts(s);
+    const streets = streetCounts(s);
 
     for (let i = 0; i < n; i++) {
-      add(count.riverBets, i, at(river.riverBets, i));
-      add(count.riverUncalled, i, at(river.riverUncalled, i));
-      add(count.riverFoldedBetter, i, at(river.riverFoldedBetter, i));
-      add(count.riverFolds, i, at(river.riverFolds, i));
-      add(count.riverFoldsAhead, i, at(river.riverFoldsAhead, i));
+      for (const street of PRESSURE_STREETS) {
+        const from = streets[street];
+        const into = streetCount[street];
+        add(into.bets, i, at(from.bets, i));
+        add(into.uncalled, i, at(from.uncalled, i));
+        add(into.foldedBetter, i, at(from.foldedBetter, i));
+        add(into.folds, i, at(from.folds, i));
+        add(into.foldsAhead, i, at(from.foldsAhead, i));
+        add(into.foldsForRest, i, at(from.foldsForRest, i));
+      }
       // inMood hands back the profile itself when the mood is cold, so this is "played this hand hot"
       const wasHot = hot[i] !== profiles[i];
       if (voluntary[i]) {
@@ -311,11 +399,11 @@ export function simulateTable(
       facedRaise: at(count.faced, i) / hands,
       thinkMs: over(at(think.total, i), at(think.decisions, i)),
       refills: at(count.refills, i),
-      riverBets: at(count.riverBets, i),
-      riverUncalled: at(count.riverUncalled, i),
-      riverFoldedBetter: at(count.riverFoldedBetter, i),
-      riverFolds: at(count.riverFolds, i),
-      riverFoldsAhead: at(count.riverFoldsAhead, i),
+      streets: {
+        flop: streetRow(streetCount.flop, i),
+        turn: streetRow(streetCount.turn, i),
+        river: streetRow(streetCount.river, i),
+      },
       hot: {
         hands: hotHands,
         vpip: over(at(hotCount.vpip, i), hotHands),
