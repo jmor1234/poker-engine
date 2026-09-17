@@ -87,11 +87,13 @@ test("the two who call get shown down: Sam and Yuki, ahead of everyone else at t
 /**
  * The one aggregate band draws brought, re-measured every time the grade changes. The mean pot read
  * 22.1 BB before draws, 25.0 after, 28.7 under relative strength at width 1, 22.23 once the widths
- * carried the reads, and 26.70 now that the bar is the price (25.62 to 28.10 on the six seeds 1 to 6,
- * standard deviation 0.83). A characterisation pin, re-set with the bar: a bar that answers to pot
- * odds folds fewer medium hands to a cheap bet, so more hands see more streets and the pots grow.
- * The old band's upper edge of 26 held on this seed alone and broke on five of the six, which is a
- * band passing by luck rather than by contract.
+ * carried the reads, and 26.70 once the bar was the price (25.62 to 28.10 on the six seeds 1 to 6,
+ * standard deviation 0.83). The turn build (2026-09-17, `late` exempting the turn as well as the
+ * river) reads 33.71 (32.20 to 34.52, standard deviation 0.81): fewer hands are folded off a turn
+ * priced right, so more of them see the river and the pots grow again. A characterisation pin,
+ * re-set with the bar and again with the turn: it does not assert the mechanism, only that pots stay
+ * pots. The old band's upper edge of 30 held on this seed alone and broke on five of the six, which
+ * is a band passing by luck rather than by contract.
  *
  * The band is four standard deviations either side, rounded out. What it catches is a grade that ran
  * away or a room that stopped playing; it does not separate any two shipped brains on its own, and
@@ -99,8 +101,8 @@ test("the two who call get shown down: Sam and Yuki, ahead of everyone else at t
  */
 test("the pot is a real pot, and no grade runs away with it", () => {
   const pot = run().table.meanPot / run().table.bigBlind;
-  expect(pot).toBeGreaterThan(23);
-  expect(pot).toBeLessThan(30);
+  expect(pot).toBeGreaterThan(30);
+  expect(pot).toBeLessThan(37);
 });
 
 /**

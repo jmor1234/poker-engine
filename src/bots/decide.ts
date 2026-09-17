@@ -20,8 +20,8 @@ const PRICE_WEIGHT = 0.2;
  * `commit` is the share of the effective stack the call risks, so at 1.15 a call for half the stack
  * asks for 0.575 more certainty on top of the price: that is what stops a bot stacking off with a coin
  * flip. It double-counts the price only in that both rise with `toCall`; the price is the part a pot
- * decides and `commit` is the part a stack decides. It protects the streets still to come, so on the
- * river, where there are none, it does not apply and the call is the price alone.
+ * decides and `commit` is the part a stack decides. It protects the streets still to come, so from the
+ * turn on, where at most one remains, it does not apply and the call is the price alone.
  */
 const COMMIT_WEIGHT = 1.15;
 /** The full shift from the worst seat to the best, worth one Chen point preflop. */
@@ -61,9 +61,9 @@ const STRAIGHT = 4;
  * One decision: grade the hand, price the call, and answer to both. Postflop the grade is the chance
  * the hand is ahead, so the bar is the price it has to beat, raised by how much of the stack the call
  * costs, which is what keeps a medium hand out of a big pot. Preflop the grade is Chen, so the bar
- * there is the authored one. On the river there are no streets left to protect, so the commitment
- * term is dropped and the call is exempt from the stack cap: a river decision is a pot-odds decision.
- * Always legal.
+ * there is the authored one. From the turn on there is at most one street left to protect, so the
+ * commitment term is dropped and the call is exempt from the stack cap: a turn or river decision is a
+ * pot-odds decision. Always legal.
  */
 export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Reads = {}): Decision {
   const legal = view.legal;
@@ -80,7 +80,11 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   // the full point once the field folds
   const seatShift = POSITION_WEIGHT * profile.position * (behind(view) / Math.max(1, view.seats.length - 1));
   const preflop = view.board.length === 0;
-  const river = view.board.length === 5;
+  // From the turn on there is at most one street left to protect, so the term and the cap that guard
+  // streets still to come stop applying: a turn or river call is a pot-odds decision. Measured against
+  // a scripted pot-bettor, the pair are worth their cost only on the flop, with two streets to come; on
+  // the turn either one alone folds hands pot odds say to call, most of them the better hand.
+  const late = view.board.length >= 4;
   // Two branches, because the two streets grade different quantities. Preflop the grade is Chen, an
   // ordering, so the bar is the authored one it was tuned against. Postflop the grade is a
   // probability, so the bar is the price that probability has to beat, personality being what a
@@ -92,7 +96,7 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   const raw =
     preflop ?
       BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift
-    : price * (1 - STICKY * profile.stickiness) + EDGE * (1 - profile.looseness) + (river ? 0 : COMMIT_WEIGHT * commit);
+    : price * (1 - STICKY * profile.stickiness) + EDGE * (1 - profile.looseness) + (late ? 0 : COMMIT_WEIGHT * commit);
   const bar = Math.min(raw, BAR_CAP);
   // Postflop with a check available the price is 0 and the bar is inert, so the value floor is what
   // decides a bet: the hand has to be ahead of what the callers represent six times in ten, plus what
@@ -119,7 +123,7 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
 
   if (s < bar) return decision(legal.check ? { type: "check" } : { type: "fold" });
   if (legal.check) return decision({ type: "check" });
-  if (legal.call && (river || price <= CAP_FREE_PRICE || !breaksStackCap(view, me, s, legal.call.to))) {
+  if (legal.call && (late || price <= CAP_FREE_PRICE || !breaksStackCap(view, me, s, legal.call.to))) {
     return decision({ type: "call" });
   }
   return decision({ type: "fold" });
@@ -316,8 +320,8 @@ export function effectiveStack(view: PlayerView, me: PublicSeat): number {
 }
 
 /**
- * The stack cap, on every street and on the bot's own bets as well as its calls, a river call excepted
- * (no street is left to protect, so `decide` never asks): a deep bot may not
+ * The stack cap, on every street and on the bot's own bets as well as its calls, a turn or river call
+ * excepted (at most one street is left to protect, so `decide` never asks): a deep bot may not
  * cross 40% of the effective stack unless the hand wants the money in. It gates the crossing, not
  * staying: a bot already past the cap is not folded by it. Its two exemptions are a quantile of the
  * grade and a price, neither of which the bar's shape touches, so the bar's rescale left them alone.
