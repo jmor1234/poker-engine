@@ -76,7 +76,7 @@ The assessment from the mark read 481 hands, 335 of them at the Nosebleeds, net 
 
 ### Mark: the turn build
 
-Every hand saved after the deploy of this commit runs on the turn build (deployed 2026-09-17, time to fill in). Account `79e88d3e` at the mark: bankroll $313,082.50, ledger version 181, before any hands played after 2026-09-17 16:20 UTC. The assessment is the same `scripts/hands-study.ts` run, over hands whose `savedAt` is after this mark: the per-room table, the over-call check, and the biggest losing hands narrated.
+Commit `d833c6e` was live in production at 2026-09-17 17:20 UTC. The brain runs in the browser, so a table tab opened before then plays the old turn until it is reloaded; the user was told to reload at the mark. Account `79e88d3e` at the mark: bankroll $329,832.50, ledger version 186, 1419 hands saved, the last at 17:15 UTC. Between the first mark and this one the user played 481 hands and won $204,200 at the tables, kept, since the rooms were his to beat. The assessment is the same `scripts/hands-study.ts` run, over hands whose `savedAt` is after this mark: the per-room table, the over-call check, and the biggest losing hands narrated.
 
 ## Ideas on the shelf
 
