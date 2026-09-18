@@ -118,8 +118,18 @@ interface OwnStats {
   openShoves: number;
   sbUnopenedOpportunities: number;
   sbUnopenedFolds: number;
+  sbUnopenedOpens: number;
 }
-const emptyOwnStats = (): OwnStats => ({ openOpportunities: 0, openShoves: 0, sbUnopenedOpportunities: 0, sbUnopenedFolds: 0 });
+const emptyOwnStats = (): OwnStats => ({ openOpportunities: 0, openShoves: 0, sbUnopenedOpportunities: 0, sbUnopenedFolds: 0, sbUnopenedOpens: 0 });
+
+/** The same shape as `OwnStats`, minus the shove-only count, kept per bot id: a profile's own open rate. */
+interface ProfileStats {
+  openOpportunities: number;
+  opens: number;
+  sbUnopenedOpportunities: number;
+  sbUnopenedFolds: number;
+}
+const emptyProfileStats = (): ProfileStats => ({ openOpportunities: 0, opens: 0, sbUnopenedOpportunities: 0, sbUnopenedFolds: 0 });
 
 /**
  * Plays `hands` short-stacked hands, seat 0 scripted as `heroScript` and every other seat the bot
@@ -127,13 +137,22 @@ const emptyOwnStats = (): OwnStats => ({ openOpportunities: 0, openShoves: 0, sb
  * spots in one pass: the shove stats are only ever nonzero when the hero is SHOVE (he is the only one
  * who shoves preflop unprompted in these runs); the own-field stats measure every non-hero seat's own
  * preflop opens and the small blind's fold when unopened, meaningful in the STATION setting where the
- * hero never raises and so never itself becomes the shove the field is reacting to.
+ * hero never raises and so never itself becomes the shove the field is reacting to. `byProfile` is the
+ * same measurement broken out per bot id, for the SHORT_HANDED calibration: the room's spread is the
+ * per-profile open rate, not the field average.
  */
-function runSpot(profiles: readonly Profile[], n: number, stack: number, seed: number, heroScript: Script): { shove: ShoveStats; own: OwnStats } {
+function runSpot(
+  profiles: readonly Profile[],
+  n: number,
+  stack: number,
+  seed: number,
+  heroScript: Script,
+): { shove: ShoveStats; own: OwnStats; byProfile: Map<string, ProfileStats> } {
   const dealRng = seededRng(seed);
   const brainRng = seededRng(seed + 0x9e3779b9);
   const shove = emptyShoveStats();
   const own = emptyOwnStats();
+  const byProfile = new Map<string, ProfileStats>(profiles.slice(1).map((p) => [p.id, emptyProfileStats()]));
   let moods: Mood[] = new Array(n).fill(0);
   let reads: Reads = {};
 
@@ -153,13 +172,23 @@ function runSpot(profiles: readonly Profile[], n: number, stack: number, seed: n
 
       if (preflop && !isHero) {
         const unopened = view.currentBet === view.bigBlind;
+        const stats = byProfile.get((profiles[seat] as Profile).id);
         if (unopened && view.legal.raise) {
           own.openOpportunities++;
-          if (action.type === "raise" && action.to >= view.legal.raise.max) own.openShoves++;
+          if (stats) stats.openOpportunities++;
+          if (action.type === "raise") {
+            if (stats) stats.opens++;
+            if (action.to >= view.legal.raise.max) own.openShoves++;
+          }
         }
         if (unopened && seat === smallBlindSeat) {
           own.sbUnopenedOpportunities++;
-          if (action.type === "fold") own.sbUnopenedFolds++;
+          if (stats) stats.sbUnopenedOpportunities++;
+          if (action.type === "fold") {
+            own.sbUnopenedFolds++;
+            if (stats) stats.sbUnopenedFolds++;
+          }
+          if (action.type === "raise") own.sbUnopenedOpens++;
         }
 
         if (heroShoved && (action.type === "call" || action.type === "fold")) {
@@ -187,7 +216,7 @@ function runSpot(profiles: readonly Profile[], n: number, stack: number, seed: n
     reads = observe(reads, s);
   }
 
-  return { shove, own };
+  return { shove, own, byProfile };
 }
 
 // --- Run the grid, one rung at a time, and print. ---
@@ -200,12 +229,14 @@ console.log(`\nshortstack study: ${hands} hands per run, seeds 1 to ${seeds} sum
 for (const rungId of rungs) {
   const shoveRows: Record<string, unknown>[] = [];
   const ownRows: Record<string, unknown>[] = [];
+  const profileRows: Record<string, unknown>[] = [];
 
   for (const shape of shapes) {
     for (const depth of depths) {
       const stack = depth * BIG_BLIND;
       const shoveTotal = emptyShoveStats();
       const ownTotal = emptyOwnStats();
+      const profileTotals = new Map<string, ProfileStats & { name: string }>();
 
       for (let seed = 1; seed <= seeds; seed++) {
         console.error(`  ${rungId} ${shape.name} ${depth}bb seed ${seed}`);
@@ -224,6 +255,23 @@ for (const rungId of rungs) {
         ownTotal.openShoves += stationRun.own.openShoves;
         ownTotal.sbUnopenedOpportunities += stationRun.own.sbUnopenedOpportunities;
         ownTotal.sbUnopenedFolds += stationRun.own.sbUnopenedFolds;
+        ownTotal.sbUnopenedOpens += stationRun.own.sbUnopenedOpens;
+
+        // Per profile, keyed by cast slot rather than id: the ladder's twelve-member rooms draw five
+        // different bots per seed, so "seat 0 of the field" is the stable identity across seeds and
+        // "id" is only a label for the row.
+        for (const [i, member] of cast.entries()) {
+          const seat = stationRun.byProfile.get(member.id);
+          if (!seat) continue;
+          const key = `slot-${i}`;
+          const total = profileTotals.get(key) ?? { ...emptyProfileStats(), name: member.name };
+          total.openOpportunities += seat.openOpportunities;
+          total.opens += seat.opens;
+          total.sbUnopenedOpportunities += seat.sbUnopenedOpportunities;
+          total.sbUnopenedFolds += seat.sbUnopenedFolds;
+          total.name = member.name;
+          profileTotals.set(key, total);
+        }
       }
 
       shoveRows.push({
@@ -238,8 +286,18 @@ for (const rungId of rungs) {
         shape: shape.name,
         depth: `${depth}bb`,
         "open-shove rate": pct(ownTotal.openShoves, ownTotal.openOpportunities),
+        "SB open rate unopened": pct(ownTotal.sbUnopenedOpens, ownTotal.sbUnopenedOpportunities),
         "SB fold rate unopened": pct(ownTotal.sbUnopenedFolds, ownTotal.sbUnopenedOpportunities),
       });
+      for (const [, p] of [...profileTotals].sort(([a], [b]) => a.localeCompare(b))) {
+        profileRows.push({
+          shape: shape.name,
+          depth: `${depth}bb`,
+          bot: p.name,
+          "open rate": pct(p.opens, p.openOpportunities),
+          "SB fold rate unopened": pct(p.sbUnopenedFolds, p.sbUnopenedOpportunities),
+        });
+      }
     }
   }
 
@@ -248,6 +306,8 @@ for (const rungId of rungs) {
   console.table(shoveRows);
   console.log(`${rungName}: the bots' own preflop opens (STATION hero)`);
   console.table(ownRows);
+  console.log(`${rungName}: preflop opens by profile (STATION hero)`);
+  console.table(profileRows);
 }
 
 console.log(`\nwall clock: ${process.uptime().toFixed(0)}s`);

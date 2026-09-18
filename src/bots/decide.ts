@@ -2,6 +2,7 @@ import { type Card, rank, suit } from "../cards.ts";
 import type { Rng } from "../rng.ts";
 import type { Action, LegalActions, PlayerView, PublicSeat } from "../types.ts";
 import { evaluateFast } from "./evaluate-fast.ts";
+import { preflopEquity } from "./preflop-equity.ts";
 import type { Profile } from "./profile.ts";
 import { boardTable, orderKey, relative, widthOf } from "./range.ts";
 import { BLUFF_READ_WEIGHT, foldToPressureOf, type Reads, vpipOf } from "./reads.ts";
@@ -48,6 +49,13 @@ const CAP_EXEMPT_POSTFLOP = 0.92;
 const CAP_FREE_PRICE = 0.15;
 const MARGINAL = 0.08;
 const SHOVE_FRACTION = 0.8;
+/** A short stack's raise is a shove: at or below this many big blinds effective, any preflop raise goes to the max. */
+const PUSH_BB = 12;
+/**
+ * The preflop bar drops as the table shrinks: `SHORT_HANDED * (5 - opponents) / 4`, zero at six seats
+ * (five opponents) and its full value heads up. Calibrated in docs/bots-design.md section K, "The shover".
+ */
+const SHORT_HANDED = 0.2;
 /** A bluff risks two thirds of the pot at most, and this much of the stack at most. */
 const BLUFF_STACK_FRACTION = 0.4;
 /**
@@ -69,9 +77,25 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   const legal = view.legal;
   const me = view.seats[view.seat] as PublicSeat;
   const toCall = legal.call ? legal.call.to - me.streetCommitted : 0;
-  const s = strength(profile, view, reads);
-
+  const preflop = view.board.length === 0;
   const price = toCall > 0 ? toCall / (view.pot + toCall) : 0;
+
+  // Rule 1, the all-in call is priced. Preflop, short (effective stack under DEEP_STACK_BB, the same
+  // line the stack cap already draws between short and deep) and the call closes the betting, Chen is
+  // not a probability and has nothing to say about pot odds: price the call against table equity
+  // instead, the postflop bar's shape with the same personality margins, no commitment term (no street
+  // is left to protect) and no cap. This replaces the whole preflop decision; raising is not a
+  // question when the call closes the betting.
+  if (preflop && toCall > 0 && effectiveStack(view, me) < DEEP_STACK_BB * view.bigBlind && callCloses(view, me, toCall)) {
+    const hole = view.holeCards;
+    const eq = preflopEquity(hole[0] as Card, hole[1] as Card);
+    const shoveBar = price * (1 - STICKY * profile.stickiness) + EDGE * (1 - profile.looseness);
+    const marginal = Math.abs(eq - shoveBar) < MARGINAL;
+    const thinkMs = Math.round(400 + 1200 * profile.pace + rng.int(300) + (marginal ? rng.int(3000 * profile.pace) : 0));
+    return { action: eq >= shoveBar ? { type: "call" } : { type: "fold" }, thinkMs };
+  }
+
+  const s = strength(profile, view, reads);
   // the share of what is still at risk, so commit stays inside [0, 1]: a seat with as much in as the
   // effective stack has nothing left to risk and reads 0, not a floored denominator's huge number
   const atRisk = Math.max(0, effectiveStack(view, me) - me.handCommitted);
@@ -79,7 +103,11 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   // normalised by the opponents dealt in, so the shift measures the seat and does not jump back to
   // the full point once the field folds
   const seatShift = POSITION_WEIGHT * profile.position * (behind(view) / Math.max(1, view.seats.length - 1));
-  const preflop = view.board.length === 0;
+  // Rule 2, the range widens as the table shrinks. BASE is tuned for six seats, so a shorter table
+  // drops the preflop bar by SHORT_HANDED for every seat the field is short of six, zero once six are
+  // dealt in (opponents counts every seat, folded or not, so it does not creep back up mid-hand).
+  const opponents = view.seats.length - 1;
+  const shortHanded = SHORT_HANDED * Math.max(0, 5 - opponents) / 4;
   // From the turn on there is at most one street left to protect, so the term and the cap that guard
   // streets still to come stop applying: a turn or river call is a pot-odds decision. Measured against
   // a scripted pot-bettor, the pair are worth their cost only on the flop, with two streets to come; on
@@ -95,7 +123,7 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   // bar itself the term is inert and on the floor it is what the seat is worth.
   const raw =
     preflop ?
-      BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift
+      BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift - shortHanded
     : price * (1 - STICKY * profile.stickiness) + EDGE * (1 - profile.looseness) + (late ? 0 : COMMIT_WEIGHT * commit);
   const bar = Math.min(raw, BAR_CAP);
   // Postflop with a check available the price is 0 and the bar is inert, so the value floor is what
@@ -111,7 +139,10 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   if (s >= raiseBar && rng.next() < profile.aggression) {
     const raise = legal.bet ?? legal.raise;
     if (raise) {
-      const to = size(view, target(view), raise, me);
+      // Rule 3, a short stack's raise is a shove. The decision to raise is unchanged; only the size is:
+      // at or under PUSH_BB effective, any preflop raise goes to the legal max.
+      const shove = preflop && effectiveStack(view, me) <= PUSH_BB * view.bigBlind;
+      const to = shove ? raise.max : size(view, target(view), raise, me);
       if (!breaksStackCap(view, me, s, to)) return decision({ type: legal.bet ? "bet" : "raise", to });
     }
   }
@@ -127,6 +158,16 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
     return decision({ type: "call" });
   }
   return decision({ type: "fold" });
+}
+
+/**
+ * Rule 1's gate: the call is for the whole of what is left (`toCall >= me.stack`), or every opponent
+ * still in the hand is already all in, so there is nobody left who could raise behind the call. Either
+ * way, calling or folding is the whole decision; a raise is never in question.
+ */
+function callCloses(view: PlayerView, me: PublicSeat, toCall: number): boolean {
+  if (toCall >= me.stack) return true;
+  return view.seats.every((s) => s.index === view.seat || s.status === "folded" || s.status === "allIn");
 }
 
 /**

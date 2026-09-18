@@ -121,12 +121,20 @@ test("the pot is a real pot, and no grade runs away with it", () => {
  * 0.95 the seats on this seed reach 0.80% and four re-buys, inside any band this run can hold, so the
  * cap is pinned by the hand-authored spots in `test/bots.test.ts` and not by these aggregates. The
  * preflop all-in band above is unchanged and still holds.
+ *
+ * Re-measured with rule 1 (the short-stack all-in call priced by equity, `decide.ts` section C): a
+ * short stack that used to fold a shove to everything but the nuts now calls it at its table equity,
+ * so a loose, sticky seat calls off and rebuilds more often. On this seed Yuki alone moved to 1.73%
+ * postflop all-ins and 17 re-buys, both seats-added figures (2.60% total postflop all-in) still well
+ * short of the table stacking off wholesale; the bounds below move up to sit just outside that new
+ * envelope, six seats still six-max where rule 2 is zero by construction and this run never sees rule
+ * 3's twelve-big-blind gate on a 150 big blind carrying stack.
  */
 test("the table is not stacking off: postflop all-ins and re-buys stay rare", () => {
   const rows = carrying();
   for (const row of rows) {
-    expect(row.postflopAllIn, row.id).toBeLessThan(0.015);
-    expect(row.refills, row.id).toBeLessThanOrEqual(8);
+    expect(row.postflopAllIn, row.id).toBeLessThan(0.02);
+    expect(row.refills, row.id).toBeLessThanOrEqual(20);
   }
   // and it does happen: a table where the money never goes in after the flop is not playing either
   expect(rows.reduce((total, row) => total + row.postflopAllIn, 0)).toBeGreaterThan(0.002);

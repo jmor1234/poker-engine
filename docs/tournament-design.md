@@ -1,6 +1,6 @@
 # Tournament design: the sit-and-go
 
-Asked for by the user 2026-09-18: a table where running out of chips means leaving, and the last one with chips takes all the money. This is a single-table sit-and-go. Status: all four increments built and live (2026-09-18). The study's first run failed its bar (below): tournaments stalled at a held last level, fixed the same day by blinds that double past the list; and the bots fold too much when short, the solid hero winning almost never and the maniac one in five, which is the preflop commitment term punishing the all-in call. That is the open brain increment, oracle first, and the study is re-run against the bar when it lands.
+Asked for by the user 2026-09-18: a table where running out of chips means leaving, and the last one with chips takes all the money. This is a single-table sit-and-go. Status: all four increments built and live (2026-09-18). The study's first run failed its bar (below): tournaments stalled at a held last level, fixed the same day by blinds that double past the list; and the bots fold too much when short, the solid hero winning almost never and the maniac one in five, which is the preflop commitment term punishing the all-in call. The brain fix shipped 2026-09-18 (`docs/bots-design.md` section K, "The shover") and the study's second run is below: stalling is fixed everywhere, and the win-rate bar is met at the Grind and not at the Vault or the Nosebleeds, an open question rather than a further brain change made on a hunch.
 
 ## What matters
 
@@ -87,6 +87,32 @@ Win rate and placement are over the completed tournaments only; a stalled tourna
 Traced by hand (seed 5 and seed 7, Grind, solid hero): the stalls are not a harness bug. `LEVELS` holds its last multiple (32x) once the list ends, so once a heads-up short stack survives to the last level it can tread water indefinitely, winning just enough all-ins to stay alive while the blinds never rise again to finish the job. That is the reliability failure, not the bot brain: the profile heroes' losing record (solid and station under baseline everywhere) is a separate, second finding.
 
 Acceptance bar: **not met**, at all three tables. A tournament does not reliably end (17-40% of tournaments per hero stall past 400 hands, concentrated in the profile heroes whose stacks are big enough to survive many short-stack coin flips). Solid does not beat the one-in-six baseline anywhere; station loses as expected but by more than solid does; only the maniac clears baseline, which the bar did not anticipate either. The scripted `PRESSURE` and `RIVER` heroes bust in single digits of hands almost every time (they bet or call without ever folding to strength), which is expected of a pattern with no hand-reading and is not itself a finding against the bots.
+
+### The second run, after the shover fix
+
+Same harness, 200 tournaments per hero per table, run 2026-09-18 after `docs/bots-design.md` section K's three preflop rules (the all-in call priced by equity, the preflop bar widened short-handed, a short stack's raise sized to a shove):
+
+| Table | Hero | Win rate | SE | vs 1-in-6 | Mean placement | Mean hands | Never voluntary all-in | Mean end level | Hit last level | Stalled |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Grind | solid | 21.0% | 2.9% | 4.3% | 3.11 | 78.6 | 1.5% | 7.31 | 26/200 | 0 |
+| Grind | station | 11.0% | 2.2% | -5.7% | 3.94 | 66.0 | 5.5% | 6.13 | 16/200 | 0 |
+| Grind | maniac | 18.5% | 2.7% | 1.8% | 3.90 | 56.3 | 1.5% | 5.17 | 1/200 | 0 |
+| Grind | pressure | 1.5% | 0.9% | -15.2% | 5.56 | 7.0 | 0.5% | 0.34 | 0/200 | 0 |
+| Grind | river | 0.5% | 0.5% | -16.2% | 5.72 | 10.1 | 1.0% | 0.56 | 0/200 | 0 |
+| Vault | solid | 16.0% | 2.6% | -0.7% | 3.21 | 80.7 | 2.5% | 7.46 | 29/200 | 0 |
+| Vault | station | 13.5% | 2.4% | -3.2% | 4.04 | 62.6 | 5.0% | 5.81 | 7/200 | 0 |
+| Vault | maniac | 18.0% | 2.7% | 1.3% | 3.96 | 58.9 | 1.5% | 5.50 | 4/200 | 0 |
+| Vault | pressure | 2.5% | 1.1% | -14.2% | 5.62 | 7.4 | 1.0% | 0.36 | 0/200 | 0 |
+| Vault | river | 0.0% | 0.0% | -16.7% | 5.75 | 7.7 | 0.0% | 0.37 | 0/200 | 0 |
+| Nosebleeds | solid | 12.5% | 2.3% | -4.2% | 3.40 | 80.3 | 3.5% | 7.47 | 33/200 | 0 |
+| Nosebleeds | station | 11.5% | 2.3% | -5.2% | 4.18 | 61.9 | 6.0% | 5.75 | 5/200 | 0 |
+| Nosebleeds | maniac | 21.5% | 2.9% | 4.8% | 3.85 | 59.6 | 0.5% | 5.54 | 3/200 | 0 |
+| Nosebleeds | pressure | 1.5% | 0.9% | -15.2% | 5.62 | 8.0 | 0.5% | 0.40 | 0/200 | 0 |
+| Nosebleeds | river | 0.0% | 0.0% | -16.7% | 5.76 | 7.5 | 0.0% | 0.38 | 0/200 | 0 |
+
+Reliability: fixed everywhere, 0 stalled tournaments at every table against 17 to 40 percent before; the blinds-doubling fix (shipped the same day as the first run) is what closed this half of the bar, and it holds.
+
+Win rate: met at the Grind (solid 21.0% clears the 16.7% baseline by more than its 2.9% standard error, and the maniac's 18.5% is under the solid hero's 21.0%), not met at the Vault or the Nosebleeds (solid 16.0% and 12.5%, under baseline at the Nosebleeds by more than its standard error; the maniac's 18.0% and 21.5% both beat the solid hero's). Against the first run the solid hero moved from 0 to 4 percent to 12.5 to 21.0, and the maniac from 20 to 23 percent to 18.0 to 21.5: a large move toward the bar everywhere, the preflop fix's mechanism (an all-in call priced by equity instead of pinned by Chen's commitment term) working as designed. The Vault and the Nosebleeds seat looser, more aggressive casts than the Grind, the wrong direction for a cast band that tightens up the ladder everywhere else in this brain; a fixed-profile hero losing ground against a room that now plays its own shoves and calls correctly is the shape the cash ladder study shows in general (`docs/bots-design.md`, "What the studies taught"), not chased further here. Acceptance bar: **met at one of three tables**; the Vault and the Nosebleeds stay an open question rather than grounds for a further brain change made on a hunch.
 
 ## Increments, each its own commit
 

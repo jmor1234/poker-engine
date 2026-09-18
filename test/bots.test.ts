@@ -1,6 +1,7 @@
 import { CAST, type CastMember } from "../src/bots/cast";
 import { behind, decide, effectiveStack, outs, randomAction, strength } from "../src/bots/decide";
 import { afterHand, inMood } from "../src/bots/mood";
+import { preflopEquity } from "../src/bots/preflop-equity";
 import { chen } from "../src/bots/range";
 import { type Card, freshDeck, parseCards } from "../src/cards";
 import { category, evaluate } from "../src/evaluate";
@@ -1247,4 +1248,74 @@ test("the cast is the five regulars, with ids that are persisted identity", () =
   expect(CAST.map((m) => m.name)).toEqual(["Mel", "Doyle", "Rita", "Sam", "Yuki"]);
   expect(CAST.every((m) => m.blurb.length > 0)).toBe(true);
   expect(CAST.map((m) => m.looseness)).toEqual([...CAST.map((m) => m.looseness)].sort((a, b) => a - b));
+});
+
+// --- The short-stack and short-handed preflop rules (docs/bots-design.md section C, "The shover"). ---
+
+test("preflopEquity matches three published values within a tolerance, since the table is the oracle for everything else", () => {
+  expect(preflopEquity(...(parseCards("Ah Ad") as [Card, Card]))).toBeCloseTo(0.85, 1);
+  expect(preflopEquity(...(parseCards("7h 2d") as [Card, Card]))).toBeCloseTo(0.35, 1);
+  expect(preflopEquity(...(parseCards("Ah Kh") as [Card, Card]))).toBeCloseTo(0.67, 1);
+});
+
+/** Heads up, button on seat 0 (small blind, first to act): seat 0 shoves the whole 10 big blind stack. */
+const shoveHU = (hole: string) => play(start([1_000, 1_000], ["Ah Kh", hole]), "r1000");
+
+test("rule 1: a 10 big blind heads-up call of a shove is priced by equity, not Chen", () => {
+  // Seat 1 (the big blind) has posted 100 of its 1000 and owes 900 more, which is the whole of what is
+  // left: the call closes the betting, so rule 1 fires. Pot before the call is 1000 (seat 0's shove) +
+  // 100 (seat 1's blind) = 1100, price = 900 / (1100 + 900) = 0.45, and at looseness 0.5, stickiness
+  // 0.5 the shove bar is 0.45 * (1 - 0.5 * 0.5) + 0.15 * (1 - 0.5) = 0.4125. Nine-seven offsuit is
+  // 0.4656 (src/bots/preflop-equity.ts) and clears it; eight-three offsuit is 0.3764 and does not.
+  const call = playerView(shoveHU("9c 7d"), 1);
+  const fold = playerView(shoveHU("8c 3d"), 1);
+  const me = call.seats[1] as PublicSeat;
+  expect(effectiveStack(call, me)).toBeLessThan(20 * call.bigBlind);
+  expect(call.legal.call?.to).toBe(1_000);
+  expect(900 / (call.pot + 900)).toBeCloseTo(0.45, 6);
+  expect(decide(priced(0.5, 0.5), call, seededRng(7)).action.type).toBe("call");
+  expect(decide(priced(0.5, 0.5), fold, seededRng(7)).action.type).toBe("fold");
+});
+
+test("rule 1 does not reach a deep, six-handed decision: the same hand facing a normal raise is unchanged from today", () => {
+  // Six seats dealt in (opponents = 5), so rule 2's shift is zero by construction, and 15,000 (150 big
+  // blinds) is far past DEEP_STACK_BB: neither rule 1 nor rule 2 touches this decision, only the
+  // untouched Chen bar answering a normal-sized raise (not a call that closes the betting). Nine-seven
+  // offsuit is six Chen points, below the tighter three regulars' bar and above the two loosest, found
+  // by running the brain rather than derived: the same array the deep, six-max ladder rooms already
+  // pin elsewhere in this file.
+  const holes = ["9c 7d", "Ah Kh", "Qc Qd", "Jh Td", "5h 4h", "8s 3d"];
+  const s = play(start(new Array(6).fill(15_000), holes), "r300", "f", "f");
+  expect(s.toAct).toBe(0);
+  expect(everyone(s)).toEqual(["fold", "fold", "fold", "call", "call"]);
+});
+
+test("rule 2: a heads-up small blind opens a hand the six-handed bar folds", () => {
+  // Doyle ("raises when he plays and plays only what he can raise") on A-2 offsuit: six-handed, folded
+  // around to him in the small blind, opponents = 5 and rule 2's shift is zero, so the hand is under
+  // his bar and he folds. Heads up, opponents = 1 and the shift is SHORT_HANDED * (5 - 1) / 4 =
+  // SHORT_HANDED, which drops his bar enough that the same hand opens.
+  const [, doyle] = CAST as [CastMember, CastMember];
+  const sixHoles = ["Kh 9h", "2c Ad", "Qc Qd", "Jc Td", "5h 6h", "8s 2s"];
+  const six = play(start(new Array(6).fill(15_000), sixHoles), "f", "f", "f", "f");
+  expect(six.toAct).toBe(1);
+  expect(decide({ ...doyle, position: 0 }, playerView(six, 1), seededRng(7)).action.type).toBe("fold");
+
+  const hu = start([1_500, 1_500], ["2c Ad", "Kh 9h"]);
+  expect(hu.toAct).toBe(0);
+  expect(decide({ ...doyle, position: 0 }, playerView(hu, 0), seededRng(7)).action.type).toBe("raise");
+});
+
+test("rule 3: a 10 big blind preflop raise is all in, and a 30 big blind one is not", () => {
+  const maniac = validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 0, stickiness: 1, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
+  const open = (bb: number) => {
+    const stack = bb * 100;
+    const s = start([stack, stack, stack], ["As Ad", "Kh Qh", "7s 2c"]);
+    return decide(maniac, playerView(s, s.toAct), seededRng(7)).action;
+  };
+  // 10 big blinds is at or under PUSH_BB (12): the raise the aggression roll already chose is sized to
+  // the legal max, the whole 1000 stack, rather than the normal 3x open.
+  expect(open(10)).toEqual({ type: "raise", to: 1_000 });
+  // 30 is past PUSH_BB: the same aces raise, sized as any deep open is, 3x the big blind.
+  expect(open(30)).toEqual({ type: "raise", to: 300 });
 });
