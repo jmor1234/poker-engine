@@ -1,6 +1,6 @@
 # Tournament design: the sit-and-go
 
-Asked for by the user 2026-09-18: a table where running out of chips means leaving, and the last one with chips takes all the money. This is a single-table sit-and-go. Status: design, not yet built.
+Asked for by the user 2026-09-18: a table where running out of chips means leaving, and the last one with chips takes all the money. This is a single-table sit-and-go. Status: increments 1 and 2 built; the study and the screen pending.
 
 ## What matters
 

@@ -1,5 +1,5 @@
 import { freshDeck } from "./cards.ts";
-import { buyInRange, MAX_BUY_IN_BB, type TableConfig } from "./ladder.ts";
+import { blindsAt, buyInRange, MAX_BUY_IN_BB, type TableConfig } from "./ladder.ts";
 import { apply, dealHand, startHand } from "./reducer.ts";
 import { seededRng } from "./rng.ts";
 import type { Cents, HandRecord, HandState, SeatSetup, Setup } from "./types.ts";
@@ -25,13 +25,15 @@ export interface Session {
   lost: number;
 }
 
-/** What the player sees on leaving: how the sitting went. */
+/** What the player sees on leaving: how the sitting went. `placement` and `prize` are set only for a tournament. */
 export interface SessionSummary {
   tableName: string;
   hands: number;
   won: number;
   lost: number;
   net: Cents;
+  placement?: number;
+  prize?: Cents;
 }
 
 export interface SessionHandRecord extends HandRecord {
@@ -87,8 +89,10 @@ function seatSession(table: TableConfig, sessionId: string, heroId: string, botI
   };
 }
 
-/** Top-up or re-buy between hands. Must not exceed the table maximum; from zero it must reach the minimum. */
+/** Top-up or re-buy between hands. Must not exceed the table maximum; from zero it must reach the minimum. Refused
+ * for a tournament: no top-up, no re-buy. */
 export function addChips(session: Session, amount: Cents, bankroll: Cents): MoneyMove {
+  if (session.table.sng) throw new Error("cannot add chips to a tournament");
   assertSessionId(session.sessionId);
   if (!Number.isInteger(session.moves) || session.moves < 0) throw new Error("session moves must be a non-negative integer");
   assertAmount(amount, bankroll);
@@ -104,12 +108,34 @@ export function addChips(session: Session, amount: Cents, bankroll: Cents): Mone
   return { session: copy, bankrollDelta: -amount, key: `${session.sessionId}:add:${session.moves}` };
 }
 
-/** Cash out the whole hero stack. The caller discards the session. */
+/**
+ * Cash out. For a cash sitting, the whole hero stack. For a tournament, chips at the table never touch the bankroll:
+ * leaving pays the pool (six buy-ins) when the hero is the last one standing, else nothing. Leaving before the end is
+ * a forfeit, paid and placed exactly as a bust would be. The caller discards the session.
+ */
 export function leave(session: Session): { bankrollDelta: Cents; key: string; summary: SessionSummary } {
   const stack = heroSeat(session).stack;
+  const key = `${session.sessionId}:leave`;
+  if (session.table.sng) {
+    const won = over(session) === "won";
+    const prize = won ? session.table.sng.buyIn * 6 : 0;
+    return {
+      bankrollDelta: prize,
+      key,
+      summary: {
+        tableName: session.table.name,
+        hands: session.handsPlayed,
+        won: session.won,
+        lost: session.lost,
+        net: prize - session.invested,
+        placement: session.seats.length,
+        prize,
+      },
+    };
+  }
   return {
     bankrollDelta: stack,
-    key: `${session.sessionId}:leave`,
+    key,
     summary: {
       tableName: session.table.name,
       hands: session.handsPlayed,
@@ -120,7 +146,24 @@ export function leave(session: Session): { bankrollDelta: Cents; key: string; su
   };
 }
 
+/** `"won"` when the hero is the only seat left with chips, `"out"` when the hero's stack is zero, else `undefined`
+ * (also `undefined` for a cash sitting, which never ends). Busted bots are removed in `advance`, so once the hero is
+ * the only seat left every other seat already held chips. */
+export function over(session: Session): "won" | "out" | undefined {
+  if (!session.table.sng) return undefined;
+  if (heroSeat(session).stack === 0) return "out";
+  if (session.seats.length === 1) return "won";
+  return undefined;
+}
+
+/** 1 when won; otherwise one more than the number of seats still holding chips, hero included, which is the seat
+ * count itself, since a bust seat is removed the moment it happens. Meaningful only for a tournament. */
+export function placement(session: Session): number | undefined {
+  return session.table.sng ? session.seats.length : undefined;
+}
+
 export function startNextHand(session: Session, seed: number): HandState {
+  if (over(session)) throw new Error("the tournament is over");
   if (heroSeat(session).stack === 0) throw new Error("hero has no chips: add chips or leave");
   return startHand({ ...setupFor(session), seed }, seededRng(seed));
 }
@@ -163,8 +206,8 @@ export function finishHand(session: Session, state: HandState): HandResult {
 
 /**
  * The post-hand session step, shared by `finishHand` and `resume`: each seat's delta against the setup that actually
- * played, busted bots refilled, button and hand count advanced. Money-shaped values come from that setup, never from a
- * session field that could have drifted.
+ * played, then either a cash table's refill or a tournament's removal of busted bot seats, button and hand count
+ * advanced. Money-shaped values come from that setup, never from a session field that could have drifted.
  */
 function advance(session: Session, setup: Setup, finalStacks: readonly Cents[]): { session: Session; refills: HandResult["refills"] } {
   if (setup.seats.length !== session.seats.length || finalStacks.length !== session.seats.length) {
@@ -190,18 +233,42 @@ function advance(session: Session, setup: Setup, finalStacks: readonly Cents[]):
   });
   if (net !== 0) throw new Error("hand did not conserve chips");
 
-  const max = setup.bigBlind * MAX_BUY_IN_BB;
   const refills: HandResult["refills"] = [];
-  copy.seats.forEach((seat, index) => {
-    if (index !== HERO_SEAT && seat.stack === 0) {
-      seat.stack = max;
-      refills.push({ seat: index, amount: max });
-    }
-  });
+  if (session.table.sng) {
+    // No refill: a bust seat leaves instead. The hero's seat never leaves, so it stays at index 0 whatever else does.
+    const buttonPlayerId = (setup.seats[setup.button] as SeatSetup).playerId;
+    const playedOrder = copy.seats;
+    copy.seats = playedOrder.filter((seat, index) => index === HERO_SEAT || seat.stack > 0);
+    copy.button = nextButton(playedOrder, copy.seats.map((s) => s.playerId), buttonPlayerId);
+  } else {
+    const max = setup.bigBlind * MAX_BUY_IN_BB;
+    copy.seats.forEach((seat, index) => {
+      if (index !== HERO_SEAT && seat.stack === 0) {
+        seat.stack = max;
+        refills.push({ seat: index, amount: max });
+      }
+    });
+    copy.button = (setup.button + 1) % SEATS;
+  }
 
   copy.handsPlayed += 1;
-  copy.button = (setup.button + 1) % SEATS;
   return { session: copy, refills };
+}
+
+/**
+ * The next remaining seat after the seat that held the button, walking the order the hand was played in and skipping
+ * any seat since removed. Guarded by player id, since a removal shifts every index after it.
+ */
+function nextButton(playedOrder: SeatSetup[], survivorIds: string[], buttonPlayerId: string): number {
+  const n = playedOrder.length;
+  const start = playedOrder.findIndex((s) => s.playerId === buttonPlayerId);
+  if (start === -1) throw new Error("button seat not found");
+  for (let step = 1; step <= n; step++) {
+    const candidate = playedOrder[(start + step) % n]?.playerId;
+    const index = survivorIds.indexOf(candidate as string);
+    if (index !== -1) return index;
+  }
+  throw new Error("no remaining seat for the button");
 }
 
 /**
@@ -259,8 +326,7 @@ export function replay(record: HandRecord): HandState {
 
 function setupFor(session: Session): Setup {
   return {
-    smallBlind: session.table.smallBlind,
-    bigBlind: session.table.bigBlind,
+    ...blindsAt(session.table, session.handsPlayed),
     button: session.button,
     seats: structuredClone(session.seats),
     handId: handId(session),

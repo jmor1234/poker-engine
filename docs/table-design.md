@@ -55,6 +55,19 @@ The in-hand loop (apply hero actions, decide and apply bot actions, wait on thin
 - table: buy-in bounds inclusive at both ends, affordability, positive-integer validation, distinct ids, top-up to exactly the max allowed and past it thrown, add-from-zero must reach the min, leave returns the full stack, input sessions unchanged by every operation, setup mismatch thrown, zero-stack start thrown, refills returned and conserved, button advances by one per hand, hero bankroll + stack across a sitting equals the sum of the hero's deltas read from `handComplete` events, and `replay(record)` reproduces the record's events exactly.
 - resume: over hands actually played, the fold of the records equals every session `finishHand` produced step by step (including a bot bust and refill, and the button wrapping past seat 5), and a foreign, gapped, swapped or mislabelled record list is refused. With top-ups: taken before the first hand, mid-sitting and after the last, and as a re-buy from a bust, the fold equals the live session and `moves` equals the count; records the adds do not fund are refused. A top-up applied mid-hand is folded into the result rather than lost, which is the bound on the client's between-hands rule.
 
+## Tournaments
+
+A sit-and-go (`docs/tournament-design.md` is the source of truth for the design) is the same `Session`, branched on `session.table.sng` in the same functions rather than a parallel type:
+
+- `setupFor` takes blinds from `blindsAt(session.table, session.handsPlayed)` instead of the table's own fixed blinds; a cash table's `blindsAt` just returns them.
+- `advance` skips the refill block entirely for a tournament (no refill would manufacture chips) and instead removes every bot seat that ended the hand at zero; the hero's seat is never removed, so it stays at index 0 whatever else leaves. The button moves to the next remaining seat after the seat that held it, walking the order the hand was played in and matching by player id, since a removal shifts every index after it (`nextButton`); this replaces the cash table's `(button + 1) % SEATS` wrap outright rather than composing with it.
+- `over(session)` is `"won"` when the hero is the only seat left, `"out"` when the hero's stack is zero (checked first, so a hand that busts the hero and every remaining bot at once reads `"out"`), else `undefined`; always `undefined` for a cash sitting. `startNextHand` refuses when `over` is truthy.
+- `placement(session)` is the seat count: 1 when won, and otherwise one more than the bots still holding chips, because a bust seat is removed the moment it happens, so the count needs no separate case for a bust, a forfeit, or a simultaneous bust with a bot.
+- `addChips` refuses a tournament sitting outright: no top-up, no re-buy.
+- `leave` pays the pool (six buy-ins) when `over(session) === "won"`, else nothing, tournament or not; `SessionSummary` gains `placement` and `prize`, both `undefined` on a cash summary. Leaving before the end is therefore a forfeit paid and placed exactly as a bust would be.
+- `resume` needs no change of its own: it folds records through the same `advance`, which already branches on `session.table.sng`.
+- `buyInRange` of a tournament table is `{ min: table.sng.buyIn, max: table.sng.buyIn }`, so `join`'s bounds check and the bots' starting stack (today's `buyInRange(table).max`) both land on the fixed buy-in with no separate code path.
+
 ## Out of scope
 
 Bot cast selection per tier, personality tuning, daily bonus, welcome gift, accounts, storage. All are one layer up or later.

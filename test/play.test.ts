@@ -1,13 +1,13 @@
 import { randomAction } from "../src/bots/decide";
-import { applyTableMove } from "../src/account";
-import { buyInRange, LADDER } from "../src/ladder";
+import { applyTableMove, type Account } from "../src/account";
+import { buyInRange, LADDER, tableById } from "../src/ladder";
 import { AlreadyAppliedError, claimBonus, currentSession, leaveTable, openAccount, settleHand, sitDown, topUp } from "../src/play";
 import { apply } from "../src/reducer";
 import { seededRng } from "../src/rng";
 import { legalActions } from "../src/rules";
 import { ConflictError, MemoryStore } from "../src/store";
 import { castFor, seatedAt } from "../src/bots/cast";
-import { HERO_SEAT, join, startNextHand, type Session } from "../src/table";
+import { HERO_SEAT, join, over, type Session, startNextHand } from "../src/table";
 import type { HandState } from "../src/types";
 
 const T0 = 1_756_000_000_000;
@@ -20,6 +20,24 @@ function playOut(session: Session, seed: number): HandState {
   // random for every seat: the sitting needs busted stacks, which sane bots do not hand out
   while (s.street !== "complete") s = apply(s, randomAction(legalActions(s), rng));
   return s;
+}
+
+/** Force a played hand's outcome from the session it was dealt from: every seat ends where it started except the
+ * loser, whose whole stack moves to the winner. Lets a scripted tournament bust exactly the seat a test names. */
+function bustSeat(session: Session, state: HandState, loser: number, winner: number): HandState {
+  const final = session.seats.map((s) => s.stack);
+  final[winner] = (final[winner] as number) + (final[loser] as number);
+  final[loser] = 0;
+  const copy = structuredClone(state);
+  final.forEach((stack, i) => void (copy.seats[i]!.stack = stack));
+  return { ...copy, events: copy.events.map((e) => (e.type === "handComplete" ? { ...e, stacks: copy.seats.map((s) => s.stack) } : e)) };
+}
+
+/** An account funded well past any tournament buy-in, for tests that only care about the ledger's shape. The grant
+ * is posted under its own key, outside the `welcome`/`bonus`/session keys a real sitting produces. */
+async function richAccount(store: MemoryStore, userId: string, now: number): Promise<Account> {
+  const account = await openAccount(store, userId, now);
+  return store.postEntry(account, applyTableMove(account, 10_000_000, "seed", "seed:grant", now));
 }
 
 test("openAccount creates once and then only reads", async () => {
@@ -362,6 +380,90 @@ test("a sitting with a hand behind it seats the ids its records name, not the ta
   const open = await currentSession(store, account, cast);
   expect(open?.seats.map((s) => s.playerId)).toEqual(["u1", ...bots]);
   expect(open).toStrictEqual(session);
+});
+
+test("a tournament sitting: the ledger holds the buy-in and, on a win, the pool as one cash-out", async () => {
+  const store = new MemoryStore();
+  let account = await richAccount(store, "u1", T0);
+  const table = tableById("sng-grind");
+  const sngBots = seatedAt(table.sng!.castOf, "sg1").map((m) => m.id);
+  let session: Session;
+  ({ account, session } = await sitDown(store, account, table, "sg1", sngBots, table.sng!.buyIn, T0 + 1));
+  expect(session.seats.map((s) => s.stack)).toEqual(Array(6).fill(table.sng!.buyIn));
+
+  let seed = 4_000;
+  while (over(session) === undefined) {
+    const before = session;
+    const target = before.seats.findIndex((s, i) => i !== 0 && s.stack > 0);
+    const state = bustSeat(before, playOut(before, seed), target, 0);
+    ({ session } = await settleHand(store, account, before, state, T0 + 10 + seed));
+    seed++;
+  }
+  expect(over(session)).toBe("won");
+
+  const { account: after, summary } = await leaveTable(store, account, session, T0 + 999);
+  expect(summary).toMatchObject({ placement: 1, prize: table.sng!.buyIn * 6 });
+  expect(after.bankroll).toBe(account.bankroll + table.sng!.buyIn * 6);
+
+  // money is at most two ledger entries for the tournament itself: the buy-in and the leave
+  const entries = (await store.entries("u1")).filter((e) => e.key !== "seed:grant");
+  expect(entries.map((e) => e.kind)).toEqual(["welcome", "buyIn", "cashOut"]);
+  expect(entries.at(-1)).toMatchObject({ kind: "cashOut", amount: table.sng!.buyIn * 6, key: "sg1:leave" });
+  const all = await store.entries("u1");
+  expect(all.reduce((t, e) => t + e.amount, 0)).toBe(after.bankroll);
+});
+
+test("a tournament the hero loses: leaveTable posts a zero cash-out that still closes the sitting", async () => {
+  const store = new MemoryStore();
+  let account = await richAccount(store, "u1", T0);
+  const table = tableById("sng-vault");
+  const sngBots = seatedAt(table.sng!.castOf, "sg2").map((m) => m.id);
+  let session: Session;
+  ({ account, session } = await sitDown(store, account, table, "sg2", sngBots, table.sng!.buyIn, T0 + 1));
+
+  let seed = 4_500;
+  // bust three bots into the hero, leaving two, then bust the hero into one of them
+  for (let i = 0; i < 3; i++) {
+    const before = session;
+    const target = before.seats.findIndex((s, idx) => idx !== 0 && s.stack > 0);
+    const state = bustSeat(before, playOut(before, seed), target, 0);
+    ({ session } = await settleHand(store, account, before, state, T0 + 10 + seed));
+    seed++;
+  }
+  const before = session;
+  const winner = before.seats.findIndex((s, idx) => idx !== 0 && s.stack > 0);
+  const finalState = bustSeat(before, playOut(before, seed), 0, winner);
+  ({ session } = await settleHand(store, account, before, finalState, T0 + 10 + seed));
+  expect(over(session)).toBe("out");
+
+  const { account: after, summary } = await leaveTable(store, account, session, T0 + 999);
+  expect(summary).toMatchObject({ placement: 3, prize: 0 });
+  expect(after.bankroll).toBe(account.bankroll);
+  const entries = (await store.entries("u1")).filter((e) => e.key !== "seed:grant");
+  expect(entries.at(-1)).toMatchObject({ kind: "cashOut", amount: 0, key: "sg2:leave" });
+});
+
+test("topUp refuses a tournament sitting; the table layer's own refusal is what stops it", async () => {
+  const store = new MemoryStore();
+  let account = await richAccount(store, "u1", T0);
+  const table = tableById("sng-nosebleeds");
+  const sngBots = seatedAt(table.sng!.castOf, "sg3").map((m) => m.id);
+  let session: Session;
+  ({ account, session } = await sitDown(store, account, table, "sg3", sngBots, table.sng!.buyIn, T0 + 1));
+  await expect(topUp(store, account, session, session.moves, 1_000, T0 + 2)).rejects.toThrow(/cannot add chips to a tournament/);
+  expect((await store.entries("u1")).filter((e) => e.key !== "seed:grant" && e.key.startsWith("sg3:add"))).toEqual([]);
+});
+
+test("currentSession resolves a tournament table by id", async () => {
+  const store = new MemoryStore();
+  let account = await richAccount(store, "u1", T0);
+  const table = tableById("sng-nosebleeds");
+  const sngBots = seatedAt(table.sng!.castOf, "sg4").map((m) => m.id);
+  let session: Session;
+  ({ account, session } = await sitDown(store, account, table, "sg4", sngBots, table.sng!.buyIn, T0 + 1));
+  const open = await currentSession(store, account, () => sngBots);
+  expect(open).toStrictEqual(session);
+  expect(open?.table).toStrictEqual(table);
 });
 
 test("a sitting whose records disagree about who sat is refused, not rebuilt", async () => {

@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { type Account, canClaimDailyBonus } from "../src/account";
-import { buyInRange, LADDER, type TableConfig } from "../src/ladder";
+import { buyInRange, tableById, type TableConfig } from "../src/ladder";
 import { claimBonus, currentSession, leaveTable, openAccount, settleHand, sitDown, topUp } from "../src/play";
 import { ConflictError, type Store } from "../src/store";
 import type { HandResult, Session, SessionSummary } from "../src/table";
@@ -21,7 +21,7 @@ import { getStore } from "./store";
  * A fresh sitting is seated by a draw over the table's cast, keyed to the session id so the same sitting always
  * draws the same five; one that has played a hand is seated by its records instead.
  */
-const botsAt = (table: TableConfig, sessionId: string) => seatedAt(table.id, sessionId).map((m) => m.id);
+const botsAt = (table: TableConfig, sessionId: string) => seatedAt(table.sng?.castOf ?? table.id, sessionId).map((m) => m.id);
 
 export async function open(): Promise<{ account: Account; session?: Session }> {
   const userId = await requireUserId();
@@ -51,8 +51,7 @@ export async function sit(tableId: string, buyIn: Cents): Promise<{ account: Acc
   const account = await openAccount(store, userId, now);
   const open = await currentSession(store, account, botsAt);
   if (open) return { account, session: open };
-  const table = LADDER.find((t) => t.id === tableId);
-  if (!table) throw new Error(`no table ${tableId}`);
+  const table = tableById(tableId);
   // Validated, never clamped: the client chooses inside the range it was shown.
   const { min, max } = buyInRange(table);
   if (!Number.isInteger(buyIn) || buyIn < min || buyIn > max) throw new Error(`a buy-in at ${table.name} is ${min}..${max} cents, not ${buyIn}`);

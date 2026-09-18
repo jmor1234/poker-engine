@@ -1,10 +1,10 @@
 import { randomAction } from "../src/bots/decide";
-import { LADDER } from "../src/ladder";
+import { LADDER, tableById } from "../src/ladder";
 import { apply } from "../src/reducer";
 import { freshDeck } from "../src/cards";
 import { seededRng, shuffle } from "../src/rng";
 import { legalActions } from "../src/rules";
-import { addChips, finishHand, HERO_SEAT, join, leave, replay, resume, type Session, type SessionHandRecord, startNextHand } from "../src/table";
+import { addChips, finishHand, HERO_SEAT, join, leave, over, placement, replay, resume, type Session, type SessionHandRecord, startNextHand } from "../src/table";
 import type { HandState } from "../src/types";
 
 const kitchen = LADDER[0]!; // $0.50/$1, buy-in $60..$150
@@ -398,6 +398,181 @@ test("a top-up that lands mid-hand is folded into the result, not lost, and resu
   // bankroll + stack still moved only by the hand: 50_000 paid 10_000 for the seat and 2_000 for the top-up
   expect(38_000 + done.session.seats[HERO_SEAT]!.stack).toBe(50_000 + delta);
   expect(resume(kitchen, "s1", "hero", bots, 10_000, [2_000], [done.record])).toStrictEqual(done.session);
+});
+
+// --- Tournaments -----------------------------------------------------------------------------------------------
+
+const grind = tableById("sng-grind");
+const sngBuyIn = grind.sng!.buyIn; // 60_000
+const sngBots = ["a", "b", "c", "d", "e"];
+const sitSng = (sessionId: string, bankroll = 10_000_000) => join(grind, sessionId, "hero", sngBots, sngBuyIn, bankroll);
+
+/**
+ * Force a hand's outcome from the session it was dealt from, ignoring what the random play actually did: every seat
+ * ends where it started except the loser, whose whole stack moves to the winner. This is what lets a scripted
+ * tournament bust exactly the seats a test names, hand after hand, regardless of how the cards fell.
+ */
+function bustSeats(session: Session, state: HandState, losers: number[], winner: number): HandState {
+  const final = session.seats.map((s) => s.stack);
+  for (const loser of losers) {
+    final[winner] = (final[winner] as number) + (final[loser] as number);
+    final[loser] = 0;
+  }
+  return forge(state, (seats) => final.forEach((stack, i) => void (seats[i]!.stack = stack)));
+}
+const bustSeat = (session: Session, state: HandState, loser: number, winner: number) => bustSeats(session, state, [loser], winner);
+
+test("a tournament seats everyone at the buy-in and blinds rise by level as hands are played", () => {
+  const { session } = sitSng("sg-blinds");
+  expect(session.seats.map((s) => s.stack)).toEqual(Array(6).fill(sngBuyIn));
+  expect(startNextHand({ ...session, handsPlayed: 9 }, 1)).toMatchObject({ smallBlind: 300, bigBlind: 600 });
+  expect(startNextHand({ ...session, handsPlayed: 10 }, 1)).toMatchObject({ smallBlind: 450, bigBlind: 900 });
+});
+
+test("a tournament hand that busts two bots shrinks the seats to four, keeps the hero at 0, and moves the button past the busted seats", () => {
+  const { session } = sitSng("sg-bust2");
+  const staged: Session = { ...session, button: 1 }; // button on seat 1 (bot "a")
+  const state = playHand(staged, 11, heroRandom(11));
+  // seats 2 ("b") and 3 ("c") bust into the hero, so stepping from the button must skip both
+  const twoBust = bustSeats(staged, state, [2, 3], 0);
+  const result = finishHand(staged, twoBust);
+  expect(result.session.seats.map((s) => s.playerId)).toEqual(["hero", "a", "d", "e"]);
+  expect(result.session.seats[0]!.playerId).toBe("hero");
+  expect(result.refills).toEqual([]);
+  // survivors, in order, are [hero, a, d, e]; the button was on "a" (index 1) and "d" is the next seat still in
+  expect(result.session.button).toBe(2);
+});
+
+test("a tournament the hero wins: over is won, placement is 1, leave pays six buy-ins as one move", () => {
+  let { session } = sitSng("sg-win");
+  let seed = 2_000;
+  while (over(session) === undefined) {
+    const before = session;
+    const target = before.seats.findIndex((s, i) => i !== 0 && s.stack > 0);
+    const state = bustSeat(before, playHand(before, seed, heroRandom(seed)), target, 0);
+    session = finishHand(before, state).session;
+    seed++;
+  }
+  expect(session.seats.length).toBe(1);
+  expect(over(session)).toBe("won");
+  expect(placement(session)).toBe(1);
+  const move = leave(session);
+  expect(move.bankrollDelta).toBe(sngBuyIn * 6);
+  expect(move.key).toBe("sg-win:leave");
+  expect(move.summary).toMatchObject({ placement: 1, prize: sngBuyIn * 6, net: sngBuyIn * 6 - sngBuyIn });
+});
+
+test("a tournament the hero loses with two bots left: over is out, placement is 3, leave pays nothing", () => {
+  let { session } = sitSng("sg-lose");
+  let seed = 2_100;
+  // bust three bots into the hero, leaving two, then bust the hero into one of them
+  for (let i = 0; i < 3; i++) {
+    const before = session;
+    const target = before.seats.findIndex((s, idx) => idx !== 0 && s.stack > 0);
+    const state = bustSeat(before, playHand(before, seed, heroRandom(seed)), target, 0);
+    session = finishHand(before, state).session;
+    seed++;
+  }
+  expect(session.seats.length).toBe(3);
+  const before = session;
+  const winner = before.seats.findIndex((s, idx) => idx !== 0 && s.stack > 0);
+  const finalState = bustSeat(before, playHand(before, seed, heroRandom(seed)), 0, winner);
+  session = finishHand(before, finalState).session;
+
+  expect(over(session)).toBe("out");
+  expect(session.seats.length).toBe(3);
+  expect(placement(session)).toBe(3);
+  const move = leave(session);
+  expect(move.bankrollDelta).toBe(0);
+  expect(move.summary).toMatchObject({ placement: 3, prize: 0, net: -sngBuyIn });
+});
+
+test("a tournament forfeited with chips still in play pays nothing and places as if bust now", () => {
+  let { session } = sitSng("sg-forfeit");
+  const before = session;
+  const target = before.seats.findIndex((s, i) => i !== 0 && s.stack > 0);
+  const state = bustSeat(before, playHand(before, 2_200, heroRandom(2_200)), target, 0);
+  session = finishHand(before, state).session;
+
+  expect(session.seats.length).toBe(5);
+  expect(over(session)).toBeUndefined();
+  const move = leave(session);
+  expect(move.bankrollDelta).toBe(0);
+  expect(move.summary).toMatchObject({ placement: 5, prize: 0 });
+});
+
+test("addChips is refused for a tournament", () => {
+  const { session } = sitSng("sg-add");
+  expect(() => addChips(session, 1_000, 10_000_000)).toThrow(/cannot add chips to a tournament/);
+});
+
+test("startNextHand refuses an over tournament sitting", () => {
+  let { session } = sitSng("sg-over");
+  let seed = 2_300;
+  while (over(session) === undefined) {
+    const before = session;
+    const target = before.seats.findIndex((s, i) => i !== 0 && s.stack > 0);
+    const state = bustSeat(before, playHand(before, seed, heroRandom(seed)), target, 0);
+    session = finishHand(before, state).session;
+    seed++;
+  }
+  expect(() => startNextHand(session, 1)).toThrow(/tournament is over/);
+});
+
+/** Play a tournament sitting for real, forcing the first surviving bot to bust into the hero on every hand until `over`. */
+function playedTournament(sessionId: string, base: number) {
+  let session = sitSng(sessionId).session;
+  const records: SessionHandRecord[] = [];
+  const sessions: Session[] = [session];
+  let i = 0;
+  while (over(session) === undefined) {
+    const before = session;
+    const target = before.seats.findIndex((s, idx) => idx !== 0 && s.stack > 0);
+    const state = bustSeat(before, playHand(before, base + i, heroRandom(base + i)), target, 0);
+    const done = finishHand(before, state);
+    records.push(done.record);
+    session = done.session;
+    sessions.push(session);
+    i++;
+  }
+  return { records, sessions };
+}
+
+test("resume: a won tournament rebuilds to the same session at every step, seats removed and blinds advanced alike", () => {
+  const { records, sessions } = playedTournament("sg-resume-win", 2_400);
+  expect(sessions.at(-1)!.seats.length).toBe(1);
+  for (let n = 0; n <= records.length; n++) {
+    expect(resume(grind, "sg-resume-win", "hero", sngBots, sngBuyIn, [], records.slice(0, n))).toStrictEqual(sessions[n]);
+  }
+});
+
+test("resume: a lost tournament (hero busts with bots still seated) rebuilds to the same session at every step", () => {
+  let session = sitSng("sg-resume-lose").session;
+  const records: SessionHandRecord[] = [];
+  const sessions: Session[] = [session];
+  let seed = 2_500;
+  for (let i = 0; i < 3; i++) {
+    const before = session;
+    const target = before.seats.findIndex((s, idx) => idx !== 0 && s.stack > 0);
+    const state = bustSeat(before, playHand(before, seed, heroRandom(seed)), target, 0);
+    const done = finishHand(before, state);
+    records.push(done.record);
+    session = done.session;
+    sessions.push(session);
+    seed++;
+  }
+  const before = session;
+  const winner = before.seats.findIndex((s, idx) => idx !== 0 && s.stack > 0);
+  const finalState = bustSeat(before, playHand(before, seed, heroRandom(seed)), 0, winner);
+  const done = finishHand(before, finalState);
+  records.push(done.record);
+  session = done.session;
+  sessions.push(session);
+
+  expect(over(session)).toBe("out");
+  for (let n = 0; n <= records.length; n++) {
+    expect(resume(grind, "sg-resume-lose", "hero", sngBots, sngBuyIn, [], records.slice(0, n))).toStrictEqual(sessions[n]);
+  }
 });
 
 test("finishHand refuses a handComplete whose stacks disagree with the seats, even conserving chips", () => {

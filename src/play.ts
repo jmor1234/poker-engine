@@ -1,5 +1,5 @@
 import { type Account, applyTableMove, claimDailyBonus, createAccount, type LedgerEntry, type Posting } from "./account.ts";
-import { LADDER, type TableConfig } from "./ladder.ts";
+import { tableById, type TableConfig } from "./ladder.ts";
 import type { Store } from "./store.ts";
 import {
   addChips,
@@ -130,8 +130,12 @@ export async function currentSession(
   const entry = open[0] as LedgerEntry;
   const sessionId = entry.key.slice(0, -JOIN_SUFFIX.length);
   if (entry.tableId === undefined) throw new Error(`sitting ${sessionId} names no table`);
-  const table = LADDER.find((t) => t.id === entry.tableId);
-  if (!table) throw new Error(`sitting ${sessionId} names unknown table ${entry.tableId}`);
+  let table: TableConfig;
+  try {
+    table = tableById(entry.tableId);
+  } catch {
+    throw new Error(`sitting ${sessionId} names unknown table ${entry.tableId}`);
+  }
   const records = await store.handsBySession(account.userId, sessionId);
   return resume(table, sessionId, account.userId, botsFor(table, sessionId, records, botsAt), -entry.amount, topUps(ledger, sessionId), records);
 }
