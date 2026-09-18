@@ -83,5 +83,25 @@ export const PRESSURE: Script = (view: PlayerView): Action => {
   return { type: "fold" };
 };
 
-/** The five, by name, for the study and the tests. */
-export const PATTERNS: Readonly<Record<string, Script>> = { BARRELS, STATION, FOLDER, RIVER, PRESSURE };
+/**
+ * Preflop he raises all in whenever a raise or bet is legal (`legal.raise.max` or `legal.bet.max`),
+ * and calls whenever he faces one instead. Postflop never happens for him except when he is called:
+ * checked to, he checks; facing a bet, he calls. His control is `STATION`, identical to him except
+ * for the shove: the gap between them is what shoving buys against short-stacked opponents.
+ */
+export const SHOVE: Script = (view: PlayerView): Action => {
+  const { legal } = view;
+  if (view.board.length === 0) {
+    if (legal.raise) return { type: "raise", to: legal.raise.max };
+    if (legal.bet) return { type: "bet", to: legal.bet.max };
+    if (legal.call) return { type: "call" };
+    if (legal.check) return { type: "check" };
+    return { type: "fold" };
+  }
+  if (legal.check) return { type: "check" };
+  if (legal.call) return { type: "call" };
+  return { type: "fold" };
+};
+
+/** The six, by name, for the study and the tests. */
+export const PATTERNS: Readonly<Record<string, Script>> = { BARRELS, STATION, FOLDER, RIVER, PRESSURE, SHOVE };

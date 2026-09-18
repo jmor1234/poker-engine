@@ -1,7 +1,7 @@
 import type { Action, HandState, PlayerView } from "../../src/types.ts";
 import { playerView } from "../../src/view.ts";
 import { play, start } from "../helpers.ts";
-import { BARRELS, FOLDER, PATTERN_PROFILE, PRESSURE, RIVER, STATION } from "./patterns.ts";
+import { BARRELS, FOLDER, PATTERN_PROFILE, PRESSURE, RIVER, SHOVE, STATION } from "./patterns.ts";
 import { GUEST, simulateTable } from "./simulate.ts";
 
 /**
@@ -125,6 +125,19 @@ test("PRESSURE is STATION preflop, and bets the pot on every postflop street whe
   expect(PRESSURE(shapes.flopChecked())).toEqual({ type: "bet", to: shapes.flopChecked().pot });
   expect(PRESSURE(shapes.flopFacingBet())).toEqual({ type: "call" });
   expect(PRESSURE(shapes.flopFacingAllIn())).toEqual({ type: "call" });
+});
+
+test("SHOVE raises all in preflop whenever a raise or bet is legal, calls an all-in, and is STATION postflop except when called", () => {
+  expect(walk(SHOVE)).toEqual({
+    facingBlind: { type: "raise", to: shapes.facingBlind().legal.raise?.max },
+    option: { type: "raise", to: shapes.option().legal.raise?.max },
+    facingRaise: { type: "raise", to: shapes.facingRaise().legal.raise?.max },
+    facingReRaise: { type: "raise", to: shapes.facingReRaise().legal.raise?.max },
+    facingAllIn: { type: "call" },
+    flopChecked: { type: "check" },
+    flopFacingBet: { type: "call" },
+    flopFacingAllIn: { type: "call" },
+  });
 });
 
 /**
