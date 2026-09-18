@@ -245,6 +245,18 @@ function streetCounts(state: HandState): Record<PressureStreet, ReturnType<typeo
   return result;
 }
 
+/** One real `decide` call, handed to `onDecision` before its action is applied. Scripted seats never call `decide`,
+ * so they never produce one of these. */
+export interface DecisionEvent {
+  hand: number;
+  seat: number;
+  profile: Profile;
+  view: PlayerView;
+  reads: Reads;
+  action: Action;
+  thinkMs: number;
+}
+
 /**
  * `simulate` plus the table-level numbers, which need the same run to produce.
  *
@@ -252,6 +264,11 @@ function streetCounts(state: HandState): Record<PressureStreet, ReturnType<typeo
  * script and its think time is 0. Everything else about it is a seat like any other. It posts blinds,
  * is observed by `observe` and read by everyone, re-buys on a carrying run and appears in the stats,
  * so it still needs a `Profile` entry for its id.
+ *
+ * `onDecision`, when given, is called with every real `decide` call this run makes, before its action
+ * is applied to the hand: a hook for a caller that wants to look at the decision itself (grade it
+ * again, call `decide` a second time against it) without re-driving the hand loop. It never affects
+ * the hand played; the run proceeds on the same `d` it would without a hook.
  */
 export function simulateTable(
   profiles: readonly Profile[],
@@ -260,6 +277,7 @@ export function simulateTable(
   stack = 15_000,
   carry = false,
   scripted?: ReadonlyMap<number, Script>,
+  onDecision?: (event: DecisionEvent) => void,
 ): { rows: SeatStats[]; table: TableStats } {
   const deal = seededRng(seed);
   const brain = seededRng(seed + 0x9e3779b9);
@@ -320,6 +338,7 @@ export function simulateTable(
       const view = playerView(s, seat);
       const script = scripted?.get(seat);
       const d = script ? { action: script(view), thinkMs: 0 } : decide(hot[seat] as Profile, view, brain, reads);
+      if (!script) onDecision?.({ hand: h, seat, profile: hot[seat] as Profile, view, reads, action: d.action, thinkMs: d.thinkMs });
       thought[seat] = (thought[seat] as number) + d.thinkMs;
       decisions[seat] = (decisions[seat] as number) + 1;
       if (preflop && d.action.type !== "fold" && d.action.type !== "check") {
