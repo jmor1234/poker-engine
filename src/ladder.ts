@@ -64,6 +64,9 @@ export const TOURNAMENTS: readonly TableConfig[] = [
   },
 ];
 
+/** Every table a sitting can name, cash rooms first, then the tournaments. */
+export const TABLES: readonly TableConfig[] = [...LADDER, ...TOURNAMENTS];
+
 export function tableById(id: string): TableConfig {
   const table = LADDER.find((t) => t.id === id) ?? TOURNAMENTS.find((t) => t.id === id);
   if (!table) throw new Error(`no table ${id}`);

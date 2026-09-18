@@ -25,7 +25,7 @@ import type { Card } from "../src/cards.ts";
 import { connect } from "../src/db/connect.ts";
 import { PostgresStore } from "../src/db/postgres-store.ts";
 import { dollars, narrate, seatNames } from "../src/history.ts";
-import { LADDER } from "../src/ladder.ts";
+import { TABLES, tableById } from "../src/ladder.ts";
 import { HERO_SEAT, type SessionHandRecord } from "../src/table.ts";
 import type { Cents, Street } from "../src/types.ts";
 
@@ -61,7 +61,7 @@ function parseAfter(after: string | undefined): (r: SessionHandRecord) => boolea
 }
 
 function tableName(tableId: string): string {
-  return LADDER.find((t) => t.id === tableId)?.name ?? tableId;
+  return tableById(tableId).name;
 }
 
 function isPostflop(s: Street): s is "flop" | "turn" | "river" {
@@ -389,7 +389,7 @@ const records = (await allRecords(userId)).filter(keep);
 const byRoom = new Map<string, SessionHandRecord[]>();
 for (const r of records) byRoom.set(r.tableId, [...(byRoom.get(r.tableId) ?? []), r]);
 
-for (const table of LADDER) {
+for (const table of TABLES) {
   const list = byRoom.get(table.id);
   if (list && list.length > 0) printRoom(table.id, list);
 }

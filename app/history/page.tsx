@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { career, dollars } from "../../src/history";
-import { LADDER } from "../../src/ladder";
+import { tableById } from "../../src/ladder";
 import { currentUserId } from "../auth";
 import { getStore } from "../store";
 
 const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
-const tableName = (tableId: string) => LADDER.find((t) => t.id === tableId)?.name ?? tableId;
+const tableName = (tableId: string) => tableById(tableId).name;
 
 /** The player's whole career: sessions and hands, rolled up by room and listed session by session. Read only. */
 export default async function HistoryPage() {

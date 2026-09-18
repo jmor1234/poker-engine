@@ -169,3 +169,18 @@ test("career: rooms and sessions, one closed and one open, net counted for close
     ],
   });
 });
+
+test("career: a tournament is a room of its own, after the cash rooms, its net the prize less the buy-in", () => {
+  const ledger = [
+    { userId: "u1", kind: "buyIn" as const, amount: -1_500_000, at: 1_000, key: "t1:join", sessionId: "t1", tableId: "sng-nosebleeds" },
+    { userId: "u1", kind: "cashOut" as const, amount: 9_000_000, at: 2_000, key: "t1:leave", sessionId: "t1" },
+    { userId: "u1", kind: "buyIn" as const, amount: -10_000, at: 3_000, key: "s1:join", sessionId: "s1", tableId: "kitchen" },
+    { userId: "u1", kind: "cashOut" as const, amount: 9_000, at: 4_000, key: "s1:leave", sessionId: "s1" },
+  ];
+  const tallies = [{ sessionId: "t1", hands: 114, won: 40, lost: 30, net: 7_500_000 }];
+  // the room order is the table list's: every cash room, then the tournaments; the tournament's net is 90,000 - 15,000
+  expect(career(ledger, tallies).rooms).toEqual([
+    { tableId: "kitchen", sessions: 1, hands: 0, won: 0, lost: 0, net: -1_000 },
+    { tableId: "sng-nosebleeds", sessions: 1, hands: 114, won: 40, lost: 30, net: 7_500_000 },
+  ]);
+});

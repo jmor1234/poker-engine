@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { narrate, seatNames } from "../../../src/history";
-import { LADDER } from "../../../src/ladder";
+import { tableById } from "../../../src/ladder";
 import { currentUserId } from "../../auth";
 import { getStore } from "../../store";
 
@@ -33,7 +33,8 @@ export default async function SessionPage({ params }: { params: Promise<{ sessio
     );
   }
 
-  const tableName = LADDER.find((t) => t.id === join.tableId)?.name ?? join.tableId;
+  // a join always names its table; an old entry without one shows its session id rather than crashing the page
+  const tableName = join.tableId ? tableById(join.tableId).name : sessionId;
 
   return (
     <main className="screen">

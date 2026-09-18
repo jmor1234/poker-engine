@@ -2,7 +2,7 @@ import type { LedgerEntry } from "./account.ts";
 import { memberOf } from "./bots/cast.ts";
 import { type Card, rank, suit } from "./cards.ts";
 import { category } from "./evaluate.ts";
-import { LADDER } from "./ladder.ts";
+import { TABLES, tableById } from "./ladder.ts";
 import type { SessionTally } from "./store.ts";
 import type { SessionHandRecord } from "./table.ts";
 import type { Action, Cents, Event, HandState, SeatSetup, Setup } from "./types.ts";
@@ -159,8 +159,7 @@ function walk(header: string, setup: Setup, events: readonly Event[], names: rea
 
 /** One hand as lines, in the familiar hand-history layout. Every seat's hole cards are shown on purpose. */
 export function narrate(record: SessionHandRecord, names: readonly string[]): string[] {
-  const table = LADDER.find((t) => t.id === record.tableId);
-  const tableName = table?.name ?? record.tableId;
+  const tableName = tableById(record.tableId).name;
   const { setup } = record;
   const savedAt = record.savedAt !== undefined ? `, ${formatSavedAt(record.savedAt)}` : "";
   const header = `Hand ${record.handIndex + 1}, ${tableName} (${dollars(setup.smallBlind)} / ${dollars(setup.bigBlind)}), button seat ${setup.button}${savedAt}`;
@@ -239,7 +238,7 @@ export function career(
     })
     .sort((a, b) => a.startedAt - b.startedAt);
 
-  const rooms: RoomLine[] = LADDER.filter((table) => sessions.some((s) => s.tableId === table.id)).map((table) => {
+  const rooms: RoomLine[] = TABLES.filter((table) => sessions.some((s) => s.tableId === table.id)).map((table) => {
     const roomSessions = sessions.filter((s) => s.tableId === table.id);
     return {
       tableId: table.id,

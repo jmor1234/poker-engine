@@ -17,7 +17,7 @@ import { config } from "dotenv";
 import { connect } from "../src/db/connect.ts";
 import { PostgresStore } from "../src/db/postgres-store.ts";
 import { career, dollars, narrate, seatNames } from "../src/history.ts";
-import { LADDER } from "../src/ladder.ts";
+import { tableById } from "../src/ladder.ts";
 import type { SessionHandRecord } from "../src/table.ts";
 
 config({ path: ".env.local", quiet: true });
@@ -35,7 +35,7 @@ async function resolveUserId(prefix: string): Promise<string> {
 }
 
 function tableName(tableId: string): string {
-  return LADDER.find((t) => t.id === tableId)?.name ?? tableId;
+  return tableById(tableId).name;
 }
 
 async function listAccounts(): Promise<void> {
