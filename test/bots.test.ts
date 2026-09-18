@@ -1,12 +1,13 @@
 import { CAST, type CastMember } from "../src/bots/cast";
 import { behind, decide, effectiveStack, outs, randomAction, strength } from "../src/bots/decide";
-import { afterHand, inMood } from "../src/bots/mood";
+import { afterHand, COLD, GEAR_SHIFT, inMood, type Mood, TILT_HANDS, TILT_SHIFT } from "../src/bots/mood";
 import { preflopEquity } from "../src/bots/preflop-equity";
 import { chen } from "../src/bots/range";
 import { type Card, freshDeck, parseCards } from "../src/cards";
 import { category, evaluate } from "../src/evaluate";
 import { PROFILE_KNOBS, type Profile, validateProfile } from "../src/bots/profile";
 import { apply } from "../src/reducer";
+import type { Rng } from "../src/rng";
 import { seededRng, shuffle } from "../src/rng";
 import { isLegal } from "../src/rules";
 import type { Reads } from "../src/bots/reads";
@@ -40,12 +41,14 @@ const rivered = (hole: string, board: string, others: string[] = ["Ah Kh", "Qc J
  * reads as the population prior, which is the width's neutral point at any attentiveness. `READER`
  * therefore only matters where a spot passes a record.
  */
-const READER: Profile = { id: "reader", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 1 };
+const READER: Profile = { id: "reader", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 1, whim: 0 };
 const grade = (view: PlayerView, reads: Reads = {}) => strength(READER, view, reads);
 
-/** Every regular's action in a spot, with a fixed seed. Position is zeroed: these spots predate it. */
+/** Every regular's action in a spot, with a fixed seed. Position is zeroed: these spots predate it.
+ * Whim is zeroed too: these spots are the bar's own shape, and whim is its own feature with its own
+ * tests (docs/bots-design.md section C, "the whim"). */
 const everyone = (state: HandState, seat = 0) =>
-  CAST.map((p) => decide({ ...p, position: 0 }, playerView(state, seat), seededRng(7)).action.type);
+  CAST.map((p) => decide({ ...p, position: 0, whim: 0 }, playerView(state, seat), seededRng(7)).action.type);
 
 test("the view hides the deck and other players' cards", () => {
   const s = start([1000, 1000, 1000], holes);
@@ -275,7 +278,7 @@ test("a draw answers to the price like any other hand: Rita no longer folds a ha
 
 test("checked to heads up, a bot bets a flush draw at its aggression, and into two players it checks", () => {
   const drawer = (aggression: number) =>
-    validateProfile({ id: `draw-${aggression}`, looseness: 0.4, aggression, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
+    validateProfile({ id: `draw-${aggression}`, looseness: 0.4, aggression, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 });
   const betRate = (v: PlayerView, aggression: number) =>
     Array.from({ length: 200 }, (_, i) => decide(drawer(aggression), v, seededRng(i + 1)).action.type)
       .filter((t) => t === "bet").length / 200;
@@ -502,7 +505,7 @@ test("Yuki bluffs heads up with nothing on some seeds, Mel never does", () => {
 });
 
 test("the pair boundary: an overpair calls a fifth-pot bet, bottom pair folds", () => {
-  const tight = validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
+  const tight = validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 });
   const spot = (hand: string) =>
     playerView(play(start([1000, 1000, 1000], [hand, "Kh Qh", "7s 2c"], "Jh 5s 3d"), "c", "c", "x", "b100", "c"), 0);
   // Aces are 0.95 against two opponents, one of whom has bet, and bottom pair 0.43. Nines, which the
@@ -546,7 +549,7 @@ test("stickiness decides a big price on a medium hand", () => {
   expect(grade(v)).toBeCloseTo(0.559, 2);
   const at = (stickiness: number) =>
     decide(
-      validateProfile({ id: `stick-${stickiness}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness, pace: 0, position: 0, tilt: 0, attentiveness: 0 }),
+      validateProfile({ id: `stick-${stickiness}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 }),
       v,
       seededRng(7),
     ).action.type;
@@ -563,7 +566,7 @@ const heads = (hole: string, bet: string) =>
   playerView(play(start([15_000, 15_000, 15_000], [hole, "Kc Qd", "Js Td"], "Ks 9h 2c", 1), "r300", "f", "c", "x", bet), 0);
 
 const priced = (looseness: number, stickiness: number) =>
-  validateProfile({ id: `p-${looseness}-${stickiness}`, looseness, aggression: 0, bluff: 0, stickiness, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
+  validateProfile({ id: `p-${looseness}-${stickiness}`, looseness, aggression: 0, bluff: 0, stickiness, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 });
 
 test("the postflop bar is the price: ace high calls at six to one and folds at two to one", () => {
   // Ace high on a king-high flop is 0.3333 to be best against what the raiser's second bet
@@ -597,7 +600,7 @@ test("with nothing to call the value floor decides the bet, and looseness lowers
   const checkedTo = (hole: string) =>
     playerView(play(start([15_000, 15_000, 15_000], [hole, "Kc Qd", "Js Td"], "Ks 9h 2c", 1), "c", "f", "x"), 0);
   const better = (looseness: number) =>
-    validateProfile({ id: `v-${looseness}`, looseness, aggression: 1, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
+    validateProfile({ id: `v-${looseness}`, looseness, aggression: 1, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 });
 
   const pair = checkedTo("3h 3d");
   const aceHigh = checkedTo("Ac 3d");
@@ -615,7 +618,7 @@ test("pace decides how long a bot takes, and tanks only when the decision is clo
   const close = view("6c 5d");
   const clear = view("Kc 4d");
   const paced = (pace: number) =>
-    validateProfile({ id: `pace-${pace}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness: 0.9, pace, position: 0, tilt: 0, attentiveness: 0 });
+    validateProfile({ id: `pace-${pace}`, looseness: 0.15, aggression: 0, bluff: 0, stickiness: 0.9, pace, position: 0, tilt: 0, attentiveness: 0, whim: 0 });
   const times = (pace: number, v: PlayerView) =>
     Array.from({ length: 50 }, (_, i) => decide(paced(pace), v, seededRng(i + 1)).thinkMs);
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -627,7 +630,7 @@ test("pace decides how long a bot takes, and tanks only when the decision is clo
 });
 
 test("sizes are the ones a person picks: three blinds, five into two limpers, three times the open, two thirds of the pot", () => {
-  const maniac = validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 0, stickiness: 1, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
+  const maniac = validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 0, stickiness: 1, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 });
   const raise = (s: HandState) => decide(maniac, playerView(s, s.toAct), seededRng(7)).action;
 
   const open = start([15_000, 15_000, 15_000], ["As Ad", "Kh Qh", "7s 2c"]);
@@ -827,7 +830,7 @@ test("the effective stack bounds a deep seat by the largest opponent who has not
  * to the named street where seat 2 bets; heads up throughout. Seat 2's cards never matter, only the
  * hero's.
  */
-const RIVER_PROFILE: Profile = { id: "river-test", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0, attentiveness: 0 };
+const RIVER_PROFILE: Profile = { id: "river-test", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 };
 
 const flopFacingBet = (hole: string, board: string, bet: string) =>
   play(start([600, 600, 600], ["5s 2s", hole, "Jc Td"], board, 0), "f", "c", "x", "x", bet);
@@ -968,10 +971,10 @@ test("every decision is legal, sized in whole cents, and respects the stack cap"
   const rng = seededRng(3);
   const profiles = [
     ...CAST,
-    validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0, attentiveness: 0 }),
-    validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 1, stickiness: 1, pace: 1, position: 0, tilt: 0, attentiveness: 0 }),
-    validateProfile({ id: "seat-aware", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0, position: 1, tilt: 0, attentiveness: 0 }),
-    inMood(yuki, 1),
+    validateProfile({ id: "rock", looseness: 0, aggression: 0, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 }),
+    validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 1, stickiness: 1, pace: 1, position: 0, tilt: 0, attentiveness: 0, whim: 0 }),
+    validateProfile({ id: "seat-aware", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0, position: 1, tilt: 0, attentiveness: 0, whim: 0 }),
+    inMood(yuki, { tilt: 1, gear: 0 }),
   ];
   for (const profile of profiles) {
     for (const stacks of [
@@ -1078,8 +1081,9 @@ test("behind counts the opponents left to act, and counts nothing once a raise i
 test("position folds a hand from the first seat that the same bot with no shift plays", () => {
   // Doyle's own position is 0.1 since the ladder retune, so the contrast is his knobs at the full shift against none
   const [, member] = CAST as [CastMember, CastMember];
-  const doyle = { ...member, position: 1 };
-  const flat = { ...member, position: 0 };
+  // whim zeroed: this spot is about the position knob, not the new noise around the line.
+  const doyle = { ...member, position: 1, whim: 0 };
+  const flat = { ...member, position: 0, whim: 0 };
   const kjo = ["Kh Jd", "Ah Ks", "9s 9h", "7c 2d", "5h 4h", "Ts Td"];
   const acts = (state: HandState, p: Profile) => decide(p, playerView(state, 0), seededRng(3)).action.type;
 
@@ -1109,7 +1113,7 @@ test("position folds a hand from the first seat that the same bot with no shift 
  * position bet no more than one out of it.
  */
 test("position reaches the postflop bet: a hand between the two floors bets last to act and checks first", () => {
-  const seatAware = validateProfile({ id: "seat-aware", looseness: 0.5, aggression: 1, bluff: 0, stickiness: 0.5, pace: 0, position: 1, tilt: 0, attentiveness: 0 });
+  const seatAware = validateProfile({ id: "seat-aware", looseness: 0.5, aggression: 1, bluff: 0, stickiness: 0.5, pace: 0, position: 1, tilt: 0, attentiveness: 0, whim: 0 });
   const eights = ["8s 8d", "Ah Kh", "Qc Jd"];
   const acts = (state: HandState) => decide(seatAware, playerView(state, 0), seededRng(3)).action.type;
 
@@ -1135,7 +1139,7 @@ test("position reaches the postflop bet: a hand between the two floors bets last
 });
 
 const moody = (tilt: number) =>
-  validateProfile({ id: `tilt-${tilt}`, looseness: 0.5, aggression: 0.5, bluff: 0, stickiness: 0.5, pace: 0.5, position: 0, tilt, attentiveness: 0 });
+  validateProfile({ id: `tilt-${tilt}`, looseness: 0.5, aggression: 0.5, bluff: 0, stickiness: 0.5, pace: 0.5, position: 0, tilt, attentiveness: 0, whim: 0 });
 
 /**
  * Three handed, blinds 50/100. Seat 0 opens, seat 2 re-raises and seat 0 folds: seat 0 is out exactly
@@ -1145,17 +1149,21 @@ const moody = (tilt: number) =>
 const bigLoss = play(start([15_000, 9_000, 22_000], holes), "r2500", "f", "r6000", "f");
 const smallLoss = play(start([15_000, 9_000, 22_000], holes), "r2400", "f", "r6000", "f");
 
+/** Every moody() profile is whim 0, so this never draws a gear: what rng afterHand is handed does not matter. */
+const noGear = seededRng(1);
+const cold = (tilt: number): Mood => ({ tilt, gear: 0 });
+
 test("a loss short of the threshold counts a mood down, and a big one restarts it", () => {
   const all = [moody(1), moody(1), moody(1)];
   expect(stacks(bigLoss)).toEqual([12_500, 8_950, 24_550]);
   expect(stacks(smallLoss)[0]).toBe(12_600);
 
-  expect(afterHand(all, [0, 0, 0], smallLoss)).toEqual([0, 0, 0]);
-  expect(afterHand(all, [2, 3, 1], smallLoss)).toEqual([1, 2, 0]);
+  expect(afterHand(all, [COLD, COLD, COLD], smallLoss, noGear)).toEqual([COLD, COLD, COLD]);
+  expect(afterHand(all, [cold(2), cold(3), cold(1)], smallLoss, noGear)).toEqual([cold(1), cold(2), COLD]);
   // 25 big blinds exactly is the threshold, and only the seat that lost them is hot
-  expect(afterHand(all, [0, 0, 0], bigLoss)).toEqual([6, 0, 0]);
+  expect(afterHand(all, [COLD, COLD, COLD], bigLoss, noGear)).toEqual([cold(6), COLD, COLD]);
   // a second big loss while hot restarts the count instead of adding to it
-  expect(afterHand([moody(0.5), moody(1), moody(1)], [1, 0, 0], bigLoss)).toEqual([3, 0, 0]);
+  expect(afterHand([moody(0.5), moody(1), moody(1)], [cold(1), COLD, COLD], bigLoss, noGear)).toEqual([cold(3), COLD, COLD]);
 });
 
 test("the threshold is in big blinds: 48 blinds of 100 tilts, 24 blinds of 200 does not", () => {
@@ -1164,36 +1172,62 @@ test("the threshold is in big blinds: 48 blinds of 100 tilts, 24 blinds of 200 d
   const at200 = play(start([15_000, 9_000, 22_000], holes, "", 0, 100, 200), "r4800", "f", "r12000", "f");
   expect(stacks(at100)[0]).toBe(10_200);
   expect(stacks(at200)[0]).toBe(10_200);
-  expect(afterHand(all, [0, 0, 0], at100)[0]).toBe(6);
-  expect(afterHand(all, [0, 0, 0], at200)[0]).toBe(0);
+  expect(afterHand(all, [COLD, COLD, COLD], at100, noGear)[0]).toEqual(cold(6));
+  expect(afterHand(all, [COLD, COLD, COLD], at200, noGear)[0]).toEqual(COLD);
 });
 
 test("the tilt knob buys the hands of tilt a big loss is worth", () => {
   for (const [tilt, hands] of [[1, 6], [0.6, 4], [0.5, 3], [0.4, 2], [0.3, 2], [0.1, 1], [0, 0]] as const) {
-    expect(afterHand([moody(tilt), moody(1), moody(1)], [0, 0, 0], bigLoss)[0]).toBe(hands);
+    expect(afterHand([moody(tilt), moody(1), moody(1)], [COLD, COLD, COLD], bigLoss, noGear)[0]).toEqual(cold(hands));
   }
 });
 
 test("a winner is never on tilt, and a seat with no profile never tilts at all", () => {
   const all = [moody(1), moody(1), moody(1)];
-  expect(afterHand(all, [0, 0, 0], bigLoss)[2]).toBe(0);
-  expect(afterHand(all, [0, 0, 5], bigLoss)[2]).toBe(4);
+  expect(afterHand(all, [COLD, COLD, COLD], bigLoss, noGear)[2]).toEqual(COLD);
+  expect(afterHand(all, [COLD, COLD, cold(5)], bigLoss, noGear)[2]).toEqual(cold(4));
   // the hero sits in seat 0 with no profile, so the biggest loss at the table leaves him cold
-  expect(afterHand([undefined, moody(1), moody(1)], [0, 0, 0], bigLoss)[0]).toBe(0);
+  expect(afterHand([undefined, moody(1), moody(1)], [COLD, COLD, COLD], bigLoss, noGear)[0]).toEqual(COLD);
 });
 
-test("inMood is the profile itself when cold, and looser, angrier and faster when hot", () => {
-  expect(inMood(mel, 0)).toBe(mel);
+/** Always draws under any whim: for the gear-entry tests, where the rng must say yes. */
+const alwaysDraws: Rng = { next: () => 0, int: () => 0 };
+/** Never draws: the complement, for asserting a gear does not start. */
+const neverDraws: Rng = { next: () => 1, int: () => 0 };
+
+test("a cold seat with whim starts a gear at whim * GEAR, direction drawn at random, length TILT_HANDS", () => {
+  const whimmy = validateProfile({ id: "whimmy", looseness: 0.5, aggression: 0.5, bluff: 0, stickiness: 0.5, pace: 0.5, position: 0, tilt: 0, attentiveness: 0, whim: 0.2 });
+  const next = afterHand([whimmy], [COLD], smallLoss, alwaysDraws);
+  expect(next[0]).toEqual({ tilt: 0, gear: TILT_HANDS });
+  expect(afterHand([whimmy], [COLD], smallLoss, neverDraws)[0]).toEqual(COLD);
+});
+
+test("a running tilt or gear is not eligible to start a new gear, whatever whim draws", () => {
+  const whimmy = validateProfile({ id: "whimmy", looseness: 0.5, aggression: 0.5, bluff: 0, stickiness: 0.5, pace: 0.5, position: 0, tilt: 0, attentiveness: 0, whim: 1 });
+  expect(afterHand([whimmy], [cold(3)], smallLoss, alwaysDraws)[0]).toEqual(cold(2));
+  expect(afterHand([whimmy], [{ tilt: 0, gear: 3 }], smallLoss, alwaysDraws)[0]).toEqual({ tilt: 0, gear: 2 });
+  expect(afterHand([whimmy], [{ tilt: 0, gear: -3 }], smallLoss, alwaysDraws)[0]).toEqual({ tilt: 0, gear: -2 });
+});
+
+test("tilt overrides a running gear, which keeps counting down underneath and resumes when tilt ends", () => {
+  const half = moody(0.5); // 3 hands of tilt per TILT_HANDS * 0.5
+  const onTiltAndGear = afterHand([half], [{ tilt: 0, gear: 4 }], bigLoss, noGear);
+  expect(onTiltAndGear[0]).toEqual({ tilt: 3, gear: 3 });
+  expect(inMood(half, onTiltAndGear[0] as Mood).looseness).toBeCloseTo(half.looseness + TILT_SHIFT * half.tilt, 10);
+});
+
+test("inMood is the profile itself when cold, and looser, angrier and faster on tilt", () => {
+  expect(inMood(mel, COLD)).toBe(mel);
 
   // tilt 1: both knobs up 0.25 and clamped at one, pace down half of that
-  const hot = inMood(yuki, 1);
+  const hot = inMood(yuki, { tilt: 1, gear: 0 });
   expect(hot.looseness).toBe(1); // 0.95 + 0.25, clamped
   expect(hot.aggression).toBeCloseTo(yuki.aggression + 0.25, 10);
-  expect(inMood({ ...yuki, aggression: 0.9 }, 1).aggression).toBe(1);
+  expect(inMood({ ...yuki, aggression: 0.9 }, { tilt: 1, gear: 0 }).aggression).toBe(1);
   expect(hot.pace).toBeCloseTo(0.075, 10);
 
   // tilt 0.5: up 0.125, pace down 0.0625, and the knobs tilt does not touch are untouched
-  const half = inMood(moody(0.5), 3);
+  const half = inMood(moody(0.5), { tilt: 3, gear: 0 });
   expect(half.looseness).toBeCloseTo(0.625, 10);
   expect(half.aggression).toBeCloseTo(0.625, 10);
   expect(half.pace).toBeCloseTo(0.4375, 10);
@@ -1202,14 +1236,28 @@ test("inMood is the profile itself when cold, and looser, angrier and faster whe
   expect(half.position).toBe(0);
 });
 
-test("a hot profile is still a valid profile at the edges of every knob", () => {
+test("in a gear the same three knobs move by GEAR_SHIFT: loose up, tight down, pace the other way by half", () => {
+  const base = moody(0);
+  const loose = inMood(base, { tilt: 0, gear: 4 });
+  expect(loose.looseness).toBeCloseTo(base.looseness + GEAR_SHIFT, 10);
+  expect(loose.aggression).toBeCloseTo(base.aggression + GEAR_SHIFT, 10);
+  expect(loose.pace).toBeCloseTo(base.pace - GEAR_SHIFT / 2, 10);
+
+  const tight = inMood(base, { tilt: 0, gear: -4 });
+  expect(tight.looseness).toBeCloseTo(base.looseness - GEAR_SHIFT, 10);
+  expect(tight.aggression).toBeCloseTo(base.aggression - GEAR_SHIFT, 10);
+  expect(tight.pace).toBeCloseTo(base.pace + GEAR_SHIFT / 2, 10);
+});
+
+test("a hot profile is still a valid profile at the edges of every knob, on tilt and in a gear", () => {
   for (const looseness of [0, 0.5, 1]) {
     for (const aggression of [0, 0.5, 1]) {
       for (const pace of [0, 0.5, 1]) {
         for (const tilt of [0, 0.5, 1]) {
-          const p = validateProfile({ id: "grid", looseness, aggression, bluff: 0.5, stickiness: 0.5, pace, position: 0.5, tilt, attentiveness: 0 });
-          const hot = inMood(p, 1);
-          expect(validateProfile(hot)).toBe(hot);
+          const p = validateProfile({ id: "grid", looseness, aggression, bluff: 0.5, stickiness: 0.5, pace, position: 0.5, tilt, attentiveness: 0, whim: 0 });
+          expect(validateProfile(inMood(p, { tilt: 1, gear: 0 }))).toEqual(inMood(p, { tilt: 1, gear: 0 }));
+          expect(validateProfile(inMood(p, { tilt: 0, gear: 4 }))).toEqual(inMood(p, { tilt: 0, gear: 4 }));
+          expect(validateProfile(inMood(p, { tilt: 0, gear: -4 }))).toEqual(inMood(p, { tilt: 0, gear: -4 }));
         }
       }
     }
@@ -1229,12 +1277,83 @@ test("a hot Mel plays a hand the cold Mel folds", () => {
   // price a fold is ever offered at.
   const acts = (p: Profile) => decide(p, playerView(limped, 0), seededRng(3)).action.type;
   expect(acts(cold)).toBe("fold");
-  expect(acts(inMood(cold, 1))).toBe("call");
+  expect(acts(inMood(cold, { tilt: 1, gear: 0 }))).toBe("call");
+});
+
+// --- The whim: decide.ts's four plays (docs/bots-design.md section C). A scripted rng, so the exact draw
+// that gates a play is under the test's control; see decide.ts for the draw order each spot relies on. ---
+
+/** Returns each value in order, then repeats the last one. */
+function sequence(values: number[]): Rng {
+  let i = 0;
+  const next = () => values[Math.min(i++, values.length - 1)] as number;
+  return { next, int: (n: number) => Math.floor(next() * n) };
+}
+
+test("play 1, the soft line: a decision within MARGINAL of the bar flips when the draw is below whim, not above", () => {
+  // Ace high on a king-high flop facing a pot-sized bet is 0.333 to be best; at looseness and
+  // stickiness 0.5 the bar is 0.376 (see "the postflop bar is the price" above), 0.043 below it, inside
+  // MARGINAL (0.08): a fold today. The first two rng draws are thinkMs's own (the base jitter and,
+  // since the spot is marginal, the tank; both unconditional on whim), the third is play 1's roll on the bar band.
+  const dear = heads("Ah 4d", "b650");
+  const soft = validateProfile({ id: "soft", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0.3 });
+  expect(decide(soft, dear, sequence([0.9, 0.1])).action.type).toBe("call"); // 0.1 < whim 0.3: flips
+  expect(decide(soft, dear, sequence([0.9, 0.9])).action.type).toBe("fold"); // 0.9 >= whim 0.3: does not
+});
+
+test("play 1 never flips a clear fold, whatever whim draws", () => {
+  // 3-4 offsuit on the same board and bet is strength 0, nowhere near the 0.376 bar: outside MARGINAL,
+  // so play 1's own gate never even reaches the rng, whatever it would have drawn.
+  const clear = heads("3h 4s", "b650");
+  const reckless = validateProfile({ id: "reckless", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 1 });
+  expect(decide(reckless, clear, sequence([0, 0, 0])).action.type).toBe("fold");
+});
+
+test("play 2, the bluff-raise: fires under its gates at whim * bluff * bluffScaleOf, and a cap refusal stays a fold", () => {
+  // Heads up on the flop (one live opponent, canBluff's own gate), 3-4 offsuit is strength 0 and well
+  // below the bar: a fold today. thinkMs's own draw is not marginal here (draw 1), so the next draw is
+  // play 2's own roll; attentiveness 0 keeps bluffScaleOf at 1, so the threshold is whim * bluff.
+  const clear = heads("3h 4s", "b650");
+  const bluffer = validateProfile({ id: "bluffer", looseness: 0.5, aggression: 0, bluff: 0.8, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0.5 });
+  expect(decide(bluffer, clear, sequence([0.9, 0.1])).action.type).toBe("raise"); // 0.1 < 0.5 * 0.8 = 0.4
+  expect(decide(bluffer, clear, sequence([0.9, 0.5])).action.type).toBe("fold"); // 0.5 >= 0.4: stays a fold
+  expect(decide({ ...bluffer, whim: 0 }, clear, sequence([0, 0])).action.type).toBe("fold"); // whim 0 never fires
+
+  // Same hand, a shallower stack (capped()'s spot): the raise target crosses the stack cap, so the
+  // block's own breaksStackCap check refuses it and the decision falls through to the fold it would
+  // have been anyway, not to the call or check the cap-refusal path takes elsewhere.
+  const shallowCapped = capped("3h 4s", 15_000, "r5000", "b2500");
+  const view = playerView(shallowCapped, 0);
+  expect(decide(bluffer, view, sequence([0.9, 0.1])).action.type).toBe("fold");
+});
+
+test("play 3, the whim open: fires only unopened, within 2 * MARGINAL of the bar, and not under 20 big blinds or from a free check", () => {
+  // K-Jo (seven Chen points, strength 0.3503) UTG, six-handed, unopened. At looseness 0.03 the bar
+  // sits 0.087 above the hand, outside MARGINAL (so play 1 never touches this spot) but inside
+  // 2 * MARGINAL (0.16): a fold today. thinkMs is not marginal here either, so the second draw is
+  // play 3's own roll, at whim * looseness.
+  const kjoHoles = ["Kh Jd", "Ah Ks", "9s 9h", "7c 2d", "5h 4h", "Ts Td"];
+  const opener = validateProfile({ id: "opener", looseness: 0.03, aggression: 0, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0.5 });
+  const utg = playerView(start(new Array(6).fill(15_000), kjoHoles, "", 3), 0);
+  expect(decide(opener, utg, sequence([0.9, 0.01])).action.type).toBe("raise"); // 0.01 < 0.5 * 0.03 = 0.015
+  expect(decide(opener, utg, sequence([0.9, 0.9])).action.type).toBe("fold");
+  expect(decide({ ...opener, whim: 0 }, utg, sequence([0, 0])).action.type).toBe("fold");
+
+  // The same hand, 15 big blinds effective: under DEEP_STACK_BB (20), where an open is a short stack's
+  // shove and not a quirk, so the gate refuses it however the rng draws.
+  const shallow = playerView(start(new Array(6).fill(1_500), kjoHoles, "", 3), 0);
+  expect(decide(opener, shallow, sequence([0.9, 0.01])).action.type).toBe("fold");
+
+  // The same hand from the big blind with everyone else folded or limped to it: checking is free, so
+  // play 3 does not turn that check into a raise.
+  const bbFree = playerView(play(start(new Array(6).fill(15_000), kjoHoles, "", 3), "f", "f", "f", "f", "c"), 5);
+  expect(bbFree.legal.check).toBe(true);
+  expect(decide(opener, bbFree, sequence([0.9, 0.01])).action.type).toBe("check");
 });
 
 test("every profile knob is validated", () => {
-  expect([...PROFILE_KNOBS]).toEqual(["looseness", "aggression", "bluff", "stickiness", "pace", "position", "tilt", "attentiveness"]);
-  const ok = { id: "b", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0.5, position: 0.5, tilt: 0.5, attentiveness: 0.5 };
+  expect([...PROFILE_KNOBS]).toEqual(["looseness", "aggression", "bluff", "stickiness", "pace", "position", "tilt", "attentiveness", "whim"]);
+  const ok = { id: "b", looseness: 0.5, aggression: 0.5, bluff: 0.5, stickiness: 0.5, pace: 0.5, position: 0.5, tilt: 0.5, attentiveness: 0.5, whim: 0 };
   expect(validateProfile(ok)).toBe(ok);
   for (const knob of PROFILE_KNOBS) {
     expect(() => validateProfile({ ...ok, [knob]: 1.2 })).toThrow(knob);
@@ -1307,7 +1426,7 @@ test("rule 2: a heads-up small blind opens a hand the six-handed bar folds", () 
 });
 
 test("rule 3: a 10 big blind preflop raise is all in, and a 30 big blind one is not", () => {
-  const maniac = validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 0, stickiness: 1, pace: 0, position: 0, tilt: 0, attentiveness: 0 });
+  const maniac = validateProfile({ id: "maniac", looseness: 1, aggression: 1, bluff: 0, stickiness: 1, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 });
   const open = (bb: number) => {
     const stack = bb * 100;
     const s = start([stack, stack, stack], ["As Ad", "Kh Qh", "7s 2c"]);

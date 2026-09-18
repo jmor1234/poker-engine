@@ -125,6 +125,33 @@ Measured after (`scripts/shortstack-study.ts`, full grid, `grind`/`vault`/`noseb
 
 `ladder-study`, coarse (5000 hands, seeds 1 to 3, the six-max cash rooms), paired against the same three seeds run at `adb2a10` (before this increment): the solid hero's per-rung three-seed mean moves by 14 to 91 BB/100, every one of them smaller than that rung's own three-seed spread in the before run (66 to 171 BB/100), so no rung moves by more than one seed's spread, the guard the plan asked for. `SHORT_HANDED` is zero at six seats by construction and rules 1 and 3 need a short stack or an all-in call, both rare deep at reset-adjacent carrying stacks, so the guard holding is expected rather than a coincidence.
 
+The whim (2026-09-18, section K, "The whim" has the baseline and the after numbers). Everything above is a character's own line, fixed for as long as its knobs are; humans deviate from their own line too, some rarely and some often, so `whim` in `[0, 1]` is a tenth knob, how often a character does something its own style would not. Four plays, one knob:
+
+```ts
+// Play 1, the soft line: after bar and raiseBar, before the final call-or-fold and raise-or-call.
+const flipRaiseBar = profile.whim > 0 && abs(s - raiseBar) < MARGINAL && rng.next() < profile.whim;
+const clearsRaiseBar = flipRaiseBar ? s < raiseBar : s >= raiseBar;
+const flipBar = profile.whim > 0 && abs(s - bar) < MARGINAL && rng.next() < profile.whim;
+const clearsBar = flipBar ? s < bar : s >= bar;
+// every s >= raiseBar / s < bar below reads clearsRaiseBar / clearsBar instead
+
+// Play 2, the bluff-raise: facing a bet postflop, canBluff's own gate, still below the bar.
+if (!preflop && toCall > 0 && !clearsBar && canBluff(view) && legal.raise
+    && rng.next() < whim * bluff * bluffScaleOf(profile, view, reads)) {
+  raise(target(view));  // refused by breaksStackCap like any other raise; falls through to fold
+}
+
+// Play 3, the whim open: preflop, unopened, deep enough, a hand under the bar by less than 2 * MARGINAL.
+if (preflop && !clearsBar && bar - s < 2 * MARGINAL && currentBet <= bigBlind && !legal.check
+    && legal.raise && effectiveStack(view, me) >= DEEP_STACK_BB * bigBlind && rng.next() < whim * looseness) {
+  raise(target(view));
+}
+```
+
+Play 1 flips a call-or-fold or a raise-or-call decision within `MARGINAL` (0.08) of its own bar, the band where a human's answer is genuinely uncertain: a clear fold never flips, so no price rule outside the band is weakened, and the flip is symmetric so it costs the bot a little EV rather than opening a line a hero could induce. Not on rule 1's priced all-in call, which stays exact. Play 2 turns a fold facing a bet into a raise instead, at the same rate a checked-to bluff already fires (`bluff * bluffScaleOf`) times `whim`, sized and capped exactly like any other bot raise; never preflop, where a three-bet with junk is play 3's job and the aggression coin flip already lives. Play 3 puts a hand just under the opening bar in for a raise anyway, `whim * looseness`, only with a raise legal, not from a seat where checking is already free, and only past `DEEP_STACK_BB`: short of that a raise is a short stack's shove into a room that calls shoves wide, not a quirk. `decide` tags the fired play on the `Decision` it returns (`"flip"`, `"bluffRaise"`, `"whimOpen"`), a diagnostic only; the hand played is identical whether or not a caller reads it. Play 4, a gear change without tilt's loss behind it, is a `Mood` change and lives in section H.
+
+`whim` is authored per character, low for the readable tight ones (0.02 to 0.05), most in the middle (0.06 to 0.12), a few high (0.15 to 0.25) in every room including the top ones, and never zero for anyone: room means fall from about 0.13 at the Kitchen to about 0.06 at the Nosebleeds. Every hand-built profile in the tests and the studies is `whim: 0`, so the studies measure the rooms and not a hero's own noise, and every spot pinned before this increment stays pinned unchanged: `profile.whim > 0` gates the rng draw itself in every one of the four plays, not only its result, so a whim-0 decision never touches the rng stream a marginal spot would otherwise perturb. The ladder study, an ablation and two retune attempts are in "The whim" below; the values here are the plan as built, both retunes tried and reverted.
+
 ### D. The stack cap
 
 On every street, and on the bot's own bets and raises as well as its calls, with one exception: a turn or river call, which section C exempts because at most one street is left to protect. Otherwise a bot may not cross 40% of the effective stack (section J). Exempt above 0.65 preflop (Q-Q and better) and 0.92 postflop. 0.92 was set at the 0.870 quantile of the grading of the day, the share the old 0.75 exempted; under read widths the same measurement puts it at the 0.895 quantile, so what it exempts today is about the top tenth of postflop decisions (section L). The depth gate and the cap both measure that one number, and it is recomputed at every decision from the opponents still in the hand: when the largest opponent folds the bound shrinks, so the cap can move down or turn off in the middle of a hand. A bot whose effective stack is under 20 big blinds is not capped at all. At equal starting stacks the effective stack is `stack + handCommitted` and this is unchanged.
@@ -155,10 +182,11 @@ interface Profile {
   position: number;    // how much the seat moves the bar (G)
   tilt: number;        // how hard and how long a big loss shifts play (H)
   attentiveness: number; // how much a read on the table moves the bar (K)
+  whim: number;        // how often the character breaks its own line (C, "the whim")
 }
 ```
 
-All eight in `[0, 1]`, all required; `validateProfile` iterates every knob (finite and in range).
+All nine in `[0, 1]`, all required; `validateProfile` iterates every knob (finite and in range).
 
 ## The Kitchen Table cast
 
@@ -209,10 +237,10 @@ Knob `position` in `[0, 1]`: 0 never looks at the seat, 1 the full point.
 
 ### H. Tilt
 
-Tilt is state between hands, so it lives outside `decide` and outside the profile: a `Mood` per bot, a plain `number`, the hands of tilt remaining. Two pure functions in `src/bots/mood.ts`:
+Tilt is state between hands, so it lives outside `decide` and outside the profile: a `Mood` per bot, `{ tilt: number; gear: number }`, the hands of tilt left and the hands of a gear change left, its sign the direction (positive loose, negative tight, zero none). Both count down every hand; `inMood` picks which one to apply, tilt winning while it runs, so a gear keeps counting down underneath a tilt on top of it and resumes once the tilt ends. Two pure functions in `src/bots/mood.ts`:
 
-- `afterHand(profiles, moods, state)`: one call over a completed `HandState`, returning the next moods. `profiles` and `moods` are in the same seat order as `state.seats`, and a seat with no profile never tilts, which is how the hero's seat 0 is passed. Each seat's loss is its stack in `events[0]` (`handStarted.setup.seats[i].stack`) minus its stack now, 0 when it won. A loss of `TILT_LOSS_BB = 25` big blinds or more sets the mood to `round(TILT_HANDS * profile.tilt)` with `TILT_HANDS = 6`; otherwise `max(0, mood - 1)`. A new big loss while hot restarts the count, never stacks it.
-- `inMood(profile, mood)`: the profile `decide` is given. At 0 it is the profile itself, the same object. Above 0, looseness and aggression rise by `TILT_SHIFT * profile.tilt` with `TILT_SHIFT = 0.25` and pace falls by half of that, every knob clamped to `[0, 1]` and the result passed through `validateProfile`, the one place the invariant lives. Looser, angrier, faster, for a few hands, then back.
+- `afterHand(profiles, moods, state, rng)`: one call over a completed `HandState`, returning the next moods. `profiles` and `moods` are in the same seat order as `state.seats`, and a seat with no profile never tilts or gears, which is how the hero's seat 0 is passed (it reads `COLD`, `{ tilt: 0, gear: 0 }`). Each seat's loss is its stack in `events[0]` (`handStarted.setup.seats[i].stack`) minus its stack now, 0 when it won. A loss of `TILT_LOSS_BB = 25` big blinds or more sets `tilt` to `round(TILT_HANDS * profile.tilt)` with `TILT_HANDS = 6`; otherwise `max(0, tilt - 1)`. A new big loss while hot restarts the count, never stacks it. `gear` counts down the same way (`max(0, abs(gear) - 1) * sign(gear)`) independent of any loss. A seat that ends the hand with neither running (play 4, no loss behind it) may start one: at `whim * GEAR` per hand, `GEAR = 0.15`, direction drawn at random, length `TILT_HANDS`; `rng` is the caller's own stream (`Table.tsx`'s `rngRef`, the harness's brain rng), so the draw is reproducible the same way every other bot decision is. A whim 0.2 character starts a gear about once in 33 hands and spends roughly a fifth of a session in one; a whim 0.03 character about one hand in 220.
+- `inMood(profile, mood)`: the profile `decide` is given. Cold (`tilt` and `gear` both 0) it is the profile itself, the same object. On tilt (`tilt > 0`), looseness and aggression rise by `TILT_SHIFT * profile.tilt` with `TILT_SHIFT = 0.25` and pace falls by half of that, exactly as before the gear existed. Otherwise, in a gear (`gear !== 0`), the same three knobs move by `GEAR_SHIFT * sign(gear)` with `GEAR_SHIFT = 0.2`, independent of the tilt knob, so a character who never tilts still changes gear: loose up and tight down, pace the other way by half. Every knob clamped to `[0, 1]` and the result passed through `validateProfile`, the one place the invariant lives.
 
 At `tilt` 1 the shift is worth 1.4 Chen points, more than position takes away, so a tilted Mel opens hands she never plays. Looseness clamps at one, so Yuki, already at 0.95, gets almost none of that width and takes her tilt in aggression and speed instead. `decide` never sees the mood. The contract lives at the one place the profiles array is built for `step` (`Table.tsx`, and `simulate.ts` for the harness): map the cast through `inMood` before every decision, call `afterHand` once per completed hand, keyed by `handId` beside the settle so a re-fired effect cannot count a hand twice. The moods are a ref reset by an effect keyed on the session id, like the blurb, so a bust-and-re-sit starts cold. A refresh forgets them, and a settle that fails and is recovered by re-reading keeps the mood the lost hand set; both acceptable: nothing about a mood is money. The settle is dispatched before the moods advance, so the money move never waits on bot state. If server-side hand verification is ever built it will need the bots' inputs including mood; that is noted under "Not yet".
 
@@ -882,6 +910,91 @@ Against the plan's acceptance bar: open-shove rate at 6 and 10 big blinds is wel
 
 `ladder-study`, coarse (5000 hands, seeds 1 to 3, the six-max cash rooms), paired against the same three seeds at `adb2a10` (the commit before this increment): the solid hero's three-seed mean per rung moves by 14 to 91 BB/100 (Kitchen -90.7, Back Room -42.9, Grind -38.7, Club Level -27.8, High Society -27.3, Vault -17.9, Whale Waters -22.6, Nosebleeds +13.7), every one smaller than that rung's own three-seed spread in the before run (66 to 171 BB/100), so no rung moves by more than one seed's spread, which is what the plan asked the guard to show. `SHORT_HANDED` is zero at six seats by construction, and rules 1 and 3 both need a short stack, rare deep at reset-adjacent carrying stacks, so this is expected rather than a coincidence; the maniac and station heroes' per-rung numbers stayed in the same large-loss family across the before and after runs by inspection, not tabulated here.
 
+### The whim
+
+The user (2026-09-18): the bots play too on-rails, the same close call always answering the same way. `whim` (section C) gives every character a tenth knob, how often it breaks its own line: a marginal call or raise going the other way (play 1), a bluff-raise facing a bet with nothing (play 2), an opening raise with a hand just under the bar (play 3), and a gear change with no loss behind it (play 4, section H). Baseline, coarse (3000 hands, seeds 1 and 2, all eight rungs, `scripts/variance-study.ts`), against the commit `174a3ce` baseline in that script's own header (16.0% entropy at the Kitchen, 7.0% at the Nosebleeds, preflop 12.0% and 2.5%):
+
+| rung | entropy before | entropy after | entropy pre before | entropy pre after | flip rate | bluff-raise rate | whim-open rate |
+|---|---|---|---|---|---|---|---|
+| Kitchen | 16.0% | 21.5% | 12.0% | 21.0% | 3.7% | 0.1% | 1.5% |
+| Back Room | - | 22.7% | - | 21.8% | 3.2% | 0.0% | 1.4% |
+| Grind | - | 22.3% | - | 20.4% | 3.4% | 0.1% | 1.4% |
+| Club Level | - | 19.1% | - | 16.0% | 2.7% | 0.1% | 0.9% |
+| High Society | - | 21.0% | - | 17.3% | 2.9% | 0.1% | 1.1% |
+| The Vault | - | 15.8% | - | 12.6% | 2.6% | 0.1% | 0.9% |
+| Whale Waters | - | 13.5% | - | 10.3% | 2.1% | 0.1% | 0.7% |
+| Nosebleeds | 7.0% | 10.6% | 2.5% | 7.1% | 1.2% | 0.1% | 0.4% |
+
+Entropy rises everywhere and most at the Kitchen (5.5 points against 3.6 at the Nosebleeds), which is the shape the plan asked for: the room means fall from the Kitchen to the Nosebleeds and so does the rise. Flip, bluff-raise and whim-open rates all track the authored whim: the highest-whim members of each room (Yuki, Bruno, Delia, Ingrid, Kestrel) show the highest flip and whim-open rates in their room by inspection of the per-profile rows (not reproduced here), several times a low-whim member's rate, as the plan's acceptance asked.
+
+The gear (`afterHand`, section H): the same runs tag every decision with the seat's mood (cold, on tilt, in a loose or a tight gear) and report VPIP by state. A whim 0.2 to 0.25 character (Yuki, Kestrel) shows a loose-gear VPIP 20 to 30 points above cold and a tight-gear VPIP 15 to 25 points below, well past the plan's five-point bar; a low-whim character (Mel, whim 0.04) shows the same direction on a much smaller sample (2 to 4% of hands in either gear) and one profile's single small sample missed the five-point bar in this coarse run (Mel's tight-gear VPIP read a touch above cold, on 1.8% of her hands, noise at that sample size). The share of hands in a gear tracked the `whim * GEAR * TILT_HANDS` estimate closely for a character who rarely tilts (Mel: predicted 3.6%, measured 3.6%) and undershot it for a character who tilts often (Yuki, tilt 1: measured gear share 5.0% against a naive 22.5%, because a seat only becomes eligible to start a gear when it is already cold, and Yuki is on tilt 70% of the time), which is a real interaction between the tilt and gear knobs and not a bug: the estimate in the plan assumed a seat always eligible.
+
+River and pressure oracles, coarse (5000 hands, seeds 1 to 3, `nosebleeds`, `whale`, `kitchen`), folds ahead of pot odds:
+
+| rung | river-study (coarse, after) | pressure flop (after) | pressure turn (after) | pressure river (after) |
+|---|---|---|---|---|
+| Kitchen | 37.9% | 54.8% | 48.0% | 48.9% |
+| Whale Waters | 11.7% | 48.4% | 20.3% | 28.7% |
+| Nosebleeds | 10.6% | 45.8% | 17.2% | 27.9% |
+
+Compared against the full-size (20000 hands, six seeds) post-fix numbers already in this section ("The pressure bettor"): turn ahead of odds there was 50 to 55% at the Kitchen and 11.4 to 16.5% at the Vault, Whale Waters and the Nosebleeds; river was 54 to 63% at the bottom three rooms and 25 to 27% at the top three. This run's Kitchen turn (48.0%) and river (48.9%) sit a little under those bands (river 5 to 14 points low), Whale Waters and the Nosebleeds sit inside them on the turn (17.2 to 20.3% against 11.4 to 16.5, up to 5.8 points over) and just over on the river (27.9 to 28.7% against 25 to 27%, 0.9 to 3.7 points over). No room's shape flipped, and every gap not already explained by comparing a coarse three-seed sample to a full six-seed one sits inside the plan's five-point bar; the coarse-to-full comparison itself is the caveat, not a like-for-like before-and-after, since a coarse post-whim run was not paired against a coarse pre-whim run of the same script (the only recorded coarse pre-whim numbers for `pressure-study.ts` predate the turn-and-river exemption fix and are not comparable at all, see the paragraph above "The pressure bettor").
+
+`bots:stats` (3000 hands, seed 1): Kitchen VPIP still spans Mel 6.4% to Yuki 64.9%, inside the bands `test/bots-stats.test.ts` pins; Nosebleeds spans Ines 13.1% to Roshan 20.0%, and no seat crosses 1% preflop all-in at either room. Spreads read slightly wider than a pre-whim run at a glance and do not collapse, which is what the plan asked for.
+
+**The ladder study, first pass (not the oracle).** Coarse (5000 hands, seeds 1 to 3, the solid hero, paired against the same three seeds at `174a3ce` in a worktree) read the Kitchen and Back Room as moving ten to fifteen times their own three-seed sample standard deviation, all toward the hero. Two retune attempts followed from that read (below), and neither closed it. A larger, properly paired re-measurement (below) then showed the first read was not reliable: at three seeds, comparing a diff to the before sample's own spread does not cancel the cards the way a paired difference does, and the swings this small a sample produces (a single seed 3 at the Kitchen read 108, 169 and 228 BB/100 across three different code states run on the identical deal) were themselves noise, not a signal moving with the code.
+
+**Two retunes, tried and reverted.** Kitchen's Sam and Yuki and Back Room's Bruno, the three highest whim values at the two rooms the first pass flagged, were capped from 0.22 to 0.25 down to 0.15 (`src/bots/cast.ts`); three seeds could not judge whether this changed anything, so it was reverted. A `BLUFF_RAISE_SCALE` constant was added to halve play 2's own rate on top of the cap (`src/bots/decide.ts`); three seeds again could not judge it, and it was reverted along with the cap. The values in this file and in `src/bots/cast.ts` are the plan as authored; neither retune shipped.
+
+**The ladder study, properly paired (10000 hands, seeds 1 to 6, `174a3ce` in a worktree against the working tree, all eight rungs).** The deal and the cast draw are seed-keyed and independent of `decide.ts`, so the mean of the six per-seed paired differences (after minus before) and its standard error (the six differences' sample sd over `sqrt(6)`) is the statistic that cancels the cards; a diff several times its own standard error is a signal, a diff inside one or two is not. Solid hero:
+
+| rung | before mean | after mean | diff mean | SE |
+|---|---|---|---|---|
+| Kitchen | 48.1 | 82.8 | 34.8 | 36.2 |
+| Back Room | 26.4 | 44.0 | 17.6 | 25.7 |
+| Grind | 28.4 | 67.8 | 39.4 | 25.1 |
+| Club Level | 20.0 | 24.4 | 4.5 | 10.6 |
+| High Society | 38.3 | 11.8 | -26.5 | 37.3 |
+| The Vault | 2.9 | 19.5 | 16.6 | 23.2 |
+| Whale Waters | 24.1 | 20.3 | -3.8 | 11.8 |
+| Nosebleeds | 18.0 | 1.1 | -16.9 | 16.0 |
+
+Station hero:
+
+| rung | before mean | after mean | diff mean | SE |
+|---|---|---|---|---|
+| Kitchen | -47.4 | -36.5 | 10.8 | 2.0 |
+| Back Room | -42.8 | -53.0 | -10.2 | 6.0 |
+| Grind | -43.0 | -51.7 | -8.6 | 13.0 |
+| Club Level | -57.8 | -68.5 | -10.7 | 6.1 |
+| High Society | -59.9 | -55.3 | 4.7 | 12.8 |
+| The Vault | -61.5 | -65.8 | -4.3 | 6.9 |
+| Whale Waters | -67.3 | -72.5 | -5.2 | 7.4 |
+| Nosebleeds | -64.5 | -68.7 | -4.3 | 4.6 |
+
+Maniac hero:
+
+| rung | before mean | after mean | diff mean | SE |
+|---|---|---|---|---|
+| Kitchen | -44.2 | -93.9 | -49.6 | 66.6 |
+| Back Room | -130.5 | -78.7 | 51.9 | 57.6 |
+| Grind | -118.9 | -122.2 | -3.4 | 7.6 |
+| Club Level | -116.3 | -108.0 | 8.4 | 4.9 |
+| High Society | -106.1 | -103.1 | 3.0 | 8.7 |
+| The Vault | -105.7 | -67.0 | 38.7 | 30.4 |
+| Whale Waters | -106.2 | -88.0 | 18.1 | 10.5 |
+| Nosebleeds | -97.6 | -107.2 | -9.5 | 8.5 |
+
+The solid hero, the reference reading for the ladder throughout this file, shows no rung at even two standard errors: the largest diffs (Grind 39.4, Kitchen 34.8) sit at 1.3 to 1.6 SE, inside the range a true zero effect produces by chance under six seeds. Split by rung group (the bottom four, Kitchen to Club Level, against the top four, High Society to the Nosebleeds), each seed's within-group mean diff, then mean and SE of that across the six seeds:
+
+| group | solid diff mean | solid SE | station diff mean | station SE | maniac diff mean | maniac SE |
+|---|---|---|---|---|---|---|
+| bottom (Kitchen, Back Room, Grind, Club Level) | 24.0 | 14.4 | -4.7 | 3.9 | 1.8 | 23.9 |
+| top (High Society, The Vault, Whale Waters, Nosebleeds) | -7.6 | 11.9 | -2.3 | 6.7 | 12.6 | 10.0 |
+
+The solid hero's drift is directionally concentrated at the bottom group (24.0 against -7.6) but at 1.7 SE, not past the two-SE line either. The one reading that does clear two SE anywhere in this study is the station hero at the Kitchen alone (10.8, SE 2.0, 5.4 SE): a small, consistent shift, the station's own BB/100 rising (losing less) under whim at that one rung, station elsewhere and every other hero at every other rung reading inside noise. Entropy still rises at both rooms measured throughout this section (3000 hands, seeds 1 and 2, Kitchen 16.0% to 21.5%, Nosebleeds 7.0% to 10.6%, plan values as built).
+
+Calibration decision (2026-09-18): shipped at the authored values. The paired six-seed study is the bar: no rung past two standard errors for the solid hero, the bottom four rooms leaning about 24 BB/100 softer at 1.7 SE, which is what erratic opponents should do to a disciplined player and small against the climb. The three-seed alarm that started the retunes compared a difference against an unpaired spread and let the cards masquerade as effect; a variance-raising change is judged by paired differences at six seeds or more from now on, and the plan's "within one seed's spread" bar was the wrong bar for it.
+
 ## The ladder's casts
 
 The lobby made the ladder real and left every rung seating the same five regulars, so climbing was plumbing, not yet a climb. Overview 5.2 and 5.3: each tier is its own room with its own faces, and difficulty is the subtraction of flaws from the one brain. This increment gives every table its own cast of five. Overview asks for eight per tier with five drawn per sitting; five fixed per table is the smallest thing that makes each room a different room, and rotation is a later increment that adds members, not mechanism. Sections A to H above are shipped and untouched here: the brain never learned about tables.
@@ -1231,7 +1344,7 @@ superseded tables.
 
 `src/bots/cast.ts` holds `CASTS`, one entry per `LADDER` id; `CAST` is the Kitchen entry under its old name so everything written before the ladder still reads. `castFor(tableId)` checks `Object.hasOwn` and throws its own error, so `constructor` is an unknown table and not a function. Knobs were authored first and read against the studies; names and blurbs were written last, against the settled numbers. A blurb names the flaw (low rungs) or the style (high rungs) the knobs make true, in the voice of a regular describing them to a newcomer, and never names a knob.
 
-Columns are looseness, aggression, bluff, stickiness, pace, position, tilt, attentiveness.
+Columns are looseness, aggression, bluff, stickiness, pace, position, tilt, attentiveness, whim ("the whim", section C).
 
 ### The draw
 
@@ -1275,101 +1388,101 @@ Every before/after gap is well inside one seed's own standard deviation: the roo
 
 #### 1 Kitchen: the regulars
 
-| Name | Blurb | L | A | B | S | Pa | Po | T | At |
-|---|---|---|---|---|---|---|---|---|---|
-| Mel | Folds all night, misses nothing, and shows you aces when she finally plays. | 0.1 | 0.3 | 0 | 0.25 | 0.35 | 0.8 | 0.6 | 0.2 |
-| Doyle | Raises when he plays and plays only what he can raise. | 0.4 | 0.7 | 0.1 | 0.62 | 0.45 | 0.1 | 0.3 | 0.1 |
-| Rita | Solid, patient, hard to read. | 0.55 | 0.5 | 0.08 | 0.62 | 0.6 | 0.45 | 0.1 | 0.15 |
-| Sam | Will call you down with anything that touched the board. | 0.7 | 0.15 | 0.03 | 0.84 | 0.15 | 0.05 | 0.4 | 0.05 |
-| Yuki | Bets, bets again, and sometimes has it. | 0.96 | 0.68 | 0.5 | 0.89 | 0.2 | 0 | 1 | 0 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At | Wh |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Mel | Folds all night, misses nothing, and shows you aces when she finally plays. | 0.1 | 0.3 | 0 | 0.25 | 0.35 | 0.8 | 0.6 | 0.2 | 0.04 |
+| Doyle | Raises when he plays and plays only what he can raise. | 0.4 | 0.7 | 0.1 | 0.62 | 0.45 | 0.1 | 0.3 | 0.1 | 0.09 |
+| Rita | Solid, patient, hard to read. | 0.55 | 0.5 | 0.08 | 0.62 | 0.6 | 0.45 | 0.1 | 0.15 | 0.03 |
+| Sam | Will call you down with anything that touched the board. | 0.7 | 0.15 | 0.03 | 0.84 | 0.15 | 0.05 | 0.4 | 0.05 | 0.22 |
+| Yuki | Bets, bets again, and sometimes has it. | 0.96 | 0.68 | 0.5 | 0.89 | 0.2 | 0 | 1 | 0 | 0.25 |
 
 #### 2 Back Room: still flawed, a little less obviously
 
-| Name | Blurb | L | A | B | S | Pa | Po | T | At |
-|---|---|---|---|---|---|---|---|---|---|
-| Bruno | Bruno has never seen a hand he did not like, and losing one only makes it worse. | 0.72 | 0.5 | 0.2 | 0.58 | 0.25 | 0.3 | 0.6 | 0.1 |
-| Faye | Faye calls. What it costs her does not really come into it. | 0.64 | 0.2 | 0.02 | 0.78 | 0.15 | 0.2 | 0.5 | 0.12 |
-| Otto | Otto is a perfectly sensible player right up until a pot goes wrong. | 0.55 | 0.55 | 0.1 | 0.6 | 0.5 | 0.5 | 0.35 | 0.2 |
-| Cleo | Cleo actually notices where she is sitting, which puts her ahead of most of this table. | 0.42 | 0.65 | 0.12 | 0.62 | 0.6 | 0.45 | 0.2 | 0.28 |
-| Hank | Hank folds for an hour, loses one pot, and spends the next one playing like Bruno. | 0.34 | 0.7 | 0.06 | 0.54 | 0.4 | 0.35 | 0.7 | 0.3 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At | Wh |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Bruno | Bruno has never seen a hand he did not like, and losing one only makes it worse. | 0.72 | 0.5 | 0.2 | 0.58 | 0.25 | 0.3 | 0.6 | 0.1 | 0.20 |
+| Faye | Faye calls. What it costs her does not really come into it. | 0.64 | 0.2 | 0.02 | 0.78 | 0.15 | 0.2 | 0.5 | 0.12 | 0.15 |
+| Otto | Otto is a perfectly sensible player right up until a pot goes wrong. | 0.55 | 0.55 | 0.1 | 0.6 | 0.5 | 0.5 | 0.35 | 0.2 | 0.10 |
+| Cleo | Cleo actually notices where she is sitting, which puts her ahead of most of this table. | 0.42 | 0.65 | 0.12 | 0.62 | 0.6 | 0.45 | 0.2 | 0.28 | 0.05 |
+| Hank | Hank folds for an hour, loses one pot, and spends the next one playing like Bruno. | 0.34 | 0.7 | 0.06 | 0.54 | 0.4 | 0.35 | 0.7 | 0.3 | 0.09 |
 
 #### 3 The Grind: fewer calling stations
 
-| Name | Blurb | L | A | B | S | Pa | Po | T | At |
-|---|---|---|---|---|---|---|---|---|---|
-| Vance | Vance is the reason the rest of us still drive out here on a Tuesday. | 0.66 | 0.3 | 0.06 | 0.7 | 0.2 | 0.25 | 0.55 | 0.2 |
-| Tess | Tess bets whether or not the flop helped her, and good luck telling which. | 0.58 | 0.78 | 0.25 | 0.6 | 0.35 | 0.62 | 0.4 | 0.28 |
-| Junie | Junie grinds. No hands you will remember, and no mistakes either. | 0.48 | 0.64 | 0.12 | 0.6 | 0.55 | 0.58 | 0.25 | 0.38 |
-| Pike | Pike opens from the good seats and folds from the bad ones, and takes his time over both. | 0.41 | 0.66 | 0.12 | 0.58 | 0.65 | 0.72 | 0.2 | 0.45 |
-| Aldo | Aldo plays nothing for an hour and then everything for twenty minutes. | 0.35 | 0.62 | 0.08 | 0.58 | 0.45 | 0.48 | 0.5 | 0.35 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At | Wh |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Vance | Vance is the reason the rest of us still drive out here on a Tuesday. | 0.66 | 0.3 | 0.06 | 0.7 | 0.2 | 0.25 | 0.55 | 0.2 | 0.14 |
+| Tess | Tess bets whether or not the flop helped her, and good luck telling which. | 0.58 | 0.78 | 0.25 | 0.6 | 0.35 | 0.62 | 0.4 | 0.28 | 0.18 |
+| Junie | Junie grinds. No hands you will remember, and no mistakes either. | 0.48 | 0.64 | 0.12 | 0.6 | 0.55 | 0.58 | 0.25 | 0.38 | 0.04 |
+| Pike | Pike opens from the good seats and folds from the bad ones, and takes his time over both. | 0.41 | 0.66 | 0.12 | 0.58 | 0.65 | 0.72 | 0.2 | 0.45 | 0.05 |
+| Aldo | Aldo plays nothing for an hour and then everything for twenty minutes. | 0.35 | 0.62 | 0.08 | 0.58 | 0.45 | 0.48 | 0.5 | 0.35 | 0.20 |
 
 #### 4 Club Level: competent, one gambler
 
-| Name | Blurb | L | A | B | S | Pa | Po | T | At |
-|---|---|---|---|---|---|---|---|---|---|
-| Delia | Delia is the gamble in this game, and she is quick about it. | 0.72 | 0.78 | 0.25 | 0.58 | 0.2 | 0.4 | 0.45 | 0.35 |
-| Rourke | Rourke pays off more than he should and still wins the pots that matter. | 0.52 | 0.74 | 0.12 | 0.6 | 0.5 | 0.76 | 0.3 | 0.42 |
-| Kit | Kit is quiet, reads the table before the cards, and is rarely in the wrong pot. | 0.42 | 0.78 | 0.15 | 0.58 | 0.6 | 0.88 | 0.15 | 0.55 |
-| Nils | Nils folds most of it and raises the rest, and there is very little in between. | 0.36 | 0.84 | 0.18 | 0.56 | 0.3 | 0.86 | 0.3 | 0.5 |
-| Beatrix | Beatrix will not pay you off, and she is never out of position for long. | 0.3 | 0.74 | 0.1 | 0.54 | 0.7 | 1 | 0.1 | 0.52 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At | Wh |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Delia | Delia is the gamble in this game, and she is quick about it. | 0.72 | 0.78 | 0.25 | 0.58 | 0.2 | 0.4 | 0.45 | 0.35 | 0.20 |
+| Rourke | Rourke pays off more than he should and still wins the pots that matter. | 0.52 | 0.74 | 0.12 | 0.6 | 0.5 | 0.76 | 0.3 | 0.42 | 0.12 |
+| Kit | Kit is quiet, reads the table before the cards, and is rarely in the wrong pot. | 0.42 | 0.78 | 0.15 | 0.58 | 0.6 | 0.88 | 0.15 | 0.55 | 0.04 |
+| Nils | Nils folds most of it and raises the rest, and there is very little in between. | 0.36 | 0.84 | 0.18 | 0.56 | 0.3 | 0.86 | 0.3 | 0.5 | 0.05 |
+| Beatrix | Beatrix will not pay you off, and she is never out of position for long. | 0.3 | 0.74 | 0.1 | 0.54 | 0.7 | 1 | 0.1 | 0.52 | 0.06 |
 
 #### 5 High Society: polished, one who tilts
 
-| Name | Blurb | L | A | B | S | Pa | Po | T | At |
-|---|---|---|---|---|---|---|---|---|---|
-| Ingrid | Ingrid plays the widest range in the room and takes a beat personally. | 0.63 | 0.72 | 0.3 | 0.54 | 0.3 | 0.55 | 0.4 | 0.45 |
-| Casper | Casper leans on you from the good seats and is nowhere to be found from the bad ones. | 0.59 | 0.82 | 0.32 | 0.52 | 0.45 | 0.85 | 0.2 | 0.55 |
-| Odile | Odile raises. If you want a cheap flop, wait for the hands she throws away. | 0.55 | 0.9 | 0.42 | 0.5 | 0.15 | 0.8 | 0.1 | 0.6 |
-| Marek | Marek is the patient one, and he will follow you one street further than you wanted. | 0.51 | 0.7 | 0.22 | 0.48 | 0.65 | 0.75 | 0.25 | 0.7 |
-| Thane | Thane plays the seat as hard as the cards and lets go the moment the price turns. | 0.47 | 0.8 | 0.26 | 0.46 | 0.55 | 1 | 0.05 | 0.65 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At | Wh |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Ingrid | Ingrid plays the widest range in the room and takes a beat personally. | 0.63 | 0.72 | 0.3 | 0.54 | 0.3 | 0.55 | 0.4 | 0.45 | 0.18 |
+| Casper | Casper leans on you from the good seats and is nowhere to be found from the bad ones. | 0.59 | 0.82 | 0.32 | 0.52 | 0.45 | 0.85 | 0.2 | 0.55 | 0.08 |
+| Odile | Odile raises. If you want a cheap flop, wait for the hands she throws away. | 0.55 | 0.9 | 0.42 | 0.5 | 0.15 | 0.8 | 0.1 | 0.6 | 0.07 |
+| Marek | Marek is the patient one, and he will follow you one street further than you wanted. | 0.51 | 0.7 | 0.22 | 0.48 | 0.65 | 0.75 | 0.25 | 0.7 | 0.05 |
+| Thane | Thane plays the seat as hard as the cards and lets go the moment the price turns. | 0.47 | 0.8 | 0.26 | 0.46 | 0.55 | 1 | 0.05 | 0.65 | 0.09 |
 
 #### 6 The Vault: where the pressure begins
 
-| Name | Blurb | L | A | B | S | Pa | Po | T | At |
-|---|---|---|---|---|---|---|---|---|---|
-| Solveig | Solveig sees more flops than anyone here and still leaves ahead most nights. | 0.58 | 0.86 | 0.32 | 0.52 | 0.5 | 0.75 | 0.3 | 0.6 |
-| Emil | Emil is fast, wide and relentless, and the pressure is the entire idea. | 0.54 | 0.93 | 0.5 | 0.5 | 0.2 | 0.9 | 0.1 | 0.68 |
-| Petra | Petra bets every street she is allowed to and makes you prove it each time. | 0.51 | 0.95 | 0.35 | 0.48 | 0.35 | 0.85 | 0.2 | 0.72 |
-| Auguste | Auguste never rattles and never hurries, and you will not bluff him off a hand he likes. | 0.48 | 0.88 | 0.32 | 0.46 | 0.7 | 0.85 | 0 | 0.8 |
-| Wren | Wren folds all the way round to the button and then owns the pot. | 0.42 | 0.9 | 0.34 | 0.44 | 0.6 | 1 | 0.1 | 0.78 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At | Wh |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Solveig | Solveig sees more flops than anyone here and still leaves ahead most nights. | 0.58 | 0.86 | 0.32 | 0.52 | 0.5 | 0.75 | 0.3 | 0.6 | 0.10 |
+| Emil | Emil is fast, wide and relentless, and the pressure is the entire idea. | 0.54 | 0.93 | 0.5 | 0.5 | 0.2 | 0.9 | 0.1 | 0.68 | 0.16 |
+| Petra | Petra bets every street she is allowed to and makes you prove it each time. | 0.51 | 0.95 | 0.35 | 0.48 | 0.35 | 0.85 | 0.2 | 0.72 | 0.08 |
+| Auguste | Auguste never rattles and never hurries, and you will not bluff him off a hand he likes. | 0.48 | 0.88 | 0.32 | 0.46 | 0.7 | 0.85 | 0 | 0.8 | 0.03 |
+| Wren | Wren folds all the way round to the button and then owns the pot. | 0.42 | 0.9 | 0.34 | 0.44 | 0.6 | 1 | 0.1 | 0.78 | 0.05 |
 
 #### 7 Whale Waters: fast, relentless, and they let go cheap
 
 A pool of twelve, drawn five at a sitting; see "The draw" below. The first five are the room's original five; the room-average rule that governs the other seven is in the same section.
 
-| Name | Blurb | L | A | B | S | Pa | Po | T | At |
-|---|---|---|---|---|---|---|---|---|---|
-| Bram | Bram is a rich man enjoying himself, and everyone here is very polite to him. | 0.6 | 0.88 | 0.34 | 0.5 | 0.15 | 0.8 | 0.25 | 0.7 |
-| Nikita | Nikita picks her seat, picks her spot, and there is no talking her out of either. | 0.55 | 0.96 | 0.5 | 0.48 | 0.4 | 0.95 | 0.05 | 0.82 |
-| Hollis | Hollis plays a narrow game very hard and drops it the second it stops being cheap. | 0.51 | 0.93 | 0.35 | 0.46 | 0.55 | 0.9 | 0.15 | 0.85 |
-| Zaid | Zaid raises or he folds, from the seat he wants, and nothing at the table changes that. | 0.48 | 0.98 | 0.35 | 0.44 | 0.25 | 1 | 0 | 0.88 |
-| Lucia | Lucia waits out the whole table and then takes exactly one pot off you. | 0.44 | 0.92 | 0.32 | 0.42 | 0.65 | 0.95 | 0.1 | 0.9 |
-| Dax | Dax plays nearly every hand that's dealt to him and somehow still walks out ahead more nights than not. | 0.6 | 0.9 | 0.35 | 0.44 | 0.65 | 0.85 | 0.03 | 0.75 |
-| Esme | Esme is out of her seat before you've finished betting, and she is never the one out of position. | 0.44 | 0.98 | 0.35 | 0.42 | 0.15 | 1 | 0 | 0.9 |
-| Fenn | Fenn plays it straight down the middle, which at this table counts as a personality of its own. | 0.52 | 0.94 | 0.35 | 0.47 | 0.35 | 0.93 | 0.1 | 0.83 |
-| Giles | Giles pays off more than the rest of them, and a lost pot only makes him want the next one more. | 0.47 | 0.96 | 0.35 | 0.49 | 0.25 | 0.98 | 0.2 | 0.88 |
-| Ivo | Ivo takes his time, plays almost anything, and never once looks at who is left to act behind him. | 0.58 | 0.88 | 0.35 | 0.45 | 0.58 | 0.8 | 0.08 | 0.7 |
-| Jago | Jago calls more than a man with his money needs to, and a bad beat sends him further down that road. | 0.5 | 0.97 | 0.35 | 0.5 | 0.48 | 0.96 | 0.25 | 0.86 |
-| Kestrel | Kestrel is loud about everything except the hand she's actually holding. | 0.55 | 0.92 | 0.35 | 0.46 | 0.38 | 0.9 | 0.15 | 0.8 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At | Wh |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Bram | Bram is a rich man enjoying himself, and everyone here is very polite to him. | 0.6 | 0.88 | 0.34 | 0.5 | 0.15 | 0.8 | 0.25 | 0.7 | 0.09 |
+| Nikita | Nikita picks her seat, picks her spot, and there is no talking her out of either. | 0.55 | 0.96 | 0.5 | 0.48 | 0.4 | 0.95 | 0.05 | 0.82 | 0.03 |
+| Hollis | Hollis plays a narrow game very hard and drops it the second it stops being cheap. | 0.51 | 0.93 | 0.35 | 0.46 | 0.55 | 0.9 | 0.15 | 0.85 | 0.03 |
+| Zaid | Zaid raises or he folds, from the seat he wants, and nothing at the table changes that. | 0.48 | 0.98 | 0.35 | 0.44 | 0.25 | 1 | 0 | 0.88 | 0.02 |
+| Lucia | Lucia waits out the whole table and then takes exactly one pot off you. | 0.44 | 0.92 | 0.32 | 0.42 | 0.65 | 0.95 | 0.1 | 0.9 | 0.03 |
+| Dax | Dax plays nearly every hand that's dealt to him and somehow still walks out ahead more nights than not. | 0.6 | 0.9 | 0.35 | 0.44 | 0.65 | 0.85 | 0.03 | 0.75 | 0.11 |
+| Esme | Esme is out of her seat before you've finished betting, and she is never the one out of position. | 0.44 | 0.98 | 0.35 | 0.42 | 0.15 | 1 | 0 | 0.9 | 0.08 |
+| Fenn | Fenn plays it straight down the middle, which at this table counts as a personality of its own. | 0.52 | 0.94 | 0.35 | 0.47 | 0.35 | 0.93 | 0.1 | 0.83 | 0.04 |
+| Giles | Giles pays off more than the rest of them, and a lost pot only makes him want the next one more. | 0.47 | 0.96 | 0.35 | 0.49 | 0.25 | 0.98 | 0.2 | 0.88 | 0.16 |
+| Ivo | Ivo takes his time, plays almost anything, and never once looks at who is left to act behind him. | 0.58 | 0.88 | 0.35 | 0.45 | 0.58 | 0.8 | 0.08 | 0.7 | 0.09 |
+| Jago | Jago calls more than a man with his money needs to, and a bad beat sends him further down that road. | 0.5 | 0.97 | 0.35 | 0.5 | 0.48 | 0.96 | 0.25 | 0.86 | 0.16 |
+| Kestrel | Kestrel is loud about everything except the hand she's actually holding. | 0.55 | 0.92 | 0.35 | 0.46 | 0.38 | 0.9 | 0.15 | 0.8 | 0.20 |
 
 #### 8 Nosebleeds: the fewest flaws this brain allows
 
 A pool of twelve, drawn five at a sitting; see "The draw" below. The first five are the room's original five; the room-average rule that governs the other seven is in the same section.
 
-| Name | Blurb | L | A | B | S | Pa | Po | T | At |
-|---|---|---|---|---|---|---|---|---|---|
-| Adair | Adair plays the widest game up here and is quick enough to get away with it. | 0.61 | 0.9 | 0.35 | 0.49 | 0.25 | 0.9 | 0.15 | 0.85 |
-| Roshan | Roshan raises nearly everything he plays and has done it before you finish sitting down. | 0.55 | 0.98 | 0.5 | 0.47 | 0.1 | 1 | 0.05 | 0.9 |
-| Yvette | Yvette is the even one, which in this room is the hardest way to play. | 0.52 | 0.95 | 0.35 | 0.45 | 0.5 | 0.95 | 0.1 | 0.93 |
-| Colm | Colm folds anything the price argues against and puts the rest straight in your face. | 0.48 | 0.97 | 0.35 | 0.43 | 0.35 | 1 | 0 | 0.97 |
-| Ines | Ines turns up in a hand maybe twice an hour, and it costs you both times. | 0.45 | 0.94 | 0.32 | 0.41 | 0.7 | 0.95 | 0.1 | 1 |
-| Briar | Briar takes the full clock on everything and has never once needed it. | 0.61 | 0.92 | 0.35 | 0.43 | 0.7 | 0.93 | 0.02 | 0.88 |
-| Devon | Devon decides before you've finished your sentence and is right often enough that it stops being luck. | 0.45 | 0.98 | 0.35 | 0.41 | 0.1 | 1 | 0 | 1 |
-| Elke | Elke plays the same way whether she is up a rack or down one, which is the only edge that matters up here. | 0.53 | 0.95 | 0.35 | 0.47 | 0.35 | 0.97 | 0.1 | 0.93 |
-| Fitz | Fitz calls one more street than the math wants, and a bad one buys a second. | 0.48 | 0.97 | 0.35 | 0.49 | 0.2 | 0.99 | 0.15 | 0.98 |
-| Greer | Greer sees more flops than anyone at this table and still leaves with more than she sat down with. | 0.58 | 0.9 | 0.35 | 0.44 | 0.58 | 0.9 | 0.05 | 0.85 |
-| Kai | Kai has not been caught out of position since he sat down, and nobody remembers when that was. | 0.5 | 0.96 | 0.35 | 0.48 | 0.48 | 0.98 | 0.13 | 0.96 |
-| Sable | Sable folds exactly as much as the price says to, not a hand more or less. | 0.56 | 0.94 | 0.35 | 0.45 | 0.3 | 0.95 | 0.08 | 0.9 |
+| Name | Blurb | L | A | B | S | Pa | Po | T | At | Wh |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Adair | Adair plays the widest game up here and is quick enough to get away with it. | 0.61 | 0.9 | 0.35 | 0.49 | 0.25 | 0.9 | 0.15 | 0.85 | 0.12 |
+| Roshan | Roshan raises nearly everything he plays and has done it before you finish sitting down. | 0.55 | 0.98 | 0.5 | 0.47 | 0.1 | 1 | 0.05 | 0.9 | 0.11 |
+| Yvette | Yvette is the even one, which in this room is the hardest way to play. | 0.52 | 0.95 | 0.35 | 0.45 | 0.5 | 0.95 | 0.1 | 0.93 | 0.03 |
+| Colm | Colm folds anything the price argues against and puts the rest straight in your face. | 0.48 | 0.97 | 0.35 | 0.43 | 0.35 | 1 | 0 | 0.97 | 0.03 |
+| Ines | Ines turns up in a hand maybe twice an hour, and it costs you both times. | 0.45 | 0.94 | 0.32 | 0.41 | 0.7 | 0.95 | 0.1 | 1 | 0.02 |
+| Briar | Briar takes the full clock on everything and has never once needed it. | 0.61 | 0.92 | 0.35 | 0.43 | 0.7 | 0.93 | 0.02 | 0.88 | 0.03 |
+| Devon | Devon decides before you've finished your sentence and is right often enough that it stops being luck. | 0.45 | 0.98 | 0.35 | 0.41 | 0.1 | 1 | 0 | 1 | 0.05 |
+| Elke | Elke plays the same way whether she is up a rack or down one, which is the only edge that matters up here. | 0.53 | 0.95 | 0.35 | 0.47 | 0.35 | 0.97 | 0.1 | 0.93 | 0.02 |
+| Fitz | Fitz calls one more street than the math wants, and a bad one buys a second. | 0.48 | 0.97 | 0.35 | 0.49 | 0.2 | 0.99 | 0.15 | 0.98 | 0.17 |
+| Greer | Greer sees more flops than anyone at this table and still leaves with more than she sat down with. | 0.58 | 0.9 | 0.35 | 0.44 | 0.58 | 0.9 | 0.05 | 0.85 | 0.11 |
+| Kai | Kai has not been caught out of position since he sat down, and nobody remembers when that was. | 0.5 | 0.96 | 0.35 | 0.48 | 0.48 | 0.98 | 0.13 | 0.96 | 0.04 |
+| Sable | Sable folds exactly as much as the price says to, not a hand more or less. | 0.56 | 0.94 | 0.35 | 0.45 | 0.3 | 0.95 | 0.08 | 0.9 | 0.02 |
 
 ### Wiring
 

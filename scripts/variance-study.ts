@@ -19,22 +19,17 @@
 // raise bars (raiseBar = max(bar + RAISE_MARGIN, VALUE_FLOOR - EDGE*looseness + seatShift)), so "under
 // the flat 0.6" tracks "under decide's own bar" closely, missing only the looseness/seatShift terms.
 //
-// Whim opens (measure 2's third leg: a preflop open graded under the bar) are not reported. Preflop,
-// `strength` is Chen score / 20, an ordinal scale with no probability meaning, and decide.ts's preflop
-// raise bar is not a constant at all but a multi-term formula (BASE, BASE_LOOSENESS, PRICE_WEIGHT,
-// COMMIT_WEIGHT, seatShift, shortHanded) with nothing at BLUFF_BAR's scale to duplicate. A first version
-// of this script compared Chen/20 against BLUFF_BAR anyway and it was not an approximation, it was
-// noise: 90%+ of every profile's preflop opens read "under the bar", because most raising hands' Chen
-// scores sit well under 0.6 on a scale where 0.6 was never a meaningful cutoff. Reconstructing decide's
-// actual preflop bar here would mean duplicating most of its arithmetic outside decide.ts, which the
-// task's own escape hatch ("if the bar itself is not exposed, report bluff rate only") was written to
-// let this script skip, so it is skipped.
-//
-// Measure 4 (marginal share: call-or-fold decisions within MARGINAL of the bar) is not reported for the
-// same reason: the call/fold bar is a private formula (BASE, PRICE_WEIGHT, COMMIT_WEIGHT, EDGE, STICKY,
-// commit, seatShift, shortHanded), not a constant, and MARGINAL itself (0.08) is not exported either.
+// Whim opens and marginal flips (measure 2's third leg and measure 4) used to be unreportable here: the
+// call/fold bar and the preflop raise bar are private, multi-term formulas in decide.ts, not constants
+// this script could duplicate without drifting. The whim plays close that gap from the other side:
+// `Decision.whim` tags a fired play ("flip" for play 1, "bluffRaise" for play 2, "whimOpen" for play 3)
+// on the decision decide.ts already returns, so this script reads the tag instead of reconstructing the
+// bar. `bluff-raise rate (tagged)` and `whim-open rate` below are exact; `bluff rate` and the untagged
+// `bluff-raise rate` stay the BLUFF_BAR approximation they always were, kept for continuity with the
+// baseline this script measured before the whim.
 //
 //   node --experimental-strip-types scripts/variance-study.ts [hands] [seeds] [rung ...]
+import { type Mood } from "../src/bots/mood.ts";
 import { seatedAt } from "../src/bots/cast.ts";
 import { decide, strength } from "../src/bots/decide.ts";
 import { LADDER } from "../src/ladder.ts";
@@ -66,6 +61,26 @@ interface StreetFolds {
   foldedBetter: number;
 }
 
+/** cold: no tilt, no gear. looseGear/tightGear: mood.gear's sign. tilt wins over a running gear, as inMood does. */
+type MoodState = "cold" | "tilt" | "looseGear" | "tightGear";
+const MOOD_STATES: readonly MoodState[] = ["cold", "tilt", "looseGear", "tightGear"];
+
+function stateOf(mood: Mood): MoodState {
+  if (mood.tilt > 0) return "tilt";
+  if (mood.gear > 0) return "looseGear";
+  if (mood.gear < 0) return "tightGear";
+  return "cold";
+}
+
+interface StateCount {
+  hands: number;
+  voluntary: number;
+}
+
+function emptyStateCount(): StateCount {
+  return { hands: 0, voluntary: 0 };
+}
+
 interface Accum {
   id: string;
   decisions: number;
@@ -80,6 +95,12 @@ interface Accum {
   /** Postflop raises alone, a subset of postflopActs. */
   postflopRaises: number;
   bluffRaises: number;
+  /** decide.ts's own tags on the decisions this profile made: play 1, 2 and 3 firing. */
+  flips: number;
+  taggedBluffRaises: number;
+  whimOpens: number;
+  /** Hands played in each mood state, and of those, hands voluntarily entered (VPIP by state). */
+  states: Record<MoodState, StateCount>;
   streets: Record<PressureStreet, StreetFolds>;
 }
 
@@ -96,6 +117,10 @@ function emptyAccum(id: string): Accum {
     bluffActs: 0,
     postflopRaises: 0,
     bluffRaises: 0,
+    flips: 0,
+    taggedBluffRaises: 0,
+    whimOpens: 0,
+    states: { cold: emptyStateCount(), tilt: emptyStateCount(), looseGear: emptyStateCount(), tightGear: emptyStateCount() },
     streets: { flop: { uncalled: 0, foldedBetter: 0 }, turn: { uncalled: 0, foldedBetter: 0 }, river: { uncalled: 0, foldedBetter: 0 } },
   };
 }
@@ -111,6 +136,13 @@ function add(into: Accum, from: Accum): void {
   into.bluffActs += from.bluffActs;
   into.postflopRaises += from.postflopRaises;
   into.bluffRaises += from.bluffRaises;
+  into.flips += from.flips;
+  into.taggedBluffRaises += from.taggedBluffRaises;
+  into.whimOpens += from.whimOpens;
+  for (const state of MOOD_STATES) {
+    into.states[state].hands += from.states[state].hands;
+    into.states[state].voluntary += from.states[state].voluntary;
+  }
   for (const street of STREETS) {
     into.streets[street].uncalled += from.streets[street].uncalled;
     into.streets[street].foldedBetter += from.streets[street].foldedBetter;
@@ -131,18 +163,30 @@ function rowOf(a: Accum) {
     entropy: pct(share(a.differs, a.decisions)),
     "entropy pre": pct(share(a.preflopDiffers, a.preflopDecisions)),
     "entropy post": pct(share(a.postflopDiffers, a.postflopDecisions)),
+    "flip rate": pct(share(a.flips, a.decisions)),
+    "bluff-raise rate": pct(share(a.taggedBluffRaises, a.postflopDecisions)),
+    "whim-open rate": pct(share(a.whimOpens, a.preflopDecisions)),
     "bluff rate": pct(share(a.bluffActs, a.postflopActs)),
-    "bluff-raise rate": pct(share(a.bluffRaises, a.postflopRaises)),
     "fold-better flop": pct(share(a.streets.flop.foldedBetter, a.streets.flop.uncalled)),
     "fold-better turn": pct(share(a.streets.turn.foldedBetter, a.streets.turn.uncalled)),
     "fold-better river": pct(share(a.streets.river.foldedBetter, a.streets.river.uncalled)),
   };
 }
 
+function stateRowOf(a: Accum) {
+  const totalHands = MOOD_STATES.reduce((t, state) => t + a.states[state].hands, 0);
+  const row: Record<string, string | number> = { profile: a.id };
+  for (const state of MOOD_STATES) {
+    row[`${state} share`] = pct(share(a.states[state].hands, totalHands));
+    row[`${state} vpip`] = pct(share(a.states[state].voluntary, a.states[state].hands));
+  }
+  return row;
+}
+
 console.error(`variance study: ${hands} hands, seeds 1..${seeds}, rungs ${rungs.join(", ")}`);
 console.log(`\nvariance study: ${hands} hands per run, seeds 1 to ${seeds}, STATION scripted in seat 0, stacks carry, a busted seat re-buys the maximum\n`);
 console.log(
-  '"entropy" is the share of a bot\'s decisions where a second `decide` call, same profile/view/reads but an independent rng stream, picks a different action type or amount. "bluff rate" is postflop bets and raises graded below BLUFF_BAR (0.6, see header). "bluff-raise rate" is that bar applied to raises alone. "fold-better" is the share of a profile\'s uncalled bets on that street where the folder held the better hand. Whim-open rate (a preflop version of bluff rate) and marginal share (measure 4) are not reported; see header for why.\n',
+  '"entropy" is the share of a bot\'s decisions where a second `decide` call, same profile/view/reads but an independent rng stream, picks a different action type or amount. "flip rate" is play 1 firing (decide.ts\'s own "flip" tag on Decision), "bluff-raise rate" is play 2 (the "bluffRaise" tag) and "whim-open rate" is play 3 (the "whimOpen" tag), each a share of every decision that street sees. "bluff rate" is postflop bets and raises graded below BLUFF_BAR (0.6, see header), kept from before the whim for continuity. "fold-better" is the share of a profile\'s uncalled bets on that street where the folder held the better hand. The state table below splits each profile\'s hands by mood (cold, on tilt, in a loose or a tight gear) and gives VPIP within each.\n',
 );
 
 for (const rungId of rungs) {
@@ -157,6 +201,22 @@ for (const rungId of rungs) {
 
     let probeHand = -1;
     let probes: Rng[] = [];
+
+    // A hand's mood state and whether it was voluntarily entered are the same for every decision that
+    // seat makes in the hand (mood is fixed at hand start; voluntary is a preflop-only fact), so they
+    // are collected as decisions arrive and committed to acc once the hand index moves on.
+    let curHand = -1;
+    const seatInfo = new Map<number, { id: string; state: MoodState; voluntary: boolean }>();
+    const flushHand = () => {
+      for (const { id, state, voluntary } of seatInfo.values()) {
+        if (!acc.has(id)) acc.set(id, emptyAccum(id));
+        const a = acc.get(id) as Accum;
+        a.states[state].hands++;
+        if (voluntary) a.states[state].voluntary++;
+      }
+      seatInfo.clear();
+    };
+
     const onDecision = (e: DecisionEvent) => {
       if (!acc.has(e.profile.id)) acc.set(e.profile.id, emptyAccum(e.profile.id));
       const a = acc.get(e.profile.id) as Accum;
@@ -164,6 +224,17 @@ for (const rungId of rungs) {
       a.decisions++;
       if (preflop) a.preflopDecisions++;
       else a.postflopDecisions++;
+      if (e.whim === "flip") a.flips++;
+      if (e.whim === "bluffRaise") a.taggedBluffRaises++;
+      if (e.whim === "whimOpen") a.whimOpens++;
+
+      if (e.hand !== curHand) {
+        flushHand();
+        curHand = e.hand;
+      }
+      const voluntaryNow = preflop && e.action.type !== "fold" && e.action.type !== "check";
+      const prev = seatInfo.get(e.seat);
+      seatInfo.set(e.seat, { id: e.profile.id, state: stateOf(e.mood), voluntary: (prev?.voluntary ?? false) || voluntaryNow });
 
       if (e.hand !== probeHand) {
         probeHand = e.hand;
@@ -191,6 +262,7 @@ for (const rungId of rungs) {
     };
 
     const { rows } = simulateTable(profiles, hands, seed, 15_000, true, new Map([[0, STATION]]), onDecision);
+    flushHand();
     for (const row of rows) {
       if (row.id === PATTERN_PROFILE.id) continue;
       if (!acc.has(row.id)) acc.set(row.id, emptyAccum(row.id));
@@ -208,6 +280,7 @@ for (const rungId of rungs) {
 
   console.log(`${rungName} (${elapsed.toFixed(0)}s)`);
   console.table([...acc.values()].map(rowOf).concat(rowOf(room)));
+  console.table([...acc.values()].map(stateRowOf).concat(stateRowOf(room)));
 }
 
 console.log(`\nwall clock: ${process.uptime().toFixed(0)}s`);

@@ -97,6 +97,33 @@ test("every room has a read to form: a looseness spread of 0.15 and two preflop 
 });
 
 /**
+ * The whim knob's room means, authored in docs/bots-design.md's cast tables: falls from the Kitchen to
+ * the Nosebleeds as the rooms get steadier, never to zero. Written down here as the oracle a retune has
+ * to answer to, the same way the ladder shape above is.
+ */
+const WHIM_ROOM_MEAN: Record<(typeof RUNGS)[number], number> = {
+  kitchen: 0.126,
+  backroom: 0.118,
+  grind: 0.122,
+  club: 0.094,
+  society: 0.094,
+  vault: 0.084,
+  whale: 0.0867,
+  nosebleeds: 0.0625,
+};
+
+test("whim's room means match the authored table, within a small tolerance", () => {
+  for (const rung of RUNGS) {
+    const values = castFor(rung).map((m) => m.whim);
+    expect(Math.abs(mean(values) - (WHIM_ROOM_MEAN[rung] as number)), rung).toBeLessThanOrEqual(0.02);
+  }
+});
+
+test("nobody's whim is zero: every member clears the floor", () => {
+  for (const m of everyone) expect(m.whim, m.name).toBeGreaterThanOrEqual(0.02);
+});
+
+/**
  * The bluff cap, from the ladder section of the doc. The brain's bluff is a raw frequency whatever the board, so a
  * room built on it is a room a calling station beats. One designated bluffer per room may go to 0.5; everyone else
  * stays at 0.35 or under.
@@ -111,11 +138,15 @@ test("bluff is capped: nobody above 0.5, and at most one member of a room above 
 /**
  * Whale Waters and the Nosebleeds grew from five to twelve so a sitting draws variety without changing the
  * room's strength: for every knob, the twelve-member pool's mean stays close to the five originals' mean,
- * the oracle listed in `ORIGINAL_IDS`. Bluff is the one knob where this cannot be exact: both rooms already
+ * the oracle listed in `ORIGINAL_IDS`. Bluff is one knob where this cannot be exact: both rooms already
  * spend their one-bluffer-above-0.35 allowance on an original (Nikita, Roshan), so every new member is capped
  * at 0.35 and the pool's bluff mean can only approach the originals' mean from below, never match it. The
  * bluff cap is the load-bearing rule (a room built on raw-frequency bluffing is a room a calling station
- * beats), so it wins the conflict and gets its own, looser tolerance.
+ * beats), so it wins the conflict and gets its own, looser tolerance. Whim is the other: the plan for it
+ * (docs/bots-design.md section C) asks for a few high-whim characters in every room read that way from the
+ * blurb, and Whale Waters' new seven (Dax, Esme, Fenn, Giles, Ivo, Jago, Kestrel) happen to carry more of
+ * that than the five originals did, so the pool's whim mean sits above theirs. It gets the same looser
+ * tolerance as bluff, for the same reason: the blurb wins the conflict.
  */
 test("the twelve-member pool holds each room's average close to the five originals", () => {
   for (const rung of DRAWN_ROOMS) {
@@ -124,7 +155,7 @@ test("the twelve-member pool holds each room's average close to the five origina
     for (const knob of PROFILE_KNOBS) {
       const originalMean = mean(original.map((m) => m[knob]));
       const poolMean = mean(pool.map((m) => m[knob]));
-      const tolerance = knob === "bluff" ? 0.015 : 0.01;
+      const tolerance = knob === "bluff" ? 0.015 : knob === "whim" ? 0.05 : 0.01;
       expect(Math.abs(poolMean - originalMean), `${rung} ${knob}`).toBeLessThanOrEqual(tolerance);
     }
   }
@@ -185,7 +216,7 @@ test("across many session ids, seatedAt draws five of a twelve-member room with 
  */
 const HANDS = 30_000;
 const SEED = 1;
-const HERO: Profile = { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0 };
+const HERO: Profile = { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0, whim: 0 };
 /**
  * The station hero: Sam's knobs, as `ladder-study` borrows them. A player who calls everything down.
  * Attentiveness is not borrowed: every hero here is a fixed reference player who does not adapt, so the room is the
@@ -193,7 +224,7 @@ const HERO: Profile = { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1,
  */
 const station = (): Profile => {
   const { looseness, aggression, bluff, stickiness, pace, position, tilt } = memberOf("bot-sam");
-  return { id: "hero", looseness, aggression, bluff, stickiness, pace, position, tilt, attentiveness: 0 };
+  return { id: "hero", looseness, aggression, bluff, stickiness, pace, position, tilt, attentiveness: 0, whim: 0 };
 };
 const played = new Map<string, ReturnType<typeof simulateTable>>();
 

@@ -6,7 +6,7 @@
 //   node --experimental-strip-types scripts/sng-study.ts [tournaments] [table ...]
 import { CAST, seatedAt } from "../src/bots/cast.ts";
 import { decide } from "../src/bots/decide.ts";
-import { afterHand, inMood, type Mood } from "../src/bots/mood.ts";
+import { afterHand, COLD, inMood, type Mood } from "../src/bots/mood.ts";
 import type { Profile } from "../src/bots/profile.ts";
 import { observe, type Reads } from "../src/bots/reads.ts";
 import { LEVELS, TOURNAMENTS, type TableConfig } from "../src/ladder.ts";
@@ -51,13 +51,13 @@ function knobsOf(id: string, profiles: Profile[]): Profile {
   const found = profiles.find((p) => p.id === id);
   if (!found) throw new Error(`no cast profile ${id}`);
   const { looseness, aggression, bluff, stickiness, pace, position, tilt } = found;
-  return { id: "hero", looseness, aggression, bluff, stickiness, pace, position, tilt, attentiveness: 0 };
+  return { id: "hero", looseness, aggression, bluff, stickiness, pace, position, tilt, attentiveness: 0, whim: 0 };
 }
 
 // bot-sam and bot-yuki live in the kitchen cast; borrowing their knobs for the station and maniac
 // heroes does not depend on which table is under study, so their profiles are pulled once, up front.
 const HEROES: Hero[] = [
-  { label: "solid", profile: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0 } },
+  { label: "solid", profile: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0, whim: 0 } },
   { label: "station", profile: knobsOf("bot-sam", [...CAST]) },
   { label: "maniac", profile: knobsOf("bot-yuki", [...CAST]) },
   { label: "pressure", profile: PATTERN_PROFILE, script: PRESSURE },
@@ -86,7 +86,7 @@ function runTournament(table: TableConfig, hero: Hero, seed: number): Tournament
   let session: Session = move.session;
 
   const profileById = new Map<string, Profile>([[heroId, hero.profile], ...cast.map((c): [string, Profile] => [c.id, c])]);
-  const moodByPlayer = new Map<string, Mood>([...profileById.keys()].map((id) => [id, 0]));
+  const moodByPlayer = new Map<string, Mood>([...profileById.keys()].map((id) => [id, COLD]));
   let reads: Reads = {};
   const brain = seededRng(hashOf(`${sessionId}-brain`));
 
@@ -103,7 +103,7 @@ function runTournament(table: TableConfig, hero: Hero, seed: number): Tournament
 
     const seatIds = session.seats.map((s) => s.playerId);
     const seatProfiles = seatIds.map((id) => profileById.get(id) as Profile);
-    const seatMoods = seatIds.map((id) => moodByPlayer.get(id) ?? 0);
+    const seatMoods = seatIds.map((id) => moodByPlayer.get(id) ?? COLD);
     const hot = seatProfiles.map((p, i) => inMood(p, seatMoods[i] as Mood));
 
     while (state.street !== "complete") {
@@ -115,7 +115,7 @@ function runTournament(table: TableConfig, hero: Hero, seed: number): Tournament
       if (isHeroTurn && state.seats[seat]?.status === "allIn") neverVoluntaryAllIn = false;
     }
 
-    const nextMoods = afterHand(seatProfiles, seatMoods, state);
+    const nextMoods = afterHand(seatProfiles, seatMoods, state, brain);
     seatIds.forEach((id, i) => moodByPlayer.set(id, nextMoods[i] as Mood));
     reads = observe(reads, state);
 

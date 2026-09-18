@@ -25,6 +25,7 @@ export const PATTERN_PROFILE: Profile = {
   position: 0.5,
   tilt: 0,
   attentiveness: 0,
+  whim: 0,
 };
 
 /**

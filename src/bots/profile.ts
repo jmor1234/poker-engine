@@ -17,9 +17,12 @@ export interface Profile {
   tilt: number;
   /** How much a read on the opponents moves the bar. 0 never adjusts to anyone. */
   attentiveness: number;
+  /** How often this character does something its own style would not: a close call gone the other way, a bluff
+   * raise, a loose open, a gear change with no loss behind it. 0 never deviates. */
+  whim: number;
 }
 
-export const PROFILE_KNOBS = ["looseness", "aggression", "bluff", "stickiness", "pace", "position", "tilt", "attentiveness"] as const;
+export const PROFILE_KNOBS = ["looseness", "aggression", "bluff", "stickiness", "pace", "position", "tilt", "attentiveness", "whim"] as const;
 
 export function validateProfile(p: Profile): Profile {
   for (const k of PROFILE_KNOBS) {

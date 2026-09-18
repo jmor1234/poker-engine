@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { Account } from "../../src/account";
 import { type CastMember, memberOf } from "../../src/bots/cast";
-import { afterHand, inMood, type Mood } from "../../src/bots/mood";
+import { afterHand, COLD, inMood, type Mood } from "../../src/bots/mood";
 import { observe, type Reads } from "../../src/bots/reads";
 import { type Card, RANKS, rank, suit } from "../../src/cards";
 import { category } from "../../src/evaluate";
@@ -95,7 +95,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   useEffect(() => {
     const rng = rngRef.current;
     if (!hand || hand.street === "complete" || !rng) return;
-    const next = step(hand, members.map((m, i) => inMood(m, moodsRef.current[i + 1] ?? 0)), rng, readsRef.current);
+    const next = step(hand, members.map((m, i) => inMood(m, moodsRef.current[i + 1] ?? COLD)), rng, readsRef.current);
     if (next.kind !== "bot") return;
     const timer = setTimeout(() => setHand((h) => (h === hand ? apply(h, next.action, next.thinkMs) : h)), next.thinkMs);
     return () => clearTimeout(timer);
@@ -110,7 +110,10 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     // Seat 0 is the hero, who has no profile and never tilts, though the hero is read like anyone else. Both of these
     // count a hand once, which is what the settledRef gate above buys: if the settle-failure path ever re-enters a
     // hand, moods and reads must be re-derived from the sitting's hands, not incremented again here.
-    moodsRef.current = afterHand([undefined, ...members], moodsRef.current, hand);
+    // rngRef.current is set whenever a hand exists (the effect above sets it before starting one), so a
+    // completed hand always has one; the mood roll for the next hand's gear draws from the same stream
+    // that dealt and decided this one.
+    moodsRef.current = afterHand([undefined, ...members], moodsRef.current, hand, rngRef.current as Rng);
     readsRef.current = observe(readsRef.current, hand);
   }, [hand]);
 

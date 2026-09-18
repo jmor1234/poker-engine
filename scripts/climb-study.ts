@@ -14,7 +14,7 @@
 import { DAILY_BONUS, WELCOME_GIFT } from "../src/account.ts";
 import { seatedAt } from "../src/bots/cast.ts";
 import { decide } from "../src/bots/decide.ts";
-import { afterHand, inMood, type Mood } from "../src/bots/mood.ts";
+import { afterHand, COLD, inMood, type Mood } from "../src/bots/mood.ts";
 import type { Profile } from "../src/bots/profile.ts";
 import { observe, type Reads } from "../src/bots/reads.ts";
 import { buyInRange, LADDER, type TableConfig } from "../src/ladder.ts";
@@ -27,9 +27,9 @@ import { playerView } from "../src/view.ts";
 const LEAVE_BELOW = 20;
 
 const HEROES: Readonly<Record<string, Profile>> = {
-  solid: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0 },
-  loose: { id: "hero", looseness: 0.55, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0 },
-  sticky: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.4, pace: 0, position: 1, tilt: 0, attentiveness: 0 },
+  solid: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0, whim: 0 },
+  loose: { id: "hero", looseness: 0.55, aggression: 0.7, bluff: 0.1, stickiness: 0.2, pace: 0, position: 1, tilt: 0, attentiveness: 0, whim: 0 },
+  sticky: { id: "hero", looseness: 0.4, aggression: 0.7, bluff: 0.1, stickiness: 0.4, pace: 0, position: 1, tilt: 0, attentiveness: 0, whim: 0 },
 };
 
 const name = process.argv[2] ?? "solid";
@@ -83,7 +83,7 @@ function climb(seed: number): Run {
   let rung = rungFor(bankroll) as number;
   let table = LADDER[rung] as TableConfig;
   let profiles: readonly Profile[] = [HERO, ...seatedAt(table.id, `seed-${seed}`)];
-  let moods: Mood[] = profiles.map(() => 0);
+  let moods: Mood[] = profiles.map(() => COLD);
   // reads belong to the sitting: a new room is new people, so they start again with the moods
   let reads: Reads = {};
   let stacks: Cents[] = profiles.map(() => 0);
@@ -117,7 +117,7 @@ function climb(seed: number): Run {
         rung = next;
         table = LADDER[rung] as TableConfig;
         profiles = [HERO, ...seatedAt(table.id, `seed-${seed}`)];
-        moods = profiles.map(() => 0);
+        moods = profiles.map(() => COLD);
         reads = {};
         stacks = profiles.map(() => buyInRange(table).max);
         stacks[0] = 0;
@@ -130,7 +130,7 @@ function climb(seed: number): Run {
     }
     stacks = stacks.map((s, i) => (i !== 0 && s === 0 ? buyInRange(table).max : s));
 
-    const hot = profiles.map((p, i) => inMood(p, moods[i] ?? 0));
+    const hot = profiles.map((p, i) => inMood(p, moods[i] ?? COLD));
     let s = startHand(
       {
         smallBlind: table.smallBlind,
@@ -144,7 +144,7 @@ function climb(seed: number): Run {
       const d = decide(hot[s.toAct] as Profile, playerView(s, s.toAct), brain, reads);
       s = apply(s, d.action, d.thinkMs);
     }
-    moods = afterHand(profiles, moods, s);
+    moods = afterHand(profiles, moods, s, brain);
     reads = observe(reads, s);
     stacks = s.seats.map((seat) => seat.stack);
     button = (button + 1) % profiles.length;

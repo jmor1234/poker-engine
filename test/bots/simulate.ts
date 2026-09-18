@@ -1,7 +1,7 @@
 import { decide } from "../../src/bots/decide.ts";
 import { evaluateFast } from "../../src/bots/evaluate-fast.ts";
 import { boardTable, relative } from "../../src/bots/range.ts";
-import { afterHand, inMood, type Mood } from "../../src/bots/mood.ts";
+import { afterHand, COLD, inMood, type Mood } from "../../src/bots/mood.ts";
 import type { Profile } from "../../src/bots/profile.ts";
 import { observe, type Reads } from "../../src/bots/reads.ts";
 import { apply, startHand } from "../../src/reducer.ts";
@@ -27,6 +27,7 @@ export const GUEST: Profile = {
   position: 0.5,
   tilt: 0.5,
   attentiveness: 0,
+  whim: 0,
 };
 
 /** A pot this big, in big blinds, is a big pot. */
@@ -255,6 +256,10 @@ export interface DecisionEvent {
   reads: Reads;
   action: Action;
   thinkMs: number;
+  /** Set when a whim play fired on this decision; see `Decision["whim"]` in decide.ts. */
+  whim?: "flip" | "bluffRaise" | "whimOpen";
+  /** The seat's mood entering this hand: cold, on tilt, or in a gear (positive loose, negative tight). */
+  mood: Mood;
 }
 
 /**
@@ -306,7 +311,7 @@ export function simulateTable(
   let potTotal = 0;
   let showdownHands = 0;
   let bigPots = 0;
-  let moods: Mood[] = new Array<Mood>(n).fill(0);
+  let moods: Mood[] = new Array<Mood>(n).fill(COLD);
   let reads: Reads = {};
   let stacks = profiles.map(() => stack);
 
@@ -318,7 +323,7 @@ export function simulateTable(
       add(count.refills, i);
       return stack;
     });
-    const hot = profiles.map((p, i) => inMood(p, moods[i] ?? 0));
+    const hot = profiles.map((p, i) => inMood(p, moods[i] ?? COLD));
     const voluntary = new Array(n).fill(false);
     const raised = new Array(n).fill(false);
     const allIn = new Array(n).fill(false);
@@ -338,7 +343,20 @@ export function simulateTable(
       const view = playerView(s, seat);
       const script = scripted?.get(seat);
       const d = script ? { action: script(view), thinkMs: 0 } : decide(hot[seat] as Profile, view, brain, reads);
-      if (!script) onDecision?.({ hand: h, seat, profile: hot[seat] as Profile, view, reads, action: d.action, thinkMs: d.thinkMs });
+      if (!script) {
+        const whim = "whim" in d ? d.whim : undefined;
+        onDecision?.({
+          hand: h,
+          seat,
+          profile: hot[seat] as Profile,
+          view,
+          reads,
+          action: d.action,
+          thinkMs: d.thinkMs,
+          mood: (moods[seat] as Mood | undefined) ?? COLD,
+          ...(whim ? { whim } : {}),
+        });
+      }
       thought[seat] = (thought[seat] as number) + d.thinkMs;
       decisions[seat] = (decisions[seat] as number) + 1;
       if (preflop && d.action.type !== "fold" && d.action.type !== "check") {
@@ -352,7 +370,7 @@ export function simulateTable(
       }
     }
 
-    moods = afterHand(profiles, moods, s);
+    moods = afterHand(profiles, moods, s, brain);
     reads = observe(reads, s);
 
     const shown = s.events.flatMap((e) => (e.type === "showdown" ? e.hands.map((x) => x.seat) : []));

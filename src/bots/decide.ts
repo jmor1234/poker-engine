@@ -10,6 +10,10 @@ import { BLUFF_READ_WEIGHT, foldToPressureOf, type Reads, vpipOf } from "./reads
 export interface Decision {
   action: Action;
   thinkMs: number;
+  /** Set when a whim play fired: "flip" is play 1 (the soft line going the other way), "bluffRaise" is
+   * play 2, "whimOpen" is play 3. Undefined on every other decision, priced all-in calls included. A
+   * diagnostic only; `decide` plays exactly the same hand whether or not a caller reads it. */
+  whim?: "flip" | "bluffRaise" | "whimOpen";
 }
 
 /** Bar constants. Tuned against the spot tests in test/bots.test.ts; see docs/bots-design.md. */
@@ -134,16 +138,29 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
 
   const marginal = Math.abs(s - bar) < MARGINAL || Math.abs(s - raiseBar) < MARGINAL;
   const thinkMs = Math.round(400 + 1200 * profile.pace + rng.int(300) + (marginal ? rng.int(3000 * profile.pace) : 0));
-  const decision = (action: Action): Decision => ({ action, thinkMs });
+  const decision = (action: Action, whim?: Decision["whim"]): Decision => (whim ? { action, thinkMs, whim } : { action, thinkMs });
 
-  if (s >= raiseBar && rng.next() < profile.aggression) {
+  // Play 1, the soft line (docs/bots-design.md section C, "the whim"). A raise-or-call decision within
+  // MARGINAL of the raise bar, or a call-or-fold decision within MARGINAL of the bar, goes the other
+  // way with probability whim: the band is where a human's answer is genuinely uncertain. Only inside
+  // the band, so a clear fold never flips and no price rule outside it is weakened. Not on rule 1's
+  // priced all-in call above, which stays exact.
+  // profile.whim > 0 gates the rng draw itself, not only its result: at whim 0 (every study hero and
+  // every hand-built test profile) a marginal decision must not even touch the rng stream, or it would
+  // shift the draws every roll downstream of it depends on.
+  const flipRaiseBar = profile.whim > 0 && Math.abs(s - raiseBar) < MARGINAL && rng.next() < profile.whim;
+  const clearsRaiseBar = flipRaiseBar ? s < raiseBar : s >= raiseBar;
+  const flipBar = profile.whim > 0 && Math.abs(s - bar) < MARGINAL && rng.next() < profile.whim;
+  const clearsBar = flipBar ? s < bar : s >= bar;
+
+  if (clearsRaiseBar && rng.next() < profile.aggression) {
     const raise = legal.bet ?? legal.raise;
     if (raise) {
       // Rule 3, a short stack's raise is a shove. The decision to raise is unchanged; only the size is:
       // at or under PUSH_BB effective, any preflop raise goes to the legal max.
       const shove = preflop && effectiveStack(view, me) <= PUSH_BB * view.bigBlind;
       const to = shove ? raise.max : size(view, target(view), raise, me);
-      if (!breaksStackCap(view, me, s, to)) return decision({ type: legal.bet ? "bet" : "raise", to });
+      if (!breaksStackCap(view, me, s, to)) return decision({ type: legal.bet ? "bet" : "raise", to }, flipRaiseBar ? "flip" : undefined);
     }
   }
 
@@ -152,10 +169,49 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
     if (!breaksStackCap(view, me, s, to)) return decision({ type: "bet", to });
   }
 
-  if (s < bar) return decision(legal.check ? { type: "check" } : { type: "fold" });
+  // Play 2, the bluff-raise. Facing a bet postflop, at most two live opponents, none all in (the same
+  // gate as the checked-to bluff above, canBluff), still below the bar after play 1's chance: with
+  // probability whim * bluff * bluffScaleOf(...) the bot raises instead of folding, sized the way any
+  // raise facing a bet is, and refused by breaksStackCap exactly like any other bot raise. Never
+  // preflop: a three-bet with junk there is play 3's cousin, and preflop already has the aggression
+  // coin flip.
+  if (
+    !preflop &&
+    toCall > 0 &&
+    !clearsBar &&
+    canBluff(view) &&
+    legal.raise &&
+    profile.whim > 0 &&
+    rng.next() < profile.whim * profile.bluff * bluffScaleOf(profile, view, reads)
+  ) {
+    const to = size(view, target(view), legal.raise, me);
+    if (!breaksStackCap(view, me, s, to)) return decision({ type: "raise", to }, "bluffRaise");
+  }
+
+  // Play 3, the whim open. Preflop, unopened, still below the bar after play 1's chance but by less
+  // than 2 * MARGINAL, a raise legal and effective stack at least DEEP_STACK_BB (below that a raise is
+  // a short stack's shove, not a quirk): with probability whim * looseness the bot opens anyway, sized
+  // as any open. Not from the blinds when a limp is free (a check available there costs nothing, so
+  // raising over it is not opening a pot); the play is a raise.
+  if (
+    preflop &&
+    !clearsBar &&
+    bar - s < 2 * MARGINAL &&
+    view.currentBet <= view.bigBlind &&
+    !legal.check &&
+    legal.raise &&
+    effectiveStack(view, me) >= DEEP_STACK_BB * view.bigBlind &&
+    profile.whim > 0 &&
+    rng.next() < profile.whim * profile.looseness
+  ) {
+    const to = size(view, target(view), legal.raise, me);
+    if (!breaksStackCap(view, me, s, to)) return decision({ type: "raise", to }, "whimOpen");
+  }
+
+  if (!clearsBar) return decision(legal.check ? { type: "check" } : { type: "fold" }, flipBar ? "flip" : undefined);
   if (legal.check) return decision({ type: "check" });
   if (legal.call && (late || price <= CAP_FREE_PRICE || !breaksStackCap(view, me, s, legal.call.to))) {
-    return decision({ type: "call" });
+    return decision({ type: "call" }, flipBar ? "flip" : undefined);
   }
   return decision({ type: "fold" });
 }

@@ -200,7 +200,7 @@ test("an inherited name is nobody to either reading, and a player like any other
 });
 
 const bot = (attentiveness: number, looseness = 0.5, aggression = 0): Profile =>
-  ({ id: "b", looseness, aggression, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness });
+  ({ id: "b", looseness, aggression, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness, whim: 0 });
 
 /**
  * The three read levels the spots are built from, chosen so the shrunk vpip is exact: 72 of 72 is 0.9,
@@ -478,7 +478,7 @@ const checkedTo = () =>
   play(start([2_300, 2_300, 2_300], ["Kc Qd", "Ah Kh", "Jc Td"], "9s 4c 2d", 1), "f", "c", "x", "x");
 
 const bluffer = (attentiveness: number, bluff = 0.7): Profile =>
-  ({ id: "b", looseness: 0.5, aggression: 0, bluff, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness });
+  ({ id: "b", looseness: 0.5, aggression: 0, bluff, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness, whim: 0 });
 
 /** The bluff spot's own rng: seed 45, whose third draw is the roll the comment above is written on. */
 const bluffs = (state: HandState, profile: Profile, reads: Reads) =>

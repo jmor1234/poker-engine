@@ -21,7 +21,7 @@ import { type Card, freshDeck, rank, suit } from "../src/cards.ts";
 import { seatedAt } from "../src/bots/cast.ts";
 import { decide } from "../src/bots/decide.ts";
 import { evaluateFast } from "../src/bots/evaluate-fast.ts";
-import { afterHand, inMood, type Mood } from "../src/bots/mood.ts";
+import { afterHand, COLD, inMood, type Mood } from "../src/bots/mood.ts";
 import type { Profile } from "../src/bots/profile.ts";
 import { observe, type Reads } from "../src/bots/reads.ts";
 import { apply, startHand } from "../src/reducer.ts";
@@ -153,13 +153,13 @@ function runSpot(
   const shove = emptyShoveStats();
   const own = emptyOwnStats();
   const byProfile = new Map<string, ProfileStats>(profiles.slice(1).map((p) => [p.id, emptyProfileStats()]));
-  let moods: Mood[] = new Array(n).fill(0);
+  let moods: Mood[] = new Array(n).fill(COLD);
   let reads: Reads = {};
 
   for (let h = 0; h < hands; h++) {
     const button = h % n;
     const smallBlindSeat = n === 2 ? button : (button + 1) % n;
-    const hot = profiles.map((p, i) => inMood(p, moods[i] ?? 0));
+    const hot = profiles.map((p, i) => inMood(p, moods[i] ?? COLD));
     let s = startHand({ smallBlind: SMALL_BLIND, bigBlind: BIG_BLIND, button, seats: profiles.map((p) => ({ playerId: p.id, stack })) }, dealRng);
     let heroShoved = false;
 
@@ -212,7 +212,7 @@ function runSpot(
       s = apply(s, action, 0);
     }
 
-    moods = afterHand(profiles, moods, s);
+    moods = afterHand(profiles, moods, s, brainRng);
     reads = observe(reads, s);
   }
 
