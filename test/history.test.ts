@@ -147,29 +147,18 @@ test("dollars: zero, cents, and thousands", () => {
   expect(dollars(1_234_567)).toBe("$12,345.67");
 });
 
-function hand(startStack: number, finalStack: number): SessionHandRecord {
-  return {
-    tableId: "kitchen",
-    sessionId: "x",
-    handIndex: 0,
-    setup: { smallBlind: 50, bigBlind: 100, button: 0, seats: [{ playerId: "u1", stack: startStack }, { playerId: "bot1", stack: startStack }] },
-    seed: 1,
-    events: [{ type: "handComplete", stacks: [finalStack, startStack * 2 - finalStack] }],
-  };
-}
-
 test("career: rooms and sessions, one closed and one open, net counted for closed sessions only", () => {
   const ledger = [
     { userId: "u1", kind: "buyIn" as const, amount: -10_000, at: 1_000, key: "s1:join", sessionId: "s1", tableId: "kitchen" },
     { userId: "u1", kind: "cashOut" as const, amount: 10_600, at: 2_000, key: "s1:leave", sessionId: "s1" },
     { userId: "u1", kind: "buyIn" as const, amount: -20_000, at: 1_500, key: "s2:join", sessionId: "s2", tableId: "backroom" },
   ];
-  const recordsBySession = new Map([
-    ["s1", [hand(10_000, 10_600), hand(10_600, 10_200)]],
-    ["s2", [hand(20_000, 20_300)]],
-  ]);
+  const tallies = [
+    { sessionId: "s1", hands: 2, won: 1, lost: 1, net: 200 },
+    { sessionId: "s2", hands: 1, won: 1, lost: 0, net: 300 },
+  ];
 
-  expect(career(ledger, recordsBySession)).toEqual({
+  expect(career(ledger, tallies)).toEqual({
     sessions: [
       { sessionId: "s1", tableId: "kitchen", startedAt: 1_000, hands: 2, won: 1, lost: 1, net: 600, open: false },
       { sessionId: "s2", tableId: "backroom", startedAt: 1_500, hands: 1, won: 1, lost: 0, net: -20_000, open: true },

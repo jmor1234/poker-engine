@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { narrate, seatNames } from "../../../src/history";
 import { LADDER } from "../../../src/ladder";
@@ -19,9 +20,9 @@ export default async function SessionPage({ params }: { params: Promise<{ sessio
     return (
       <main className="screen">
         <header className="bar table-bar">
-          <a href="/history" className="small">
+          <Link href="/history" className="small">
             Back
-          </a>
+          </Link>
           <div className="bar-center">
             <span className="table-name">History</span>
           </div>
@@ -37,9 +38,9 @@ export default async function SessionPage({ params }: { params: Promise<{ sessio
   return (
     <main className="screen">
       <header className="bar table-bar">
-        <a href="/history" className="small">
+        <Link href="/history" className="small">
           Back
-        </a>
+        </Link>
         <div className="bar-center">
           <span className="table-name">{tableName}</span>
           <span className="blinds">{dateFormat.format(join.at)}</span>

@@ -376,6 +376,25 @@ export function runStoreContract(name: string, factory: () => Promise<Store> | S
       expect(await store.handsByBot("u1", "u1")).toEqual([]);
     });
 
+    test("tallies: won, lost, net per session, a zero delta is neither, a session with no hands is absent", async () => {
+      // s1: three hands for u1, hero deltas +600 (won), -400 (lost), 0 (neither)
+      await store.saveHand("u1", { ...hand("u1", "s1", 0), setup: { ...hand("u1", "s1", 0).setup, seats: [{ playerId: "u1", stack: 10_000 }, { playerId: "b1", stack: 15_000 }, { playerId: "b2", stack: 15_000 }, { playerId: "b3", stack: 15_000 }, { playerId: "b4", stack: 15_000 }, { playerId: "b5", stack: 15_000 }] }, events: [{ type: "handComplete", stacks: [10_600, 14_400, 15_000, 15_000, 15_000, 15_000] }] }, T0);
+      await store.saveHand("u1", { ...hand("u1", "s1", 1), events: [{ type: "handComplete", stacks: [9_600, 15_400, 15_000, 15_000, 15_000, 15_000] }] }, T0);
+      await store.saveHand("u1", { ...hand("u1", "s1", 2), events: [{ type: "handComplete", stacks: [10_000, 15_000, 15_000, 15_000, 15_000, 15_000] }] }, T0);
+      // s2: one hand for u1, hero delta -1_000 (lost)
+      await store.saveHand("u1", { ...hand("u1", "s2", 0), events: [{ type: "handComplete", stacks: [9_000, 16_000, 15_000, 15_000, 15_000, 15_000] }] }, T0);
+      // a hand for a different user must not show up in u1's tallies
+      await store.saveHand("u2", hand("u2", "s3", 0), T0);
+
+      const tallies = await store.tallies("u1");
+      expect([...tallies].sort((a, b) => a.sessionId.localeCompare(b.sessionId))).toEqual([
+        { sessionId: "s1", hands: 3, won: 1, lost: 1, net: 200 },
+        { sessionId: "s2", hands: 1, won: 0, lost: 1, net: -1_000 },
+      ]);
+      // a user with no saved hands at all gets an empty list, not a zero row
+      expect(await store.tallies("u3")).toEqual([]);
+    });
+
     test("stored data is isolated from caller mutation in both directions", async () => {
       const a = await created("u1");
       const posting = applyTableMove(a, -1_000, "s1", "k13", T0);

@@ -1,6 +1,6 @@
 import type { Sql } from "postgres";
 import { type Account, assertEpochMs, type EntryKind, type LedgerEntry, type Posting } from "../account.ts";
-import { assertHandOwner, assertPostingShape, assertSameEntry, assertSameHand, ConflictError, type Store, validatePosting } from "../store.ts";
+import { assertHandOwner, assertPostingShape, assertSameEntry, assertSameHand, ConflictError, type SessionTally, type Store, validatePosting } from "../store.ts";
 import type { SessionHandRecord } from "../table.ts";
 
 /** Store on Postgres. Server only: never import this from anything the browser can reach. */
@@ -104,6 +104,29 @@ export class PostgresStore implements Store {
     const rows = await this.sql<HandRow[]>`select record, saved_at from hands where user_id = ${userId} order by saved_seq`;
     return rows.map(toRecord).filter((r) => r.setup.seats.slice(1).some((s) => s.playerId === botId));
   }
+
+  async tallies(userId: string): Promise<SessionTally[]> {
+    // One row per hand's handComplete event (the lateral subselect), then grouped by session: hands is the row
+    // count, won/lost count the hero's positive/negative delta, net sums it. A session with no saved hands never
+    // appears, since the outer query only sees hands rows.
+    const rows = await this.sql<TallyRow[]>`
+      select
+        h.session_id,
+        count(*)::int as hands,
+        count(*) filter (where d.delta > 0)::int as won,
+        count(*) filter (where d.delta < 0)::int as lost,
+        sum(d.delta)::bigint as net
+      from hands h,
+      lateral (
+        select ((e.value -> 'stacks' ->> 0)::bigint - (h.record -> 'setup' -> 'seats' -> 0 ->> 'stack')::bigint) as delta
+        from jsonb_array_elements(h.record -> 'events') as e
+        where e.value ->> 'type' = 'handComplete'
+        limit 1
+      ) d
+      where h.user_id = ${userId}
+      group by h.session_id`;
+    return rows.map((r) => ({ sessionId: r.session_id, hands: int(r.hands), won: int(r.won), lost: int(r.lost), net: int(r.net) }));
+  }
 }
 
 interface AccountRow {
@@ -124,6 +147,13 @@ interface LedgerRow {
 interface HandRow {
   record: SessionHandRecord;
   saved_at: string | number | null;
+}
+interface TallyRow {
+  session_id: string;
+  hands: string | number;
+  won: string | number;
+  lost: string | number;
+  net: string | number;
 }
 
 /** bigint columns arrive as strings; cents and epoch milliseconds fit a safe integer. */

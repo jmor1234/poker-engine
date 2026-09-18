@@ -1,9 +1,8 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { career } from "../../src/history";
+import { career, dollars } from "../../src/history";
 import { LADDER } from "../../src/ladder";
-import type { SessionHandRecord } from "../../src/table";
 import { currentUserId } from "../auth";
-import { dollars } from "../../src/history";
 import { getStore } from "../store";
 
 const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
@@ -14,18 +13,15 @@ export default async function HistoryPage() {
   const userId = await currentUserId();
   if (!userId) redirect("/");
   const store = await getStore();
-  const entries = await store.entries(userId);
-  const sessionIds = entries.filter((e) => e.key.endsWith(":join")).map((e) => e.key.slice(0, -":join".length));
-  const recordsBySession = new Map<string, SessionHandRecord[]>();
-  for (const sessionId of sessionIds) recordsBySession.set(sessionId, await store.handsBySession(userId, sessionId));
-  const { sessions, rooms } = career(entries, recordsBySession);
+  const [entries, tallies] = await Promise.all([store.entries(userId), store.tallies(userId)]);
+  const { sessions, rooms } = career(entries, tallies);
 
   return (
     <main className="screen">
       <header className="bar table-bar">
-        <a href="/" className="small">
+        <Link href="/" className="small">
           Back
-        </a>
+        </Link>
         <div className="bar-center">
           <span className="table-name">History</span>
         </div>
@@ -63,12 +59,12 @@ export default async function HistoryPage() {
 
       <div className="sessions">
         {[...sessions].reverse().map((session) => (
-          <a key={session.sessionId} href={`/history/${session.sessionId}`} className="session-row">
+          <Link key={session.sessionId} href={`/history/${session.sessionId}`} className="session-row">
             <span>{tableName(session.tableId)}</span>
             <span>{dateFormat.format(session.startedAt)}</span>
             <span>{session.hands === 1 ? "1 hand" : `${session.hands} hands`}</span>
             <span className={session.open || session.net === 0 ? "" : session.net > 0 ? "up" : "down"}>{session.open ? "At the table" : dollars(session.net)}</span>
-          </a>
+          </Link>
         ))}
       </div>
     </main>

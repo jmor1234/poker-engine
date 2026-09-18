@@ -1,9 +1,19 @@
 import { type Account, assertEpochMs, assertUserId, DAILY_BONUS, ENTRY_KINDS, type LedgerEntry, type Posting, utcDay, WELCOME_GIFT } from "./account.ts";
 import type { SessionHandRecord } from "./table.ts";
+import type { Cents } from "./types.ts";
 
 /** A write lost a race. Re-read and decide again. */
 export class ConflictError extends Error {
   override readonly name = "ConflictError";
+}
+
+/** The hero's per-session hand tally: how many hands, how many won or lost by the hero's own stack delta, and the net of those deltas. */
+export interface SessionTally {
+  sessionId: string;
+  hands: number;
+  won: number;
+  lost: number;
+  net: Cents;
 }
 
 export interface Store {
@@ -22,6 +32,12 @@ export interface Store {
   handsBySession(userId: string, sessionId: string): Promise<SessionHandRecord[]>;
   /** In save order. */
   handsByBot(userId: string, botId: string): Promise<SessionHandRecord[]>;
+  /**
+   * One row per session that has at least one saved hand; a session with none is absent, never a zero row. Each
+   * hand's delta is `handComplete.stacks[0]` minus `setup.seats[0].stack`, the hero's own result for that hand: `won`
+   * counts a positive delta, `lost` a negative one, and a zero delta counts as neither.
+   */
+  tallies(userId: string): Promise<SessionTally[]>;
 }
 
 /** Cheap checks on the posting's own shape. Run before anything is looked up, so a malformed posting is never "already applied". */
@@ -184,5 +200,26 @@ export class MemoryStore implements Store {
     return (this.saved.get(userId) ?? [])
       .filter((r) => r.setup.seats.slice(1).some((s) => s.playerId === botId))
       .map((r) => structuredClone(r));
+  }
+
+  async tallies(userId: string): Promise<SessionTally[]> {
+    const sessions = this.hands.get(userId);
+    if (!sessions) return [];
+    const result: SessionTally[] = [];
+    for (const [sessionId, byIndex] of sessions) {
+      let won = 0;
+      let lost = 0;
+      let net = 0;
+      for (const record of byIndex.values()) {
+        const complete = record.events.find((e) => e.type === "handComplete");
+        if (!complete) throw new Error(`hand in session ${sessionId} has no handComplete event`);
+        const delta = complete.stacks[0]! - record.setup.seats[0]!.stack;
+        net += delta;
+        if (delta > 0) won += 1;
+        else if (delta < 0) lost += 1;
+      }
+      result.push({ sessionId, hands: byIndex.size, won, lost, net });
+    }
+    return result;
   }
 }

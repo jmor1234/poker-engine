@@ -3,8 +3,9 @@ import { memberOf } from "./bots/cast.ts";
 import { type Card, rank, suit } from "./cards.ts";
 import { category } from "./evaluate.ts";
 import { LADDER } from "./ladder.ts";
+import type { SessionTally } from "./store.ts";
 import type { SessionHandRecord } from "./table.ts";
-import type { Action, Cents, Event, HandRecord, HandState, SeatSetup, Setup } from "./types.ts";
+import type { Action, Cents, Event, HandState, SeatSetup, Setup } from "./types.ts";
 
 const RANK_CHARS = "23456789TJQKA";
 const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"];
@@ -219,11 +220,12 @@ export interface RoomLine {
 const JOIN_SUFFIX = ":join";
 const LEAVE_SUFFIX = ":leave";
 
-/** Sessions found from the ledger the way `currentSession` does, folded against each one's saved hands. */
+/** Sessions found from the ledger the way `currentSession` does, folded against each one's hand tally. */
 export function career(
   ledger: readonly LedgerEntry[],
-  recordsBySession: ReadonlyMap<string, readonly HandRecord[]>,
+  tallies: readonly SessionTally[],
 ): { sessions: SessionLine[]; rooms: RoomLine[] } {
+  const bySession = new Map(tallies.map((t) => [t.sessionId, t]));
   const joins = ledger.filter((e) => e.kind === "buyIn" && e.key.endsWith(JOIN_SUFFIX));
   const sessions: SessionLine[] = joins
     .map((join) => {
@@ -232,17 +234,8 @@ export function career(
       const entries = ledger.filter((e) => e.key.startsWith(`${sessionId}:`));
       const open = !entries.some((e) => e.key === `${sessionId}${LEAVE_SUFFIX}`);
       const net = entries.reduce((total, e) => total + e.amount, 0);
-      const records = recordsBySession.get(sessionId) ?? [];
-      let won = 0;
-      let lost = 0;
-      for (const record of records) {
-        const complete = record.events.find((e) => e.type === "handComplete");
-        if (!complete) throw new Error(`hand in session ${sessionId} has no handComplete event`);
-        const delta = (complete.stacks[0] as number) - (record.setup.seats[0] as SeatSetup).stack;
-        if (delta > 0) won += 1;
-        else if (delta < 0) lost += 1;
-      }
-      return { sessionId, tableId: join.tableId, startedAt: join.at, hands: records.length, won, lost, net, open };
+      const tally = bySession.get(sessionId);
+      return { sessionId, tableId: join.tableId, startedAt: join.at, hands: tally?.hands ?? 0, won: tally?.won ?? 0, lost: tally?.lost ?? 0, net, open };
     })
     .sort((a, b) => a.startedAt - b.startedAt);
 

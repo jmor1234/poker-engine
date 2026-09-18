@@ -48,18 +48,9 @@ async function listAccounts(): Promise<void> {
   }
 }
 
-/** Every session this user has joined, with every one's saved hands, ready for `career`. */
-async function sessionsAndRecords(userId: string) {
-  const entries = await store.entries(userId);
-  const sessionIds = entries.filter((e) => e.key.endsWith(":join")).map((e) => e.key.slice(0, -":join".length));
-  const recordsBySession = new Map<string, SessionHandRecord[]>();
-  for (const sessionId of sessionIds) recordsBySession.set(sessionId, await store.handsBySession(userId, sessionId));
-  return { entries, recordsBySession };
-}
-
 async function printCareer(userId: string): Promise<void> {
-  const { entries, recordsBySession } = await sessionsAndRecords(userId);
-  const { rooms, sessions } = career(entries, recordsBySession);
+  const [entries, tallies] = await Promise.all([store.entries(userId), store.tallies(userId)]);
+  const { rooms, sessions } = career(entries, tallies);
   for (const room of rooms) {
     console.log(`${tableName(room.tableId)}: ${room.sessions} sessions, ${room.hands} hands, won ${room.won}, lost ${room.lost}, net ${dollars(room.net)}`);
   }
@@ -79,9 +70,9 @@ async function printSession(userId: string, sessionId: string): Promise<void> {
 }
 
 async function printLast(userId: string, n: number): Promise<void> {
-  const { entries, recordsBySession } = await sessionsAndRecords(userId);
-  const { sessions } = career(entries, recordsBySession);
-  for (const s of sessions.filter((s) => !s.open).slice(-n)) printHands(recordsBySession.get(s.sessionId) ?? []);
+  const [entries, tallies] = await Promise.all([store.entries(userId), store.tallies(userId)]);
+  const { sessions } = career(entries, tallies);
+  for (const s of sessions.filter((s) => !s.open).slice(-n)) printHands(await store.handsBySession(userId, s.sessionId));
 }
 
 const [userArg, second, third] = process.argv.slice(2);
