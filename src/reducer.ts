@@ -40,8 +40,12 @@ export function dealHand(setup: Setup, deck: Card[]): HandState {
     events: [{ type: "handStarted", setup: structuredClone(setup) }],
     actionCount: 0,
   };
-  const sb = nextSeat(state, state.button, () => true);
-  const bb = nextSeat(state, sb, () => true);
+  // Heads-up: the button posts the small blind and is the only other seat, so the generic
+  // "seat after button, then seat after that" order would hand the button the big blind. Everything
+  // downstream (first actor preflop via findNextActor, first actor postflop via nextSeat from the
+  // button) already produces the right heads-up order once sb/bb are assigned correctly here.
+  const sb = seats.length === 2 ? state.button : nextSeat(state, state.button, () => true);
+  const bb = seats.length === 2 ? nextSeat(state, state.button, () => true) : nextSeat(state, sb, () => true);
   postBlind(state, sb, setup.smallBlind);
   postBlind(state, bb, setup.bigBlind);
   state.events.push({ type: "holeCardsDealt", cards: seats.map((s) => [...s.holeCards]) });
@@ -205,7 +209,7 @@ function totalChips(state: HandState): Cents {
 
 function validateSetup(setup: Setup) {
   const n = setup.seats.length;
-  if (n < 3 || n > 6) throw new Error(`need 3..6 seats, got ${n}`);
+  if (n < 2 || n > 6) throw new Error(`need 2..6 seats, got ${n}`);
   if (!Number.isInteger(setup.button) || setup.button < 0 || setup.button >= n) throw new Error("bad button");
   for (const v of [setup.smallBlind, setup.bigBlind]) if (!Number.isInteger(v) || v <= 0) throw new Error("bad blind");
   if (setup.smallBlind > setup.bigBlind) throw new Error("small blind exceeds big blind");
