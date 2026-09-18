@@ -11,6 +11,7 @@ One TypeScript package, pure below the store, tested exhaustively. Layers, botto
 | Engine: cards, evaluator, rules, pots, reducer, player view | `src/cards.ts` `src/evaluate.ts` `src/rules.ts` `src/pots.ts` `src/reducer.ts` `src/view.ts` | `docs/engine-design.md` |
 | Bots: one decision function, profiles, the Kitchen Table cast | `src/bots/` | `docs/bots-design.md` |
 | Table: ladder, session money moves, hand lifecycle, records, replay | `src/ladder.ts` `src/table.ts` | `docs/table-design.md` |
+| Tournament: sit-and-go, winner-take-all, on the same table layer | `src/ladder.ts` (`TOURNAMENTS`) `src/table.ts` (the `sng` branch) | `docs/tournament-design.md` |
 | Account: bankroll ledger, welcome gift, daily bonus | `src/account.ts` | `docs/account-design.md` |
 | Store: interface, memory store, shared validation | `src/store.ts` | `docs/store-design.md` |
 | Postgres store on Supabase | `src/db/` `scripts/apply-schema.ts` `certs/supabase-ca.crt` | `docs/postgres-store-design.md` |

@@ -161,6 +161,7 @@ Everything more ambitious (leak detection, spot filtering, "you overfold to Jenn
 **In:**
 
 - 6-max NLHE cash against bots; 8-table ladder as specified
+- Sit-and-go tournaments: three single-table events, winner takes the pool
 - Bankroll/table-stack economy; $500 welcome, $50 daily bonus
 - 8 tiers × ~8 characters with profiles, art, distinct play
 - Full hand recording; session review with replay; per-bot history pages
