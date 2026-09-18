@@ -6,7 +6,7 @@ import { apply } from "../src/reducer";
 import { seededRng } from "../src/rng";
 import { legalActions } from "../src/rules";
 import { ConflictError, MemoryStore } from "../src/store";
-import { castFor } from "../src/bots/cast";
+import { castFor, seatedAt } from "../src/bots/cast";
 import { HERO_SEAT, join, startNextHand, type Session } from "../src/table";
 import type { HandState } from "../src/types";
 
@@ -339,9 +339,9 @@ test("currentSession returns the sitting that is open now, not the one that clos
   expect(open?.seats[HERO_SEAT]?.stack).toBe(6_000);
 });
 
-test("every table seats its own cast, in cast order", () => {
+test("every table seats a draw of five from its cast, in draw order", () => {
   for (const table of LADDER) {
-    const ids = castFor(table.id).map((m) => m.id);
+    const ids = seatedAt(table.id, "s1").map((m) => m.id);
     const { session } = join(table, "s1", "hero", ids, buyInRange(table).min, 100_000_000_000);
     expect(session.seats.map((s) => s.playerId)).toEqual(["hero", ...ids]);
   }

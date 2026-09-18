@@ -6,7 +6,7 @@
 // other studies do, so a difference between rooms is the players. Stacks carry and a busted seat
 // re-buys the maximum, the hero's seat included.
 //   node --experimental-strip-types scripts/pattern-study.ts [hero] [hands] [seeds] [rung]
-import { castFor } from "../src/bots/cast.ts";
+import { seatedAt } from "../src/bots/cast.ts";
 import type { Profile } from "../src/bots/profile.ts";
 import { PATTERNS, PATTERN_PROFILE } from "../test/bots/patterns.ts";
 import { type Script, simulateTable } from "../test/bots/simulate.ts";
@@ -21,8 +21,6 @@ if (!positive(hands) || !positive(seeds) || names.some((n) => !Object.hasOwn(PAT
   process.exit(1);
 }
 
-const cast = castFor(rung);
-const unread: readonly Profile[] = cast.map((m) => ({ ...m, attentiveness: 0 }));
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 
 function positive(n: number): boolean {
@@ -50,6 +48,8 @@ for (const name of names) {
   const rows = [];
   for (let seed = 1; seed <= seeds; seed++) {
     console.error(`  ${name} seed ${seed}`);
+    const cast = seatedAt(rung, `seed-${seed}`);
+    const unread: readonly Profile[] = cast.map((m) => ({ ...m, attentiveness: 0 }));
     const attentive = run(script, cast, seed);
     const blind = run(script, unread, seed);
     rows.push({

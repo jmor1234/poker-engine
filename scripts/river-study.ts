@@ -6,7 +6,7 @@
 // carry and a busted seat re-buys the maximum, the hero's seat included. Read the numbers; this
 // asserts nothing.
 //   node --experimental-strip-types scripts/river-study.ts [hands] [seeds] [rung ...]
-import { castFor } from "../src/bots/cast.ts";
+import { seatedAt } from "../src/bots/cast.ts";
 import { LADDER } from "../src/ladder.ts";
 import type { Profile } from "../src/bots/profile.ts";
 import { PATTERN_PROFILE, RIVER, STATION } from "../test/bots/patterns.ts";
@@ -42,13 +42,13 @@ console.log(`\nriver study: ${hands} hands per run, seeds 1 to ${seeds}, RIVER a
 console.log('"uncalled" is bets that won the pot with no later call or raise, as a share of river bets. "folded better" is the share of those uncalled bets where the folder held the better hand; the harness only counts folders on uncalled bets, so it is a share of uncalled bets and not of every fold to a river bet. "folds ahead of odds" is the share of every fold to his river bet where the folder beat at least a third of all hands on the board, the call pot odds alone would make against a pot-sized bet from a player who could hold anything.\n');
 
 for (const rungId of rungs) {
-  const cast = castFor(rungId);
-  const unread = cast.map((m) => ({ ...m, attentiveness: 0 }));
   const rungName = LADDER.find((t) => t.id === rungId)?.name ?? rungId;
 
   const rows = [];
   for (let seed = 1; seed <= seeds; seed++) {
     console.error(`  ${rungId} seed ${seed}`);
+    const cast = seatedAt(rungId, `seed-${seed}`);
+    const unread = cast.map((m) => ({ ...m, attentiveness: 0 }));
     const riverAtt = run(RIVER, cast, seed);
     const riverUnread = run(RIVER, unread, seed);
     const stationAtt = run(STATION, cast, seed);

@@ -12,7 +12,7 @@
 // busted row then counts rolls that had to wait at least once, and ended here means waiting at the end.
 //   node --experimental-strip-types scripts/climb-study.ts [profile] [runs] [hands] [margin] [hands per day]
 import { DAILY_BONUS, WELCOME_GIFT } from "../src/account.ts";
-import { castFor } from "../src/bots/cast.ts";
+import { seatedAt } from "../src/bots/cast.ts";
 import { decide } from "../src/bots/decide.ts";
 import { afterHand, inMood, type Mood } from "../src/bots/mood.ts";
 import type { Profile } from "../src/bots/profile.ts";
@@ -82,7 +82,7 @@ function climb(seed: number): Run {
 
   let rung = rungFor(bankroll) as number;
   let table = LADDER[rung] as TableConfig;
-  let profiles: readonly Profile[] = [HERO, ...castFor(table.id)];
+  let profiles: readonly Profile[] = [HERO, ...seatedAt(table.id, `seed-${seed}`)];
   let moods: Mood[] = profiles.map(() => 0);
   // reads belong to the sitting: a new room is new people, so they start again with the moods
   let reads: Reads = {};
@@ -116,7 +116,7 @@ function climb(seed: number): Run {
       if (next !== rung) {
         rung = next;
         table = LADDER[rung] as TableConfig;
-        profiles = [HERO, ...castFor(table.id)];
+        profiles = [HERO, ...seatedAt(table.id, `seed-${seed}`)];
         moods = profiles.map(() => 0);
         reads = {};
         stacks = profiles.map(() => buyInRange(table).max);

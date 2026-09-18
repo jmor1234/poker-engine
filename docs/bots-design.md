@@ -810,6 +810,8 @@ At full size (20000 hands, six seeds, every rung, eight processes at below-norma
 
 The lobby made the ladder real and left every rung seating the same five regulars, so climbing was plumbing, not yet a climb. Overview 5.2 and 5.3: each tier is its own room with its own faces, and difficulty is the subtraction of flaws from the one brain. This increment gives every table its own cast of five. Overview asks for eight per tier with five drawn per sitting; five fixed per table is the smallest thing that makes each room a different room, and rotation is a later increment that adds members, not mechanism. Sections A to H above are shipped and untouched here: the brain never learned about tables.
 
+Whale Waters and the Nosebleeds later grew a pool of twelve each, drawn five at a time by `seatedAt`, so a player who sits at the top two rooms meets variety without the room getting easier or harder; every rung below stays fixed at five. That draw and its content are under "The draw" and "The casts" below.
+
 ### What matters
 
 1. Walking into Back Room must feel like meeting new people who play differently, and the casts must get tighter and more aggressive up the rungs. The knobs prove the second deterministically; the blurbs and a walk prove the first. Room strength as EV is not measured: the brain has no equity oracle, and that is noted under "Not yet".
@@ -1155,6 +1157,46 @@ superseded tables.
 
 Columns are looseness, aggression, bluff, stickiness, pace, position, tilt, attentiveness.
 
+### The draw
+
+The user plays the same five faces every sitting at the top two rooms and wants variety without the room getting easier or harder. `seatedAt(tableId, sessionId)` in `src/bots/cast.ts` answers it: `shuffle([...castFor(tableId)], seededRng(hashOf(sessionId))).slice(0, 5)`, except a cast of exactly five (every room but the top two) returns it whole, in authored order. `hashOf` is FNV-1a, 32-bit, unsigned, in `src/rng.ts`, checked against the published test vectors for the empty string and `"a"`. `seatedAt` is a pure function of `tableId` and `sessionId` alone: it reads no state and touches no clock, so any number of calls for one sitting agree, which is what lets an unsaved sitting show the same five on every refresh; the first saved hand record then pins them for good, the existing mechanism, unchanged. `app/actions.ts`'s `sit()` mints the session id before it draws (`const sessionId = randomUUID()`, then `botsAt(table, sessionId)`), and `botsAt` is `(table, sessionId) => seatedAt(table.id, sessionId).map((m) => m.id)`. `src/play.ts`'s `currentSession` and its private `botsFor` pass the sitting's own session id through to the same callback; a sitting that has already played a hand still resumes with its records' ids and never calls `botsAt` at all.
+
+Every tuning study seats a table the same way a real sitting does: `test/bots/simulate.ts`'s callers, `test/casts.test.ts`, and every script under `scripts/` that used to spread `...castFor(rung)` into a table now draw `seatedAt(rung, \`seed-${seed}\`)`, so a twelve-member room seats five per run and different seeds sample different tables. A five-member room draws its whole five either way, so nothing changed for the six rooms below the top two.
+
+Whale Waters and the Nosebleeds each grew from five to twelve, seven new members per room, inside the same envelope of knobs the five originals were authored in. The room's strength is the average of its profiles, so the pool is held to the five originals' mean, knob by knob, within 0.01, with one exception: bluff. Both rooms already spend their one-bluffer-above-0.35 allowance on an original (Nikita, Roshan), so every new member is capped at 0.35 (never above, per the bluff rule the whole cast answers to), and the pool's bluff mean can only approach the originals' mean from below. `test/casts.test.ts`'s room-average test holds bluff to a looser 0.015 for that reason; every other knob holds to 0.01. Measured (`src/bots/cast.ts`, the five originals as the oracle):
+
+| Room | Knob | 5-original mean | 12-pool mean | diff |
+|---|---|---|---|---|
+| Whale Waters | looseness | 0.516 | 0.520 | +0.004 |
+| Whale Waters | aggression | 0.934 | 0.935 | +0.001 |
+| Whale Waters | bluff | 0.372 | 0.359 | −0.013 |
+| Whale Waters | stickiness | 0.460 | 0.461 | +0.001 |
+| Whale Waters | pace | 0.400 | 0.403 | +0.003 |
+| Whale Waters | position | 0.920 | 0.918 | −0.002 |
+| Whale Waters | tilt | 0.110 | 0.113 | +0.003 |
+| Whale Waters | attentiveness | 0.830 | 0.823 | −0.008 |
+| Nosebleeds | looseness | 0.522 | 0.527 | +0.005 |
+| Nosebleeds | aggression | 0.948 | 0.947 | −0.001 |
+| Nosebleeds | bluff | 0.374 | 0.360 | −0.014 |
+| Nosebleeds | stickiness | 0.450 | 0.452 | +0.002 |
+| Nosebleeds | pace | 0.380 | 0.384 | +0.004 |
+| Nosebleeds | position | 0.960 | 0.960 | 0.000 |
+| Nosebleeds | tilt | 0.080 | 0.078 | −0.003 |
+| Nosebleeds | attentiveness | 0.930 | 0.929 | −0.001 |
+
+`ladder-study` at 5000 hands, seeds 1 to 12, before (a git worktree at the commit this increment started from, `seatedAt` absent) and after (this increment, drawing five of twelve), solid, station and maniac heroes against Whale Waters and the Nosebleeds, mean BB/100 and sample standard deviation across the twelve seeds:
+
+| Room | Hero | Before mean (sd) | After mean (sd) |
+|---|---|---|---|
+| Whale Waters | solid | 1.7 (29.7) | 2.7 (27.8) |
+| Whale Waters | station | −55.7 (26.5) | −57.6 (25.2) |
+| Whale Waters | maniac | −76.6 (55.1) | −76.6 (19.8) |
+| Nosebleeds | solid | 11.2 (40.0) | 0.6 (30.6) |
+| Nosebleeds | station | −62.2 (12.0) | −60.6 (24.9) |
+| Nosebleeds | maniac | −89.8 (22.1) | −99.9 (21.5) |
+
+Every before/after gap is well inside one seed's own standard deviation: the room's strength held. 5000 hands with carrying stacks is a noisy read (a single seed swings tens of BB/100, as the studies above warn), so this is read as "no shift bigger than the noise", not as a precise before/after number; a fuller read is the usual job for `ladder-study` at 20000 hands and more seeds, not repeated here. `npm run bots:stats -- 3000 <seed> whale` and `... nosebleeds` for seeds 1 to 3 (one draw per seed, so most of the twelve members appear) read every new member's VPIP and PFR inside the same 10 to 20 percent band the five originals sit in, with nobody preflop all-in above the existing floor: the new members play like the room, not around it.
+
 #### 1 Kitchen: the regulars
 
 | Name | Blurb | L | A | B | S | Pa | Po | T | At |
@@ -1217,6 +1259,8 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt, atte
 
 #### 7 Whale Waters: fast, relentless, and they let go cheap
 
+A pool of twelve, drawn five at a sitting; see "The draw" below. The first five are the room's original five; the room-average rule that governs the other seven is in the same section.
+
 | Name | Blurb | L | A | B | S | Pa | Po | T | At |
 |---|---|---|---|---|---|---|---|---|---|
 | Bram | Bram is a rich man enjoying himself, and everyone here is very polite to him. | 0.6 | 0.88 | 0.34 | 0.5 | 0.15 | 0.8 | 0.25 | 0.7 |
@@ -1224,8 +1268,17 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt, atte
 | Hollis | Hollis plays a narrow game very hard and drops it the second it stops being cheap. | 0.51 | 0.93 | 0.35 | 0.46 | 0.55 | 0.9 | 0.15 | 0.85 |
 | Zaid | Zaid raises or he folds, from the seat he wants, and nothing at the table changes that. | 0.48 | 0.98 | 0.35 | 0.44 | 0.25 | 1 | 0 | 0.88 |
 | Lucia | Lucia waits out the whole table and then takes exactly one pot off you. | 0.44 | 0.92 | 0.32 | 0.42 | 0.65 | 0.95 | 0.1 | 0.9 |
+| Dax | Dax plays nearly every hand that's dealt to him and somehow still walks out ahead more nights than not. | 0.6 | 0.9 | 0.35 | 0.44 | 0.65 | 0.85 | 0.03 | 0.75 |
+| Esme | Esme is out of her seat before you've finished betting, and she is never the one out of position. | 0.44 | 0.98 | 0.35 | 0.42 | 0.15 | 1 | 0 | 0.9 |
+| Fenn | Fenn plays it straight down the middle, which at this table counts as a personality of its own. | 0.52 | 0.94 | 0.35 | 0.47 | 0.35 | 0.93 | 0.1 | 0.83 |
+| Giles | Giles pays off more than the rest of them, and a lost pot only makes him want the next one more. | 0.47 | 0.96 | 0.35 | 0.49 | 0.25 | 0.98 | 0.2 | 0.88 |
+| Ivo | Ivo takes his time, plays almost anything, and never once looks at who is left to act behind him. | 0.58 | 0.88 | 0.35 | 0.45 | 0.58 | 0.8 | 0.08 | 0.7 |
+| Jago | Jago calls more than a man with his money needs to, and a bad beat sends him further down that road. | 0.5 | 0.97 | 0.35 | 0.5 | 0.48 | 0.96 | 0.25 | 0.86 |
+| Kestrel | Kestrel is loud about everything except the hand she's actually holding. | 0.55 | 0.92 | 0.35 | 0.46 | 0.38 | 0.9 | 0.15 | 0.8 |
 
 #### 8 Nosebleeds: the fewest flaws this brain allows
+
+A pool of twelve, drawn five at a sitting; see "The draw" below. The first five are the room's original five; the room-average rule that governs the other seven is in the same section.
 
 | Name | Blurb | L | A | B | S | Pa | Po | T | At |
 |---|---|---|---|---|---|---|---|---|---|
@@ -1234,31 +1287,39 @@ Columns are looseness, aggression, bluff, stickiness, pace, position, tilt, atte
 | Yvette | Yvette is the even one, which in this room is the hardest way to play. | 0.52 | 0.95 | 0.35 | 0.45 | 0.5 | 0.95 | 0.1 | 0.93 |
 | Colm | Colm folds anything the price argues against and puts the rest straight in your face. | 0.48 | 0.97 | 0.35 | 0.43 | 0.35 | 1 | 0 | 0.97 |
 | Ines | Ines turns up in a hand maybe twice an hour, and it costs you both times. | 0.45 | 0.94 | 0.32 | 0.41 | 0.7 | 0.95 | 0.1 | 1 |
+| Briar | Briar takes the full clock on everything and has never once needed it. | 0.61 | 0.92 | 0.35 | 0.43 | 0.7 | 0.93 | 0.02 | 0.88 |
+| Devon | Devon decides before you've finished your sentence and is right often enough that it stops being luck. | 0.45 | 0.98 | 0.35 | 0.41 | 0.1 | 1 | 0 | 1 |
+| Elke | Elke plays the same way whether she is up a rack or down one, which is the only edge that matters up here. | 0.53 | 0.95 | 0.35 | 0.47 | 0.35 | 0.97 | 0.1 | 0.93 |
+| Fitz | Fitz calls one more street than the math wants, and a bad one buys a second. | 0.48 | 0.97 | 0.35 | 0.49 | 0.2 | 0.99 | 0.15 | 0.98 |
+| Greer | Greer sees more flops than anyone at this table and still leaves with more than she sat down with. | 0.58 | 0.9 | 0.35 | 0.44 | 0.58 | 0.9 | 0.05 | 0.85 |
+| Kai | Kai has not been caught out of position since he sat down, and nobody remembers when that was. | 0.5 | 0.96 | 0.35 | 0.48 | 0.48 | 0.98 | 0.13 | 0.96 |
+| Sable | Sable folds exactly as much as the price says to, not a hand more or less. | 0.56 | 0.94 | 0.35 | 0.45 | 0.3 | 0.95 | 0.08 | 0.9 |
 
 ### Wiring
 
-- A resumed sitting's bots are whoever its records say sat: `currentSession` takes the seat ids from the first saved record when there is one, and from `botsAt(table)` only for a sitting with no hand yet. `resume` still refuses records that disagree with each other. This is what makes the change safe for any sitting already open at a non-Kitchen table with Kitchen's faces, and it is the truthful source anyway. `currentSession(store, account, botsAt)` is the one signature change; the play tests pass a `() => ids` adapter. `sitDown` stays array-shaped, and `sit` seats `castFor(table.id)`.
+- A resumed sitting's bots are whoever its records say sat: `currentSession` takes the seat ids from the first saved record when there is one, and from `botsAt(table, sessionId)` only for a sitting with no hand yet. `resume` still refuses records that disagree with each other. This is what makes the change safe for any sitting already open at a non-Kitchen table with Kitchen's faces, and it is the truthful source anyway. `currentSession(store, account, botsAt)`'s `botsAt` now takes the session id as well as the table, so a fresh sitting's draw is keyed to the sitting; the play tests pass a `() => ids` adapter, which still satisfies the wider type. `sitDown` stays array-shaped, taking resolved bot ids; `sit()` in `app/actions.ts` mints the session id first (`const sessionId = randomUUID()`) and passes `botsAt(table, sessionId)`, so the id that seeds the draw is the same id the sitting is saved under.
 - `app/table/Table.tsx`: `const members = session.seats.slice(1).map((s) => memberOf(s.playerId))` once, used for profiles, moods, names and blurbs alike. The screen resolves the sitting's own stored seat ids rather than the current table's cast, for the same reason `currentSession` does: a resumed sitting seats whoever its records say sat, and the screen must show those faces. `memberOf(id)` is a lookup across every cast (ids are unique ladder-wide) and throws its own error on an unknown id.
 - `scripts/bot-stats.ts`: usage `npm run bots:stats -- [hands] [seed] [tableId]`, default `kitchen`. Stacks carry from hand to hand and a busted seat re-buys the maximum, and every rung plays at Kitchen stakes, which is exactly why a difference there is the players and not the blinds. Its numbers are read, not asserted.
 
 ### Tests
 
-`test/casts.test.ts`, one file, deterministic throughout. It does not restate the knob table: a band per knob per rung is the same numbers written twice. What is asserted is identity, the shape across rungs, and four behavioural cases. The Chen step is the arithmetic the looseness boundaries came from (`ceil(7.9 - 5.6 * looseness)`, checked against the boundaries section C lists).
+`test/casts.test.ts`, one file, deterministic throughout. It does not restate the knob table: a band per knob per rung is the same numbers written twice. What is asserted is identity, the shape across rungs, the room-average rule, and behavioural cases. The Chen step is the arithmetic the looseness boundaries came from (`ceil(7.9 - 5.6 * looseness)`, checked against the boundaries section C lists).
 
-- Ids: the forty pinned literally as one list in room order, so a rename or a reshuffle fails; each `bot-` plus the lowercase name; `CAST` is the Kitchen array; every `LADDER` id has a cast of five; no member in two casts; `castFor` and `memberOf` both throw on an unknown id and on `constructor`.
-- Names: one word each, unique across all forty, no two in a room sharing a first letter.
+- Ids: the fifty-four pinned literally as one list in room order, so a rename or a reshuffle fails; each `bot-` plus the lowercase name; `CAST` is the Kitchen array; every `LADDER` id has a cast of five except Whale Waters and the Nosebleeds, twelve each; no member in two casts; `castFor` and `memberOf` both throw on an unknown id and on `constructor`.
+- Names: one word each, unique across all fifty-four, no two in a room sharing a first letter (all twelve initials distinct at the top two rooms).
 - Every knob of every member inside `[0, 1]`.
 - A read exists in every room: a looseness spread of at least 0.15 and at least two preflop opening steps.
-- The shape, across rungs 1..8 cast means: aggression, position and attentiveness non-decreasing, stickiness and tilt non-increasing, equality allowed. Looseness is not constrained and no longer falls.
+- The shape, across rungs 1..8 cast means: aggression, position and attentiveness non-decreasing, stickiness and tilt non-increasing, equality allowed. Looseness is not constrained and no longer falls. Whale Waters and the Nosebleeds contribute their twelve-member means, and the shape still holds against them.
 - Seating, in `test/play.test.ts`: `join` seats `castFor(table.id)` in order for every table; a sitting with a hand behind it resumes with the ids its records name even when the table's cast says otherwise; and a sitting whose second record seats a different five is refused by `currentSession` (`seat identity changed`), never folded into a stack.
 - The bluff cap: nobody above 0.5, and at most one member of a room above 0.35. This is the constraint the station criterion turns on, so it is asserted rather than left to the tables.
+- The draw: `seatedAt` is deterministic for one session id and a five-member room returns its whole five, in order; across 200 session ids, a twelve-member room's draw is always five with no duplicate seat, and every member of the pool appears at least once. The room-average rule: for each knob at Whale Waters and the Nosebleeds, the twelve-member pool's mean is within 0.01 of the five originals' mean (within 0.015 for bluff, the one knob the bluff cap keeps from matching exactly); the five originals are listed as the oracle. `hashOf` is checked against the published FNV-1a test vectors for the empty string and `"a"`.
 - The behavioural cases, two of `ladder-study`'s heroes in seat 0 against Kitchen, High Society and the Nosebleeds for 30000 seeded hands through `test/bots/simulate.ts`, lazily on the first test that asks: the Nosebleeds' mean pot is at least 10 big blinds (14.5 as it runs), the station hero loses at least 20 BB/100 at the Nosebleeds (-31.9 as it runs), and no seat in any of the three goes all in preflop in as much as 1% of hands. Each margin is several standard errors inside what is measured. The solid hero's climb from the Kitchen to the Nosebleeds is not asserted: it is smaller than one seed's noise, so the deterministic shape above is what protects it. The fourth case is the maniac against the Nosebleeds with and without their attentiveness, described under section K.
 - Kitchen's knobs answer to the contract test (`test/bots-stats.test.ts`) as well as to this file: a cast edit that breaks one of its bands is retuned, and a band moves only with a written reason.
 - The walk: Back Room's faces and blurbs on the screen, one hand that reads like a blurb, then the lobby again.
 
 ### Decisions
 
-- Five fixed per table rather than eight with rotation: rotation is content plus a draw; the room being different is the thing to test first.
+- Five fixed below, twelve drawn five at the top two: the user plays the same five faces every sitting at Whale Waters and the Nosebleeds and wants variety without the room getting easier or harder, so those two pools grew to twelve and every sitting draws five of them, deterministically, by `seatedAt`. The six rooms below stay fixed at five: no rotation was asked for there, and rotation elsewhere is still a later increment if it is ever wanted.
 - The records name a sitting's bots, the cast names a fresh sitting's: one truth for a persisted fact, and no migration.
 - Deterministic knob assertions rather than a stochastic climb assertion: a single-seed strict inequality on eight means is a coin flip dressed as protection; the knobs are what the design controls. The behavioural cases pin only what sits several standard errors outside a seed's noise (the station criterion, the top room's pot, no stack-offs), and the tables above are the read that catches an authoring mistake no assertion would.
 - The play layer takes a function for the bot ids rather than importing the cast: it stays a layer below the bots, and the app is where tables meet casts.
@@ -1459,7 +1520,7 @@ measure run variance. A 30000-hand `bots:stats` run at the Kitchen takes 22.3 se
 
 ## Not yet
 
-Cast rotation (eight per room, five drawn); a visible tilt cue; server-side verification would need the bots' inputs, moods and reads included. Backdoor draws, boat draws, art, ranges conditioned on the board rather than on the preflop
+Cast rotation below Whale Waters (no room but the top two draws; a twelve-member pool for the rest is undone); a visible tilt cue; server-side verification would need the bots' inputs, moods and reads included. Backdoor draws, boat draws, art, ranges conditioned on the board rather than on the preflop
 ordering, an aggression factor in the widths, thin value against a paying field, which increment C
 re-measures, sizing reads, per-street reads, opening against the seats behind,
 own image relative to a bot's own recent play, recency in the reads. Multiway is no longer on this

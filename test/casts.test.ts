@@ -1,4 +1,4 @@
-import { CAST, CASTS, type CastMember, castFor, memberOf } from "../src/bots/cast";
+import { CAST, CASTS, type CastMember, castFor, memberOf, seatedAt } from "../src/bots/cast";
 import { LADDER } from "../src/ladder";
 import { PROFILE_KNOBS } from "../src/bots/profile";
 import { simulateTable } from "./bots/simulate";
@@ -23,8 +23,20 @@ const IDS = [
   "bot-ingrid", "bot-casper", "bot-odile", "bot-marek", "bot-thane",
   "bot-solveig", "bot-emil", "bot-petra", "bot-auguste", "bot-wren",
   "bot-bram", "bot-nikita", "bot-hollis", "bot-zaid", "bot-lucia",
+  "bot-dax", "bot-esme", "bot-fenn", "bot-giles", "bot-ivo", "bot-jago", "bot-kestrel",
   "bot-adair", "bot-roshan", "bot-yvette", "bot-colm", "bot-ines",
+  "bot-briar", "bot-devon", "bot-elke", "bot-fitz", "bot-greer", "bot-kai", "bot-sable",
 ];
+
+/** Rooms whose pool is twelve, drawn five at a time; every other rung is fixed at five. */
+const DRAWN_ROOMS = ["whale", "nosebleeds"] as const;
+const FIXED_ROOMS = RUNGS.filter((r) => !(DRAWN_ROOMS as readonly string[]).includes(r));
+
+/** The five original ids of each drawn room, as authored before the pool grew to twelve: the oracle for the room-average rule. */
+const ORIGINAL_IDS: Record<(typeof DRAWN_ROOMS)[number], string[]> = {
+  whale: ["bot-bram", "bot-nikita", "bot-hollis", "bot-zaid", "bot-lucia"],
+  nosebleeds: ["bot-adair", "bot-roshan", "bot-yvette", "bot-colm", "bot-ines"],
+};
 
 /**
  * The preflop opening step, transcribed from section C: the bar is quantized by Chen, and `20 * base` is
@@ -42,14 +54,15 @@ test("the Chen mapping this file asserts against is the one the doc names", () =
   expect([0.2, 0.4, 0.6, 0.8, 0.95].map(chenStep)).toEqual([7, 6, 5, 4, 3]);
 });
 
-test("every ladder table has a cast of five, and no bot sits in two rooms", () => {
+test("every ladder table has its cast, and no bot sits in two rooms", () => {
   expect(Object.keys(CASTS).sort()).toEqual(LADDER.map((t) => t.id).sort());
-  for (const table of LADDER) expect(castFor(table.id).length).toBe(5);
-  expect(everyone.length).toBe(40);
-  expect(new Set(everyone.map((m) => m.id)).size).toBe(40);
+  for (const rung of FIXED_ROOMS) expect(castFor(rung).length).toBe(5);
+  for (const rung of DRAWN_ROOMS) expect(castFor(rung).length).toBe(12);
+  expect(everyone.length).toBe(54);
+  expect(new Set(everyone.map((m) => m.id)).size).toBe(54);
 });
 
-test("the forty ids are exactly the pinned list, in room order, and CAST is Kitchen's five", () => {
+test("the fifty-four ids are exactly the pinned list, in room order, and CAST is Kitchen's five", () => {
   expect(RUNGS.flatMap((rung) => castFor(rung).map((m) => m.id))).toEqual(IDS);
   expect(CAST).toBe(castFor("kitchen"));
 });
@@ -60,13 +73,14 @@ test("ids are bot- plus the lowercase name, and the names read as one word each"
     expect(m.name).toMatch(/^[A-Z][a-z]+$/);
     expect(m.blurb.length).toBeGreaterThan(0);
   }
-  expect(new Set(everyone.map((m) => m.name)).size).toBe(40);
+  expect(new Set(everyone.map((m) => m.name)).size).toBe(54);
 });
 
 test("no two in a room start with the same letter", () => {
   for (const table of LADDER) {
-    const initials = castFor(table.id).map((m) => m.name[0]);
-    expect(new Set(initials).size).toBe(5);
+    const cast = castFor(table.id);
+    const initials = cast.map((m) => m.name[0]);
+    expect(new Set(initials).size).toBe(cast.length);
   }
 });
 
@@ -94,6 +108,28 @@ test("bluff is capped: nobody above 0.5, and at most one member of a room above 
   }
 });
 
+/**
+ * Whale Waters and the Nosebleeds grew from five to twelve so a sitting draws variety without changing the
+ * room's strength: for every knob, the twelve-member pool's mean stays close to the five originals' mean,
+ * the oracle listed in `ORIGINAL_IDS`. Bluff is the one knob where this cannot be exact: both rooms already
+ * spend their one-bluffer-above-0.35 allowance on an original (Nikita, Roshan), so every new member is capped
+ * at 0.35 and the pool's bluff mean can only approach the originals' mean from below, never match it. The
+ * bluff cap is the load-bearing rule (a room built on raw-frequency bluffing is a room a calling station
+ * beats), so it wins the conflict and gets its own, looser tolerance.
+ */
+test("the twelve-member pool holds each room's average close to the five originals", () => {
+  for (const rung of DRAWN_ROOMS) {
+    const original = ORIGINAL_IDS[rung].map((id) => memberOf(id));
+    const pool = castFor(rung);
+    for (const knob of PROFILE_KNOBS) {
+      const originalMean = mean(original.map((m) => m[knob]));
+      const poolMean = mean(pool.map((m) => m[knob]));
+      const tolerance = knob === "bluff" ? 0.015 : 0.01;
+      expect(Math.abs(poolMean - originalMean), `${rung} ${knob}`).toBeLessThanOrEqual(tolerance);
+    }
+  }
+});
+
 test("up the ladder the rooms get more aggressive, more positional, more attentive, less sticky and steadier", () => {
   for (let i = 1; i < RUNGS.length; i++) {
     const prev = RUNGS[i - 1] as (typeof RUNGS)[number];
@@ -116,6 +152,24 @@ test("memberOf finds a member of any cast by id, and throws on an unknown one", 
   expect(memberOf("bot-ines")).toBe(castFor("nosebleeds")[4]);
   expect(() => memberOf("bot-nobody")).toThrow(/no cast member bot-nobody/);
   expect(() => memberOf("constructor")).toThrow(/no cast member constructor/);
+});
+
+test("seatedAt is deterministic for one session id, and a five-member room seats all five in order", () => {
+  expect(seatedAt("whale", "session-1")).toEqual(seatedAt("whale", "session-1"));
+  expect(seatedAt("kitchen", "session-1")).toEqual(castFor("kitchen"));
+});
+
+test("across many session ids, seatedAt draws five of a twelve-member room with no duplicate and covers the pool", () => {
+  for (const rung of DRAWN_ROOMS) {
+    const seen = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      const drawn = seatedAt(rung, `session-${i}`);
+      expect(drawn.length, rung).toBe(5);
+      expect(new Set(drawn.map((m) => m.id)).size, rung).toBe(5);
+      for (const m of drawn) seen.add(m.id);
+    }
+    expect(seen.size, rung).toBe(castFor(rung).length);
+  }
 });
 
 /**
@@ -147,7 +201,7 @@ const played = new Map<string, ReturnType<typeof simulateTable>>();
 function runOf(rung: string, hero: Profile = HERO, key = rung): ReturnType<typeof simulateTable> {
   let run = played.get(key);
   if (!run) {
-    run = simulateTable([hero, ...castFor(rung)], HANDS, SEED);
+    run = simulateTable([hero, ...seatedAt(rung, `seed-${SEED}`)], HANDS, SEED);
     played.set(key, run);
   }
   return run;

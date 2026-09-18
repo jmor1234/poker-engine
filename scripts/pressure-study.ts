@@ -8,7 +8,7 @@
 // per seed, per rung. Stacks carry and a busted seat re-buys the maximum, the hero's seat included.
 // Read the numbers; this asserts nothing.
 //   node --experimental-strip-types scripts/pressure-study.ts [hands] [seeds] [rung ...]
-import { castFor } from "../src/bots/cast.ts";
+import { seatedAt } from "../src/bots/cast.ts";
 import { LADDER } from "../src/ladder.ts";
 import type { Profile } from "../src/bots/profile.ts";
 import { PATTERN_PROFILE, PRESSURE, STATION } from "../test/bots/patterns.ts";
@@ -58,14 +58,14 @@ console.log(
 );
 
 for (const rungId of rungs) {
-  const cast = castFor(rungId);
-  const unread = cast.map((m) => ({ ...m, attentiveness: 0 }));
   const rungName = LADDER.find((t) => t.id === rungId)?.name ?? rungId;
 
   const rows = [];
   const totals: Record<PressureStreet, StreetTotal> = { flop: zeroTotal(), turn: zeroTotal(), river: zeroTotal() };
   for (let seed = 1; seed <= seeds; seed++) {
     console.error(`  ${rungId} seed ${seed}`);
+    const cast = seatedAt(rungId, `seed-${seed}`);
+    const unread = cast.map((m) => ({ ...m, attentiveness: 0 }));
     const pressureAtt = run(PRESSURE, cast, seed);
     const pressureUnread = run(PRESSURE, unread, seed);
     const stationAtt = run(STATION, cast, seed);

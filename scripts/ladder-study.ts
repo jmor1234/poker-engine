@@ -4,7 +4,7 @@
 // maximum when it busts, the hero's seat included: that is the table layer's rule for bots and not
 // for the hero, who re-buys from a bankroll, so what a roll survives is climb-study's job.
 //   node --experimental-strip-types scripts/ladder-study.ts [hands] [seed]
-import { castFor, memberOf } from "../src/bots/cast.ts";
+import { memberOf, seatedAt } from "../src/bots/cast.ts";
 import type { Profile } from "../src/bots/profile.ts";
 import { LADDER } from "../src/ladder.ts";
 import { simulateTable } from "../test/bots/simulate.ts";
@@ -43,7 +43,7 @@ const solidRuns = new Map<string, ReturnType<typeof simulateTable>>();
 
 for (const hero of HEROES) {
   const rows = LADDER.map((table) => {
-    const run = simulateTable([hero.profile, ...castFor(table.id)], hands, seed, 15_000, true);
+    const run = simulateTable([hero.profile, ...seatedAt(table.id, `seed-${seed}`)], hands, seed, 15_000, true);
     if (hero.label === "solid") solidRuns.set(table.id, run);
     const me = run.rows[0] as (typeof run.rows)[number];
     return {

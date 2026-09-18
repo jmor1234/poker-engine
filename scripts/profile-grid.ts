@@ -5,7 +5,7 @@
 // layer's rule for bots and not for the hero, who re-buys from a bankroll, so what a roll survives
 // is climb-study's job.
 //   node --experimental-strip-types scripts/profile-grid.ts [tableId] [hands] [seed]
-import { castFor } from "../src/bots/cast.ts";
+import { seatedAt } from "../src/bots/cast.ts";
 import type { Profile } from "../src/bots/profile.ts";
 import { simulateTable } from "../test/bots/simulate.ts";
 
@@ -21,7 +21,7 @@ const LOOSENESS = [0.3, 0.4, 0.5, 0.6, 0.7];
 const AGGRESSION = [0.3, 0.5, 0.7, 0.9];
 const STICKINESS = [0.2, 0.5, 0.8];
 
-const cast = castFor(tableId);
+const cast = seatedAt(tableId, `seed-${seed}`);
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 
 function positive(n: number): boolean {

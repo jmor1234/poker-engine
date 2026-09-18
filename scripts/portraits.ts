@@ -5,12 +5,13 @@
  *
  *   node --experimental-strip-types scripts/portraits.ts [--limit N] [id ...]
  *
- * Reads OPENAI_API_KEY from .env.local. Forty faces at medium quality cost a few dollars.
+ * Reads OPENAI_API_KEY from .env.local. Fifty-four faces at medium quality cost a few dollars.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { config } from "dotenv";
 import OpenAI from "openai";
 import sharp from "sharp";
+import { CASTS } from "../src/bots/cast.ts";
 
 config({ path: ".env.local", quiet: true });
 
@@ -39,8 +40,9 @@ async function main() {
   const limit = limitAt >= 0 ? Number(args[limitAt + 1]) : Infinity;
   const ids = args.filter((a, i) => a !== "--limit" && (limitAt < 0 || i !== limitAt + 1));
 
+  const castTotal = Object.values(CASTS).reduce((n, cast) => n + cast.length, 0);
   const all = parse(readFileSync("art/portraits.md", "utf8"));
-  if (all.length !== 40) throw new Error(`expected 40 prompts, parsed ${all.length}`);
+  if (all.length !== castTotal) throw new Error(`expected ${castTotal} prompts, parsed ${all.length}`);
   const wanted = ids.length ? all.filter((p) => ids.includes(p.id)) : all;
   const missing = wanted.filter((p) => !existsSync(`${SRC}/${p.id}.png`));
   const todo = missing.slice(0, limit);

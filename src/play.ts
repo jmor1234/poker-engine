@@ -119,7 +119,7 @@ const JOIN_SUFFIX = ":join";
 export async function currentSession(
   store: Store,
   account: Account,
-  botsAt: (table: TableConfig) => string[],
+  botsAt: (table: TableConfig, sessionId: string) => string[],
 ): Promise<Session | undefined> {
   const ledger = await store.entries(account.userId);
   const open = ledger.filter(
@@ -133,7 +133,7 @@ export async function currentSession(
   const table = LADDER.find((t) => t.id === entry.tableId);
   if (!table) throw new Error(`sitting ${sessionId} names unknown table ${entry.tableId}`);
   const records = await store.handsBySession(account.userId, sessionId);
-  return resume(table, sessionId, account.userId, botsFor(table, records, botsAt), -entry.amount, topUps(ledger, sessionId), records);
+  return resume(table, sessionId, account.userId, botsFor(table, sessionId, records, botsAt), -entry.amount, topUps(ledger, sessionId), records);
 }
 
 /**
@@ -141,9 +141,14 @@ export async function currentSession(
  * still resumes with the faces it was dealt; `resume` refuses records that then disagree with each other. Only a
  * sitting with no hand yet asks the caller, which is where a table meets its cast.
  */
-function botsFor(table: TableConfig, records: SessionHandRecord[], botsAt: (table: TableConfig) => string[]): string[] {
+function botsFor(
+  table: TableConfig,
+  sessionId: string,
+  records: SessionHandRecord[],
+  botsAt: (table: TableConfig, sessionId: string) => string[],
+): string[] {
   const first = records[0];
-  return first ? first.setup.seats.slice(1).map((s) => s.playerId) : botsAt(table);
+  return first ? first.setup.seats.slice(1).map((s) => s.playerId) : botsAt(table, sessionId);
 }
 
 /**

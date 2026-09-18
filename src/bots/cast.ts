@@ -1,4 +1,5 @@
 import { type Profile, validateProfile } from "./profile.ts";
+import { hashOf, seededRng, shuffle } from "../rng.ts";
 
 /** A regular: a profile with a name and the one line that has to be true of its play. */
 export interface CastMember extends Profile {
@@ -489,6 +490,97 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       tilt: 0.1,
       attentiveness: 0.9,
     },
+    {
+      id: "bot-dax",
+      name: "Dax",
+      blurb: "Dax plays nearly every hand that's dealt to him and somehow still walks out ahead more nights than not.",
+      looseness: 0.6,
+      aggression: 0.9,
+      bluff: 0.35,
+      stickiness: 0.44,
+      pace: 0.65,
+      position: 0.85,
+      tilt: 0.03,
+      attentiveness: 0.75,
+    },
+    {
+      id: "bot-esme",
+      name: "Esme",
+      blurb: "Esme is out of her seat before you've finished betting, and she is never the one out of position.",
+      looseness: 0.44,
+      aggression: 0.98,
+      bluff: 0.35,
+      stickiness: 0.42,
+      pace: 0.15,
+      position: 1,
+      tilt: 0,
+      attentiveness: 0.9,
+    },
+    {
+      id: "bot-fenn",
+      name: "Fenn",
+      blurb: "Fenn plays it straight down the middle, which at this table counts as a personality of its own.",
+      looseness: 0.52,
+      aggression: 0.94,
+      bluff: 0.35,
+      stickiness: 0.47,
+      pace: 0.35,
+      position: 0.93,
+      tilt: 0.1,
+      attentiveness: 0.83,
+    },
+    {
+      id: "bot-giles",
+      name: "Giles",
+      blurb: "Giles pays off more than the rest of them, and a lost pot only makes him want the next one more.",
+      looseness: 0.47,
+      aggression: 0.96,
+      bluff: 0.35,
+      stickiness: 0.49,
+      pace: 0.25,
+      position: 0.98,
+      tilt: 0.2,
+      attentiveness: 0.88,
+    },
+    {
+      id: "bot-ivo",
+      name: "Ivo",
+      blurb: "Ivo takes his time, plays almost anything, and never once looks at who is left to act behind him.",
+      looseness: 0.58,
+      aggression: 0.88,
+      bluff: 0.35,
+      stickiness: 0.45,
+      pace: 0.58,
+      position: 0.8,
+      tilt: 0.08,
+      attentiveness: 0.7,
+    },
+    {
+      id: "bot-jago",
+      name: "Jago",
+      blurb: "Jago calls more than a man with his money needs to, and a bad beat sends him further down that road.",
+      looseness: 0.5,
+      aggression: 0.97,
+      bluff: 0.35,
+      stickiness: 0.5,
+      pace: 0.48,
+      position: 0.96,
+      tilt: 0.25,
+      attentiveness: 0.86,
+    },
+    {
+      id: "bot-kestrel",
+      name: "Kestrel",
+      blurb: "Kestrel is loud about everything except the hand she's actually holding.",
+      looseness: 0.55,
+      aggression: 0.92,
+      bluff: 0.35,
+      stickiness: 0.46,
+      pace: 0.38,
+      position: 0.9,
+      tilt: 0.15,
+      attentiveness: 0.8,
+    },
   ],
 
   nosebleeds: [
@@ -557,6 +649,97 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       tilt: 0.1,
       attentiveness: 1,
     },
+    {
+      id: "bot-briar",
+      name: "Briar",
+      blurb: "Briar takes the full clock on everything and has never once needed it.",
+      looseness: 0.61,
+      aggression: 0.92,
+      bluff: 0.35,
+      stickiness: 0.43,
+      pace: 0.7,
+      position: 0.93,
+      tilt: 0.02,
+      attentiveness: 0.88,
+    },
+    {
+      id: "bot-devon",
+      name: "Devon",
+      blurb: "Devon decides before you've finished your sentence and is right often enough that it stops being luck.",
+      looseness: 0.45,
+      aggression: 0.98,
+      bluff: 0.35,
+      stickiness: 0.41,
+      pace: 0.1,
+      position: 1,
+      tilt: 0,
+      attentiveness: 1,
+    },
+    {
+      id: "bot-elke",
+      name: "Elke",
+      blurb: "Elke plays the same way whether she is up a rack or down one, which is the only edge that matters up here.",
+      looseness: 0.53,
+      aggression: 0.95,
+      bluff: 0.35,
+      stickiness: 0.47,
+      pace: 0.35,
+      position: 0.97,
+      tilt: 0.1,
+      attentiveness: 0.93,
+    },
+    {
+      id: "bot-fitz",
+      name: "Fitz",
+      blurb: "Fitz calls one more street than the math wants, and a bad one buys a second.",
+      looseness: 0.48,
+      aggression: 0.97,
+      bluff: 0.35,
+      stickiness: 0.49,
+      pace: 0.2,
+      position: 0.99,
+      tilt: 0.15,
+      attentiveness: 0.98,
+    },
+    {
+      id: "bot-greer",
+      name: "Greer",
+      blurb: "Greer sees more flops than anyone at this table and still leaves with more than she sat down with.",
+      looseness: 0.58,
+      aggression: 0.9,
+      bluff: 0.35,
+      stickiness: 0.44,
+      pace: 0.58,
+      position: 0.9,
+      tilt: 0.05,
+      attentiveness: 0.85,
+    },
+    {
+      id: "bot-kai",
+      name: "Kai",
+      blurb: "Kai has not been caught out of position since he sat down, and nobody remembers when that was.",
+      looseness: 0.5,
+      aggression: 0.96,
+      bluff: 0.35,
+      stickiness: 0.48,
+      pace: 0.48,
+      position: 0.98,
+      tilt: 0.13,
+      attentiveness: 0.96,
+    },
+    {
+      id: "bot-sable",
+      name: "Sable",
+      blurb: "Sable folds exactly as much as the price says to, not a hand more or less.",
+      looseness: 0.56,
+      aggression: 0.94,
+      bluff: 0.35,
+      stickiness: 0.45,
+      pace: 0.3,
+      position: 0.95,
+      tilt: 0.08,
+      attentiveness: 0.9,
+    },
   ],
 };
 
@@ -577,6 +760,19 @@ export function memberOf(id: string): CastMember {
   const member = BY_ID.get(id);
   if (!member) throw new Error(`no cast member ${id}`);
   return member;
+}
+
+/**
+ * The five who sit at this table for this sitting, in seat order 1..5. A pure function of `tableId` and
+ * `sessionId`: it reads no state and touches no clock, so any number of calls for the same sitting agree,
+ * which is what lets an unsaved sitting show the same five on every refresh before the first hand pins them.
+ * A cast of exactly five returns it whole, in authored order; a larger cast (Whale Waters, the Nosebleeds)
+ * draws five of it, shuffled by a seed derived from the session id alone.
+ */
+export function seatedAt(tableId: string, sessionId: string): CastMember[] {
+  const cast = castFor(tableId);
+  if (cast.length === 5) return [...cast];
+  return shuffle([...cast], seededRng(hashOf(sessionId))).slice(0, 5);
 }
 
 Object.values(CASTS).forEach((cast) => cast.forEach(validateProfile));

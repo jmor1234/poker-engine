@@ -5,7 +5,7 @@
 // table layer's rule for bots and not for the hero, who re-buys from a bankroll, so what a roll
 // survives is scripts/climb-study.ts's job.
 //   npm run bots:stats -- [hands] [seed] [tableId]
-import { castFor } from "../src/bots/cast.ts";
+import { seatedAt } from "../src/bots/cast.ts";
 import { GUEST, simulate } from "../test/bots/simulate.ts";
 
 const hands = Number(process.argv[2] ?? 2000);
@@ -15,7 +15,7 @@ if (!positive(hands) || !positive(seed)) {
   console.error("npm run bots:stats -- [hands] [seed] [tableId]");
   process.exit(1);
 }
-const cast = castFor(tableId);
+const cast = seatedAt(tableId, `seed-${seed}`);
 const profiles = [...cast, GUEST];
 const names = new Map(cast.map((m) => [m.id, m.name]));
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;

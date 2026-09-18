@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { seededRng, shuffle } from "../src/rng";
+import { hashOf, seededRng, shuffle } from "../src/rng";
 
 test("same seed gives same sequence", () => {
   const a = seededRng(42), b = seededRng(42);
@@ -15,6 +15,11 @@ test("values stay in [0,1) and int(n) in [0,n)", () => {
     const k = r.int(6);
     expect(k >= 0 && k < 6 && Number.isInteger(k)).toBe(true);
   }
+});
+
+test("hashOf matches the published FNV-1a 32-bit test vectors", () => {
+  expect(hashOf("")).toBe(0x811c9dc5);
+  expect(hashOf("a")).toBe(0xe40c292c);
 });
 
 test("shuffle is a permutation and is deterministic", () => {

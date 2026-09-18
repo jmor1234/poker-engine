@@ -35,7 +35,7 @@ app/
   page.tsx        server component: signed out renders the sign-in and sign-up form; signed in, open() decides <Table> or <Lobby>
   auth.ts         server-side Supabase client from cookies; requireUserId(); signIn/signUp/signOut server actions
   store.ts        "server-only": one lazy PostgresStore over connect(DATABASE_URL, 2, <cwd>/certs/supabase-ca.crt)
-  actions.ts      "use server": open, sit, addChips, leave, settle
+  actions.ts      "use server": open, sit, addChips, leave, settle, sessionText; botsAt draws a fresh sitting's five from the table's cast by the session id (seatedAt)
   format.ts       dollars <-> cents for both screens, one rounding, clamped to the range that was offered; and the fixed text for an auth code from the URL
   ui.css          the one stylesheet: tokens, base elements, and every screen
   lobby/
