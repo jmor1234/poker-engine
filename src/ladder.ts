@@ -70,16 +70,24 @@ export function tableById(id: string): TableConfig {
   return table;
 }
 
-/** The tournament level after `handsPlayed` hands, zero-based, the last one held; undefined for a cash table. */
+/** The tournament level after `handsPlayed` hands, zero-based and unbounded; undefined for a cash table. */
 export function levelAt(table: TableConfig, handsPlayed: number): number | undefined {
   if (!table.sng) return undefined;
-  return Math.min(Math.floor(handsPlayed / table.sng.handsPerLevel), LEVELS.length - 1);
+  return Math.floor(handsPlayed / table.sng.handsPerLevel);
+}
+
+/** The big blind's multiple of level one at `level`: the list, then doubling every level past its end, so the blinds
+ * always outgrow the chips on the table and a tournament cannot stall (two short stacks folding the blinds back and
+ * forth held one in five tournaments past four hundred hands when the last level was held forever). */
+export function multiplierAt(level: number): number {
+  const last = LEVELS.length - 1;
+  return level <= last ? LEVELS[level]! : LEVELS[last]! * 2 ** (level - last);
 }
 
 /** The blinds in effect after `handsPlayed` hands of the sitting. A cash table's own blinds never change. */
 export function blindsAt(table: TableConfig, handsPlayed: number): { smallBlind: Cents; bigBlind: Cents } {
   const level = levelAt(table, handsPlayed);
   if (level === undefined) return { smallBlind: table.smallBlind, bigBlind: table.bigBlind };
-  const bigBlind = table.bigBlind * LEVELS[level]!;
+  const bigBlind = table.bigBlind * multiplierAt(level);
   return { smallBlind: bigBlind / 2, bigBlind };
 }

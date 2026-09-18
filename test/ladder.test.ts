@@ -43,7 +43,7 @@ test("blindsAt: a cash table returns its own blinds whatever the hand count", ()
   expect(blindsAt(LADDER[0]!, 999)).toEqual({ smallBlind: 50, bigBlind: 100 });
 });
 
-test("blindsAt: a tournament rises by level, hand 9 still level one, hand 10 level two, the list held past its end", () => {
+test("blindsAt: a tournament rises by level, hand 9 still level one, hand 10 level two, doubling every level past the list", () => {
   const grind = TOURNAMENTS[0]!;
   expect(blindsAt(grind, 0)).toEqual({ smallBlind: 300, bigBlind: 600 });
   expect(blindsAt(grind, 9)).toEqual({ smallBlind: 300, bigBlind: 600 });
@@ -52,7 +52,9 @@ test("blindsAt: a tournament rises by level, hand 9 still level one, hand 10 lev
   expect(blindsAt(grind, 20)).toEqual({ smallBlind: 600, bigBlind: 1_200 });
   const lastLevel = LEVELS.length - 1;
   expect(blindsAt(grind, lastLevel * 10)).toEqual({ smallBlind: (600 * LEVELS[lastLevel]!) / 2, bigBlind: 600 * LEVELS[lastLevel]! });
-  expect(blindsAt(grind, (lastLevel + 5) * 10)).toEqual(blindsAt(grind, lastLevel * 10));
+  // past the list the big blind doubles every level: 32x at the last listed level, 64x one past it, 1024x five past
+  expect(blindsAt(grind, (lastLevel + 1) * 10)).toEqual({ smallBlind: 600 * 32, bigBlind: 600 * 64 });
+  expect(blindsAt(grind, (lastLevel + 5) * 10)).toEqual({ smallBlind: 600 * 512, bigBlind: 600 * 1024 });
 });
 
 test("every level's blinds are whole cents for all three buy-ins", () => {

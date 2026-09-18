@@ -1,6 +1,6 @@
 # Tournament design: the sit-and-go
 
-Asked for by the user 2026-09-18: a table where running out of chips means leaving, and the last one with chips takes all the money. This is a single-table sit-and-go. Status: increments 1 and 2 built; the study and the screen pending.
+Asked for by the user 2026-09-18: a table where running out of chips means leaving, and the last one with chips takes all the money. This is a single-table sit-and-go. Status: all four increments built and live (2026-09-18). The study's first run failed its bar (below): tournaments stalled at a held last level, fixed the same day by blinds that double past the list; and the bots fold too much when short, the solid hero winning almost never and the maniac one in five, which is the preflop commitment term punishing the all-in call. That is the open brain increment, oracle first, and the study is re-run against the bar when it lands.
 
 ## What matters
 
@@ -20,7 +20,7 @@ Asked for by the user 2026-09-18: a table where running out of chips means leavi
 
 Every seat starts with the buy-in as its stack, one hundred big blinds at level one. The pool is six buy-ins. `buyInRange` of a tournament table is `{ min: buyIn, max: buyIn }`, so the existing lobby and sit flow need no new inputs.
 
-Blind levels: the big blind at level `k` (zero-based) is level one's big blind times `LEVELS[k]`, with `LEVELS = [1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32]` and the last held once the list ends; the small blind is half the big blind. Level one's big blind is `buyIn / 100`, so every level's blinds are whole cents for the three buy-ins above. A level lasts `handsPerLevel` hands of the sitting, counted by `handsPlayed`. Six hundred big blinds on the table at level one are twenty-five at level ten, so a tournament that runs to the end is on the order of a hundred hands.
+Blind levels: the big blind at level `k` (zero-based) is level one's big blind times `LEVELS[k]`, with `LEVELS = [1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32]` and, once the list ends, the big blind doubling every level, so the blinds always outgrow the chips on the table and a tournament cannot stall (the first study, below, held the last level forever and one tournament in five ran past four hundred hands, two short stacks folding the blinds back and forth); the small blind is half the big blind. Level one's big blind is `buyIn / 100`, so every level's blinds are whole cents for the three buy-ins above. A level lasts `handsPerLevel` hands of the sitting, counted by `handsPlayed`. Six hundred big blinds on the table at level one are twenty-five at level ten, so a tournament that runs to the end is on the order of a hundred hands.
 
 ## The table layer
 
@@ -56,7 +56,37 @@ Simultaneous busts on one hand (the hero and a bot both at zero): placement coun
 
 ## The study
 
-`scripts/sng-study.ts`: a hero profile (solid, station, maniac, and the scripted patterns) plays whole tournaments against a table's cast through the table layer itself (`join`, `startNextHand`, `finishHand`, `over`), 200 tournaments per hero per table (a tournament is one result, so this is the sample), and prints the hero's win rate against the one-in-six baseline, mean placement, hands per tournament, and how often a tournament ends by blinds alone (a seat bust without ever being all in by choice). The bots are acceptable when a tournament reliably ends, a solid hero wins more than one in six, a station and a maniac win less, and no room ends most tournaments with the bots blinded out. Anything else is a finding for the brain, decided then, oracle first.
+`scripts/sng-study.ts`: a hero profile (solid, station, maniac, and the scripted `PRESSURE` and `RIVER` patterns, cheap to wire since they only replace the hero seat's `decide` call with a script) plays whole tournaments against a table's cast through the table layer itself (`join`, `startNextHand`, `finishHand`, `over`), one seed per tournament, 200 tournaments per hero per table (a tournament is one result, so this is the sample). It prints the hero's win rate against the one-in-six baseline with its binomial standard error, mean placement, mean hands per tournament, the share of tournaments where the hero was never voluntarily all in, the mean blind level reached when the hero's tournament ended, how many tournaments reached the last level, and how many stalled past a 400-hand cap without ending (a finding on its own). The bots are acceptable when a tournament reliably ends, a solid hero wins more than one in six, a station and a maniac win less, and no room ends most tournaments with the bots blinded out. Anything else is a finding for the brain, decided then, oracle first.
+
+Run 2026-09-18, 200 tournaments per hero per table, one process per table at below-normal priority:
+
+| Table | Hero | Win rate | SE | Mean placement | Mean hands | Never voluntary all-in | Mean end level | Hit last level | Stalled past 400 hands |
+|---|---|---|---|---|---|---|---|---|---|
+| Grind | solid | 3.9% | 1.7% | 4.22 | 182.8 | 40.6% | 8.99 | 102/200 | 72 |
+| Grind | station | 9.0% | 2.2% | 4.51 | 136.6 | 47.6% | 7.79 | 84/200 | 34 |
+| Grind | maniac | 21.4% | 3.4% | 4.10 | 119.8 | 28.3% | 6.79 | 65/200 | 55 |
+| Grind | pressure | 0.5% | 0.5% | 5.61 | 7.4 | 0.0% | 0.38 | 0/200 | 0 |
+| Grind | river | 0.0% | 0.0% | 5.76 | 10.7 | 1.0% | 0.64 | 0/200 | 0 |
+| Vault | solid | 1.7% | 1.2% | 4.53 | 198.8 | 47.5% | 9.07 | 100/200 | 80 |
+| Vault | station | 6.6% | 1.9% | 4.86 | 133.1 | 54.2% | 7.42 | 80/200 | 34 |
+| Vault | maniac | 22.9% | 3.7% | 4.54 | 123.6 | 29.0% | 6.62 | 55/200 | 69 |
+| Vault | pressure | 0.5% | 0.5% | 5.63 | 8.1 | 0.0% | 0.43 | 0/200 | 0 |
+| Vault | river | 2.0% | 1.0% | 5.70 | 8.9 | 0.5% | 0.48 | 0/200 | 0 |
+| Nosebleeds | solid | 0.0% | 0.0% | 4.85 | 198.0 | 47.5% | 8.98 | 96/200 | 80 |
+| Nosebleeds | station | 4.3% | 1.6% | 4.82 | 140.0 | 50.0% | 7.50 | 86/200 | 36 |
+| Nosebleeds | maniac | 19.8% | 3.5% | 4.52 | 116.9 | 30.5% | 6.53 | 60/200 | 69 |
+| Nosebleeds | pressure | 1.0% | 0.7% | 5.68 | 8.4 | 0.5% | 0.46 | 0/200 | 0 |
+| Nosebleeds | river | 0.5% | 0.5% | 5.79 | 8.0 | 0.0% | 0.41 | 0/200 | 0 |
+
+Win rate and placement are over the completed tournaments only; a stalled tournament has no result to count as a win or a loss.
+
+- Grind: solid and station both lose against the one-in-six baseline while the maniac beats it, backwards from the acceptance bar's expectation, and 17-36% of tournaments per profile hero never finish inside 400 hands.
+- Vault: the same shape, solid furthest under baseline and station next, maniac still the only winner, and up to 40% of tournaments stall.
+- Nosebleeds: solid never wins a single one of 200, station and maniac repeat the Vault pattern, and stalling is worst here (up to 40%).
+
+Traced by hand (seed 5 and seed 7, Grind, solid hero): the stalls are not a harness bug. `LEVELS` holds its last multiple (32x) once the list ends, so once a heads-up short stack survives to the last level it can tread water indefinitely, winning just enough all-ins to stay alive while the blinds never rise again to finish the job. That is the reliability failure, not the bot brain: the profile heroes' losing record (solid and station under baseline everywhere) is a separate, second finding.
+
+Acceptance bar: **not met**, at all three tables. A tournament does not reliably end (17-40% of tournaments per hero stall past 400 hands, concentrated in the profile heroes whose stacks are big enough to survive many short-stack coin flips). Solid does not beat the one-in-six baseline anywhere; station loses as expected but by more than solid does; only the maniac clears baseline, which the bar did not anticipate either. The scripted `PRESSURE` and `RIVER` heroes bust in single digits of hands almost every time (they bet or call without ever folding to strength), which is expected of a pattern with no hand-reading and is not itself a finding against the bots.
 
 ## Increments, each its own commit
 
