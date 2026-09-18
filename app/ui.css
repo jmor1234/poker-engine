@@ -267,6 +267,10 @@ input {
   color: var(--leave);
 }
 
+.net.gold {
+  color: var(--gold);
+}
+
 .tally {
   display: flex;
   gap: 1rem;
@@ -481,6 +485,11 @@ input {
 .blinds {
   font-size: 1rem;
   font-weight: 600;
+}
+
+.level {
+  color: var(--dim);
+  font-size: 0.7rem;
 }
 
 /* Sign out, reachable without competing with the moves. */

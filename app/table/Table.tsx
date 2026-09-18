@@ -9,10 +9,10 @@ import { observe, type Reads } from "../../src/bots/reads";
 import { type Card, RANKS, rank, suit } from "../../src/cards";
 import { category } from "../../src/evaluate";
 import { narrateLive } from "../../src/history";
-import { buyInRange } from "../../src/ladder";
+import { blindsAt, buyInRange, levelAt } from "../../src/ladder";
 import { apply } from "../../src/reducer";
 import { type Rng, seededRng } from "../../src/rng";
-import { HERO_SEAT, type Session, type SessionSummary, startNextHand } from "../../src/table";
+import { HERO_SEAT, over, placement, type Session, type SessionSummary, startNextHand } from "../../src/table";
 import type { Action, Cents, Event, HandState } from "../../src/types";
 import { playerView } from "../../src/view";
 import { addChips, leave, open, sessionText, settle } from "../actions";
@@ -37,6 +37,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [leaveAfterHand, setLeaveAfterHand] = useState(false);
+  const [forfeitArmed, setForfeitArmed] = useState(false);
   const [betInput, setBetInput] = useState("");
   const [sizingOpen, setSizingOpen] = useState(false);
   const [refill, setRefill] = useState(false);
@@ -52,8 +53,12 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const readsRef = useRef<Reads>({});
   const pauseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyFlashRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const forfeitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const busted = session !== undefined && seatStack(session) === 0;
+  // `over` already answers undefined for a cash table, so this is the one check for both "is it a tournament" and
+  // "has it ended" that the deal gate, the forfeit guard and the action bar all read.
+  const tournamentResult = session ? over(session) : undefined;
   // A resumed sitting seats whoever its records say sat, and the screen must show those faces.
   // A member's index is its seat minus one. The seats cannot change without the sitting being left, so the opening
   // answer still names them once the state's session has gone.
@@ -76,7 +81,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
 
   // A refresh mid-hand abandons that hand: nothing was settled, so the sitting is exactly as it was at hand start.
   useEffect(() => {
-    if (!session || hand || busted || error || leaveAfterHand || refill) return;
+    if (!session || hand || busted || error || leaveAfterHand || refill || tournamentResult) return;
     const seed = Math.floor(Math.random() * 0x100000000);
     rngRef.current = seededRng(seed);
     try {
@@ -84,7 +89,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     } catch (e) {
       setError(messageOf(e));
     }
-  }, [session, hand, busted, error, leaveAfterHand, refill]);
+  }, [session, hand, busted, error, leaveAfterHand, refill, tournamentResult]);
 
   // One turn at a time: a bot's action lands after the think time the engine chose, the hero's waits on the pills.
   useEffect(() => {
@@ -113,6 +118,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     () => () => {
       if (pauseRef.current) clearTimeout(pauseRef.current);
       if (copyFlashRef.current) clearTimeout(copyFlashRef.current);
+      if (forfeitTimerRef.current) clearTimeout(forfeitTimerRef.current);
     },
     [],
   );
@@ -176,8 +182,23 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
    * Asked for while a hand exists (in play, or complete and not yet settled), the leave waits: the flag is read by
    * `settleOnce` once that hand's money has moved. Guarding on `hand` covers the frame between a hand completing and
    * the settle effect arming.
+   *
+   * On a tournament that has not ended, leaving is a forfeit: the first press only arms a confirmation, reverting on
+   * its own after a few seconds, and just the second press within that window falls through to the leave path below
+   * (which still defers to after a hand in progress, as it always has). A finished tournament and a cash table skip
+   * the guard and behave as today.
    */
   function onLeaveClick() {
+    if (session?.table.sng && !tournamentResult) {
+      if (!forfeitArmed) {
+        setForfeitArmed(true);
+        if (forfeitTimerRef.current) clearTimeout(forfeitTimerRef.current);
+        forfeitTimerRef.current = setTimeout(() => setForfeitArmed(false), 4000);
+        return;
+      }
+      setForfeitArmed(false);
+      if (forfeitTimerRef.current) clearTimeout(forfeitTimerRef.current);
+    }
     if (hand) {
       leaveAfterHandRef.current = true;
       setLeaveAfterHand(true);
@@ -235,7 +256,7 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
   const range = session ? buyInRange(session.table) : { min: 0, max: 0 };
   const addMin = busted ? range.min : 1;
   const addMax = session ? Math.min(range.max - seatStack(session), account.bankroll) : 0;
-  const canAdd = addMax >= addMin;
+  const canAdd = !session?.table.sng && addMax >= addMin;
   // A refill asked for waits here until no hand is on the table, which is only after the last one's settle has
   // landed and the pause has cleared it, so the amount is `addMax` against the settled stack, and the pending flag
   // holds the next deal. A busted hero has no hand either, so a press then posts at once.
@@ -283,10 +304,16 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
           <h1 className="table-name">{summary.tableName}</h1>
           <p className="tagline">Session over</p>
         </div>
-        <p className={`net${sign > 0 ? " win" : sign < 0 ? " leave" : ""}`}>
-          {sign > 0 ? "+" : sign < 0 ? "-" : ""}
-          {dollars(Math.abs(summary.net))}
-        </p>
+        {summary.placement !== undefined ? (
+          <p className={`net${summary.placement === 1 ? " gold" : ""}`}>
+            {summary.placement === 1 ? `1st place, ${dollars(summary.prize ?? 0)} won` : `Out in ${ordinal(summary.placement)} place`}
+          </p>
+        ) : (
+          <p className={`net${sign > 0 ? " win" : sign < 0 ? " leave" : ""}`}>
+            {sign > 0 ? "+" : sign < 0 ? "-" : ""}
+            {dollars(Math.abs(summary.net))}
+          </p>
+        )}
         <dl className="tally">
           <div>
             <dt>Hands</dt>
@@ -315,6 +342,11 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       </main>
     );
   }
+
+  // A cash table's blinds never move; `blindsAt` answers the table's own config for one. A tournament's level is the
+  // same clamp `blindsAt` applies internally, read here only for its number.
+  const blinds = blindsAt(session.table, session.handsPlayed);
+  const level = levelAt(session.table, session.handsPlayed);
 
   /** Flashes a copy button's label for a moment, then returns it to its resting label. */
   function flashCopy(which: "hand" | "session", label: string) {
@@ -377,13 +409,14 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
     <main className="screen table-screen">
       <header className="bar table-bar">
         <button type="button" className="leave small" onClick={onLeaveClick} disabled={busy || leaveAfterHand}>
-          {leaveAfterHand ? "Leaving after this hand" : "Leave"}
+          {leaveAfterHand ? "Leaving after this hand" : forfeitArmed ? "Forfeit? Press again" : "Leave"}
         </button>
         <div className="bar-center">
           <span className="table-name">{session.table.name}</span>
           <span className="blinds">
-            {whole(session.table.smallBlind)} / {whole(session.table.bigBlind)}
+            {whole(blinds.smallBlind)} / {whole(blinds.bigBlind)}
           </span>
+          {level !== undefined ? <span className="level">Level {level + 1}</span> : null}
         </div>
         <div className="bar-right">
           {canAdd ? (
@@ -477,7 +510,13 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
       )}
 
       <section className="act">
-        {busted ? (
+        {tournamentResult ? (
+          <p className="notice" role="status">
+            {tournamentResult === "won"
+              ? `You won the tournament, ${dollars(session.table.sng!.buyIn * 6)}`
+              : `Out in ${ordinal(placement(session) ?? 1)} place`}
+          </p>
+        ) : busted ? (
           <p className="notice" role="status">
             {canAdd ? "You are out of chips. Refill or leave." : `You are out of chips, and a re-buy here is ${dollars(range.min)}.`}
           </p>
@@ -653,6 +692,12 @@ function heroCommitted(hand: HandState | null): Cents {
 
 function seatStack(session: Session): Cents {
   return session.seats[HERO_SEAT]?.stack ?? 0;
+}
+
+/** 1st, 2nd, 3rd, 4th, 5th, 6th: the only placements a six-seat sitting can produce, so no teens exception is needed. */
+function ordinal(n: number): string {
+  const suffixes: Record<number, string> = { 1: "st", 2: "nd", 3: "rd" };
+  return `${n}${suffixes[n] ?? "th"}`;
 }
 
 /** The engine's name for this hand: one string per (sitting, hand index), so it keys the settle that belongs to it. */

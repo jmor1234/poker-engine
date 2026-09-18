@@ -70,10 +70,16 @@ export function tableById(id: string): TableConfig {
   return table;
 }
 
+/** The tournament level after `handsPlayed` hands, zero-based, the last one held; undefined for a cash table. */
+export function levelAt(table: TableConfig, handsPlayed: number): number | undefined {
+  if (!table.sng) return undefined;
+  return Math.min(Math.floor(handsPlayed / table.sng.handsPerLevel), LEVELS.length - 1);
+}
+
 /** The blinds in effect after `handsPlayed` hands of the sitting. A cash table's own blinds never change. */
 export function blindsAt(table: TableConfig, handsPlayed: number): { smallBlind: Cents; bigBlind: Cents } {
-  if (!table.sng) return { smallBlind: table.smallBlind, bigBlind: table.bigBlind };
-  const level = Math.min(Math.floor(handsPlayed / table.sng.handsPerLevel), LEVELS.length - 1);
+  const level = levelAt(table, handsPlayed);
+  if (level === undefined) return { smallBlind: table.smallBlind, bigBlind: table.bigBlind };
   const bigBlind = table.bigBlind * LEVELS[level]!;
   return { smallBlind: bigBlind / 2, bigBlind };
 }

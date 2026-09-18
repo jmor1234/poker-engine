@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { type CSSProperties, Fragment, useState } from "react";
 import type { Account } from "../../src/account";
-import { buyInRange, LADDER } from "../../src/ladder";
+import { buyInRange, LADDER, TOURNAMENTS } from "../../src/ladder";
 import { open, sit } from "../actions";
 import { cents, dollars, messageOf, whole } from "../format";
 
@@ -24,6 +24,10 @@ const CHIP_COLOURS: readonly (readonly [chip: string, rim: string])[] = [
   ["#c2762c", "rgba(255,255,255,.14)"],
   ["#1c1c20", "#f0c04a"],
 ];
+
+/** One shared chip colour for the three sit-and-gos: they are not paired into `GROUPS`/`CHIP_COLOURS`'s eight-table
+ * positions, so one distinct token stands in for per-table art until the sit-and-go gets its own. */
+const SNG_CHIP: readonly [chip: string, rim: string] = ["#7a1f2b", "#f0c04a"];
 
 /**
  * The ladder is the game: the bankroll, then eight rooms in two columns under their group heading, each with its
@@ -144,6 +148,31 @@ export function Lobby({ account, signOut }: { account: Account; signOut: () => P
                 ) : null}
               </section>
             </Fragment>
+          );
+        })}
+      </div>
+
+      <h2 className="group">Sit &amp; Go</h2>
+      <div className="ladder">
+        {TOURNAMENTS.map((table) => {
+          const buyIn = table.sng!.buyIn;
+          const live = account.bankroll >= buyIn;
+          return (
+            <section key={table.id} className={`room${live ? "" : " locked"}`}>
+              <span className="disc" style={{ "--chip": SNG_CHIP[0], "--rim": SNG_CHIP[1] } as CSSProperties} aria-hidden="true" />
+              <span className="room-name">{table.name}</span>
+              <span className="room-blinds">Buy-in {whole(buyIn)}</span>
+              <span className="room-price">Winner takes {whole(buyIn * 6)}</span>
+              {live ? (
+                <button type="button" className="neutral full" onClick={() => void onSit(table.id, buyIn)} disabled={busy}>
+                  Join
+                </button>
+              ) : (
+                <button type="button" className="full locked-pill" disabled>
+                  Locked
+                </button>
+              )}
+            </section>
           );
         })}
       </div>
