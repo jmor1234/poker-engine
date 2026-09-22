@@ -40,6 +40,9 @@ The game is deployed: https://poker-engine-iota.vercel.app, Vercel project `poke
 
 ## Record
 
+**Fresh start, 2026-09-22.** With the brain at `519c790` (the whim) and no leak found by any style the user tried, the user asked for a clean history. Account `79e88d3e` was wiped and re-seeded: 2,783 hands, 327 ledger entries and the account row were backed up to `C:/Users/jadmin.AGC-PC-WKS02/Desktop/workspace/poker-backup-2026-09-22/` (outside the repo, JSON), then deleted; a fresh account received the $500 welcome and a `gift:2026-09-22-fresh-start` of $49,500, bankroll $50,000.00, ledger version 1, zero hands. Every assessment from here reads the whole history; the marks below are the record of how the brain got here and no longer bound any live hands.
+
+
 The bankroll marks that bound each brain state, account `79e88d3e` unless noted:
 
 | Mark | Time | Bankroll | Hands | Ledger v | What changed |
