@@ -40,6 +40,8 @@ The game is deployed: https://poker-engine-iota.vercel.app, Vercel project `poke
 
 ## Record
 
+**Clean history, 2026-09-25.** The user asked for the hand history cleared again with the bankroll kept, to play hard on a clean record. 382 hands and 49 ledger entries (backup at `C:/Users/jadmin.AGC-PC-WKS02/Desktop/workspace/poker-backup-2026-09-25/`, outside the repo) were deleted and the account re-created: welcome $500 plus `gift:2026-09-25-clean-history-carryover` to the exact prior bankroll, $165,475.00 (the user had run $66,100 up to that over the 382 hands, on the current brain). Ledger version 1, zero hands. Every assessment from here reads the whole history.
+
 **Fresh start, 2026-09-22.** With the brain at `519c790` (the whim) and no leak found by any style the user tried, the user asked for a clean history. Account `79e88d3e` was wiped and re-seeded: 2,783 hands, 327 ledger entries and the account row were backed up to `C:/Users/jadmin.AGC-PC-WKS02/Desktop/workspace/poker-backup-2026-09-22/` (outside the repo, JSON), then deleted; a fresh account received the $500 welcome and a `gift:2026-09-22-fresh-start` of $49,500, bankroll $50,000.00, ledger version 1, zero hands; the user then asked for $100,000 to start (room to play aggressively early), so a second gift `gift:2026-09-23-fresh-start-top-up` of $50,000 was posted; by then the user had already played the first sessions of the fresh history and stood at $16,100.00 (ledger version 8), so the bankroll after the gift is $66,100.00, the full $100,000 granted and the early result the user's own. Every assessment from here reads the whole history; the marks below are the record of how the brain got here and no longer bound any live hands.
 
 
