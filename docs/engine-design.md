@@ -34,7 +34,7 @@ src/
   reducer.ts    startHand(setup, rng), dealHand(setup, deck), apply(state, action): the only mutation path
   view.ts       playerView(state, seat): the redacted view handed to bots, including each seat's count of bets this hand
   bots/
-    *           one brain, eight knobs, forty regulars: decide(profile, view, rng, reads),
+    *           one brain, nine knobs, fifty-four regulars: decide(profile, view, rng, reads),
                 profiles, the casts, moods and reads. docs/bots-design.md is the source of truth
   index.ts      public API
 test/           one file per module (reducer and view are covered through scenarios, properties, and bots), plus helpers

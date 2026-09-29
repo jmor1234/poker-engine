@@ -1,4 +1,4 @@
-# Bots design: one brain, forty regulars
+# Bots design: one brain, fifty-four regulars
 
 ## Purpose
 

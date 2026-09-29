@@ -1,6 +1,6 @@
 # Poker-Engine
 
-A No Limit Hold'em cash game against bot characters, play chips only. Product spec: `overview.md`. Current state and next step: `docs/status.md`. Read both before doing anything.
+No Limit Hold'em against bot characters, cash tables and sit-and-go tournaments, play chips only. Product spec: `overview.md`. Current state and next step: `docs/status.md`. Read both before doing anything.
 
 ## What this repo is
 
@@ -9,7 +9,7 @@ One TypeScript package, pure below the store, tested exhaustively. Layers, botto
 | Layer | Files | Doc |
 |---|---|---|
 | Engine: cards, evaluator, rules, pots, reducer, player view | `src/cards.ts` `src/evaluate.ts` `src/rules.ts` `src/pots.ts` `src/reducer.ts` `src/view.ts` | `docs/engine-design.md` |
-| Bots: one decision function, profiles, the Kitchen Table cast | `src/bots/` | `docs/bots-design.md` |
+| Bots: one decision function, profiles and moods, the casts of all eight rooms | `src/bots/` | `docs/bots-design.md` |
 | Table: ladder, session money moves, hand lifecycle, records, replay | `src/ladder.ts` `src/table.ts` | `docs/table-design.md` |
 | Tournament: sit-and-go, winner-take-all, on the same table layer | `src/ladder.ts` (`TOURNAMENTS`) `src/table.ts` (the `sng` branch) | `docs/tournament-design.md` |
 | Account: bankroll ledger, welcome gift, daily bonus | `src/account.ts` | `docs/account-design.md` |
