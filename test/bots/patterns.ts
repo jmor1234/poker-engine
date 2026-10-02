@@ -104,5 +104,22 @@ export const SHOVE: Script = (view: PlayerView): Action => {
   return { type: "fold" };
 };
 
-/** The six, by name, for the study and the tests. */
-export const PATTERNS: Readonly<Record<string, Script>> = { BARRELS, STATION, FOLDER, RIVER, PRESSURE, SHOVE };
+/**
+ * Preflop, whenever a raise is legal, he raises to three times the current bet (three big blinds
+ * unopened), clamped to the legal range, whatever he holds, so every pot he is in is a raise war until
+ * someone is all in; facing an all-in he calls. Postflop he is `STATION`. `STATION` is his control: the
+ * gap between them is what blind re-raising buys against a room, which is what a room that folds what
+ * it already put in gives away.
+ */
+export const RERAISE: Script = (view: PlayerView): Action => {
+  const { legal } = view;
+  if (view.board.length === 0 && legal.raise) {
+    return { type: "raise", to: Math.min(Math.max(view.currentBet * 3, legal.raise.min), legal.raise.max) };
+  }
+  if (legal.check) return { type: "check" };
+  if (legal.call) return { type: "call" };
+  return { type: "fold" };
+};
+
+/** The seven, by name, for the study and the tests. */
+export const PATTERNS: Readonly<Record<string, Script>> = { BARRELS, STATION, FOLDER, RIVER, PRESSURE, SHOVE, RERAISE };

@@ -1,7 +1,7 @@
 import type { Action, HandState, PlayerView } from "../../src/types.ts";
 import { playerView } from "../../src/view.ts";
 import { play, start } from "../helpers.ts";
-import { BARRELS, FOLDER, PATTERN_PROFILE, PRESSURE, RIVER, SHOVE, STATION } from "./patterns.ts";
+import { BARRELS, FOLDER, PATTERN_PROFILE, PRESSURE, RERAISE, RIVER, SHOVE, STATION } from "./patterns.ts";
 import { GUEST, simulateTable } from "./simulate.ts";
 
 /**
@@ -138,6 +138,22 @@ test("SHOVE raises all in preflop whenever a raise or bet is legal, calls an all
     flopFacingBet: { type: "call" },
     flopFacingAllIn: { type: "call" },
   });
+});
+
+test("RERAISE raises to three times the current bet preflop whenever a raise is legal, calls an all-in, and is STATION postflop", () => {
+  expect(walk(RERAISE)).toEqual({
+    facingBlind: { type: "raise", to: 300 },
+    option: { type: "raise", to: 300 },
+    facingRaise: { type: "raise", to: 900 },
+    facingReRaise: { type: "raise", to: 2_700 },
+    facingAllIn: { type: "call" },
+    flopChecked: { type: "check" },
+    flopFacingBet: { type: "call" },
+    flopFacingAllIn: { type: "call" },
+  });
+  // three times the bet past the stack is clamped to the shove
+  const deepWar = view(play(start(deep, holes, "", 1), "r300", "r900", "r2700", "r8100"));
+  expect(RERAISE(deepWar)).toEqual({ type: "raise", to: 15_000 });
 });
 
 /**
