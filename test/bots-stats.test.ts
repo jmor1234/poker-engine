@@ -155,6 +155,6 @@ test("tilt is live at the table: Yuki plays hot hands, Mel almost never does", (
   // "tilted" also counts a hand played in a gear (mood.ts), and Mel's small whim (0.04) buys her a rare
   // one; the bound is loosened from 0.05 to admit that sliver without losing the point: she is almost
   // never hot. Over seeds 1 to 6 she reads 0.051 to 0.085 before rule 4 and 0.053 to 0.088 after, so
-  // 0.06 held on this seed by luck; the bound sits just outside the envelope.
-  expect(of("Mel").tilted).toBeLessThan(0.1);
+  // 0.06 held on this seed by luck; the bound sits just outside the envelope, still under Yuki's 0.1.
+  expect(of("Mel").tilted).toBeLessThan(0.09);
 });

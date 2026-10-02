@@ -3,9 +3,11 @@
 // seed. Stacks carry at 150 big blinds and a busted seat re-buys the maximum. Every bot decision both
 // runs make goes through the onDecision hook, so the room's preflop play in raised pots is measured
 // bot against bot as well as against the hero:
-//   folds with 15%+ of the starting stack already in, per 1,000 hands, by what the folder held;
+//   folds with 15%+ of the stack the folder started the hand with already in, per 1,000 hands, by what
+//   it held (stacks carry, so a short stack's fold counts at its own depth);
 //   decisions facing one raise, two, three or more, and how often each was a raise;
-//   of raises facing two or more raises, the share inside the top 5% of the preflop ordering;
+//   of raises facing two or more raises, the share inside the top 5% of the brain's own preflop ordering
+//   (PERCENTILE; the hand groups below are authored independently of it);
 //   facing two or more raises, fold / call / raise by what the bot held.
 // Read the numbers; this asserts nothing. docs/bots-design.md section K, "The re-raiser".
 //   node --experimental-strip-types scripts/reraise-study.ts [hands] [seeds] [rung ...]

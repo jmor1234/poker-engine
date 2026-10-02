@@ -180,11 +180,11 @@ export function looseOf(read: number, attentiveness: number): number {
  * still reads `widthOf`'s wider range, a known seam (docs/bots-design.md section C, rule 4).
  */
 export const RERAISE_WIDTH: readonly number[] = [0.1, 0.05, 0.04];
-/** No re-raise reads wider than this, however loose the raiser: the widest column of the equity table. */
-export const RERAISE_MAX_WIDTH = 0.4;
 
-/** The width rule 4 grades against: the raise level's range, widened by the raiser's read. */
+/**
+ * The width rule 4 grades against: the raise level's range, widened by the raiser's read. Unclamped;
+ * `rangeEquity` clamps to its grid's ends (0.03 and 0.40), the one place the bounds live.
+ */
 export function reraiseWidth(raises: number, read: number, attentiveness: number): number {
-  const base = RERAISE_WIDTH[Math.min(raises, 4) - 2] as number;
-  return Math.min(Math.max(base * looseOf(read, attentiveness), MIN_WIDTH), RERAISE_MAX_WIDTH);
+  return (RERAISE_WIDTH[Math.min(raises, 4) - 2] as number) * looseOf(read, attentiveness);
 }

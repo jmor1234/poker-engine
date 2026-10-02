@@ -1,4 +1,4 @@
-import { boardTable, chen, COMBOS, MIN_WIDTH, NARROW, PERCENTILE, percentileOf, relative, widthOf } from "../../src/bots/range";
+import { boardTable, chen, COMBOS, MIN_WIDTH, NARROW, PERCENTILE, percentileOf, relative, reraiseWidth, widthOf } from "../../src/bots/range";
 import { POPULATION_VPIP } from "../../src/bots/reads";
 import { type Card, parseCards } from "../../src/cards";
 import { evaluate } from "../../src/evaluate";
@@ -237,4 +237,15 @@ test("a width narrows with every bet and widens with a loose read", () => {
   expect(widthOf(20, POPULATION_VPIP, 1)).toBe(MIN_WIDTH);
   expect(widthOf(0, 0.95, 1)).toBe(1);
   expect(widthOf(1, 0.02, 1)).toBeGreaterThanOrEqual(MIN_WIDTH);
+});
+
+/** Hand-computed: the level's width times `1 + attentiveness * (read / 0.3 - 1)`. */
+test("reraiseWidth is the raise level's range, a 5-bet and beyond alike, widened by the raiser's read", () => {
+  expect(reraiseWidth(2, 0.3, 1)).toBeCloseTo(0.1, 12);
+  expect(reraiseWidth(3, 0.3, 1)).toBeCloseTo(0.05, 12);
+  expect(reraiseWidth(4, 0.3, 1)).toBeCloseTo(0.04, 12);
+  expect(reraiseWidth(6, 0.3, 1)).toBeCloseTo(0.04, 12);
+  expect(reraiseWidth(2, 0.6, 1)).toBeCloseTo(0.2, 12);
+  expect(reraiseWidth(2, 0.6, 0.5)).toBeCloseTo(0.15, 12);
+  expect(reraiseWidth(2, 0.6, 0)).toBeCloseTo(0.1, 12);
 });

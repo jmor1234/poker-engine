@@ -34,13 +34,17 @@ function monteCarlo(hero: Card[], width: number, trials: number): number {
 }
 
 // One cell per shape: a premium against the narrowest range, a pair against a 4-bet range, a big ace
-// and a suited connector against a 3-bet range, and junk against the widest, past the grid's end.
+// and a suited connector against a 3-bet range, junk against the widest, a small pair and an offsuit
+// broadway in the narrow columns where the ordering is coarse, and one width between grid points.
 const CELLS: [string, number][] = [
   ["Ah Ad", 0.03],
   ["Kh Kd", 0.05],
   ["Ah Kd", 0.1],
   ["8h 7h", 0.1],
   ["7h 2d", 0.4],
+  ["9h 9d", 0.04],
+  ["Kh Qd", 0.05],
+  ["Th Td", 0.075],
 ];
 
 test.each(CELLS)("%s against the top %s agrees with an independent Monte Carlo within 0.02", (hole, width) => {

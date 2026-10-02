@@ -450,6 +450,37 @@ test("queens re-raising a 4-bet past 40% of a deep stack are not refused by the 
   expect(decide(maniac, playerView(s, 0), seededRng(7)).action).toEqual({ type: "raise", to: 8_100 });
 });
 
+/**
+ * The main case, facing a 3-bet (two raises). Button 0 opens to 30 big blinds, the small blind folds,
+ * the big blind 3-bets to 90. Under Chen plus commitment A-Ko (0.5) folded here: the call is half of
+ * what is left. Against the top tenth it holds about 0.585 at a price of 0.33. The aggression-0 seat
+ * must call, and the call puts 60% of the stack in, past the cap, so it pins the cap skip on the call.
+ */
+test("ace-king facing a 3-bet with a fifth of the stack in continues, everyone, and a passive seat calls past the cap", () => {
+  const s = play(start([15_000, 15_000, 15_000], ["Ac Kd", "8d 3c", "Qh Jh"], "", 0), "r3000", "f", "r9000");
+  expect(playerView(s, 0).bets.reduce((t, n) => t + n, 0)).toBe(2);
+  expect(everyone(s)).not.toContain("fold");
+  const passive: Profile = { id: "p", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 };
+  expect(decide(passive, playerView(s, 0), seededRng(7)).action).toEqual({ type: "call" });
+});
+
+/**
+ * The read. K-Qo facing a 4-bet holds 0.34 against the top twentieth, under an average player's bar
+ * (0.33 price plus 0.075), and about 0.47 against a raiser read as entering 85% of hands (the width
+ * nearly triples at attentiveness 1). The read is the raiser's, the seat at the bet: the folded small
+ * blind's reads nothing, and a bot paying no attention reads nothing.
+ */
+test("a re-raise from a seat read as loose is called wider, by a bot paying attention, on the raiser's read alone", () => {
+  const s = war("Kc Qd", 15_000, "r300", "r900", "r2700");
+  const watcher: Profile = { id: "w", looseness: 0.5, aggression: 0, bluff: 0, stickiness: 0.5, pace: 0, position: 0, tilt: 0, attentiveness: 1, whim: 0 };
+  const loose = { dealt: 200, voluntary: 180, acted: 0, aggressive: 0, pressured: 0, folded: 0 };
+  const act = (p: Profile, reads: Reads) => decide(p, playerView(s, 0), seededRng(7), reads).action.type;
+  expect(act(watcher, {})).toBe("fold");
+  expect(act(watcher, { p1: loose })).toBe("call");
+  expect(act(watcher, { p2: loose })).toBe("fold");
+  expect(act({ ...watcher, attentiveness: 0 }, { p1: loose })).toBe("fold");
+});
+
 test("junk facing a 4-bet folds: seven-deuce for the loosest, stickiest knobs, eight-seven for an average player", () => {
   const station: Profile = { id: "s", looseness: 1, aggression: 0, bluff: 0, stickiness: 1, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 };
   const average: Profile = { ...station, looseness: 0.5, stickiness: 0.5, aggression: 0.5 };

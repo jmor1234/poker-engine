@@ -6,7 +6,7 @@ import { preflopEquity } from "./preflop-equity.ts";
 import { rangeEquity } from "./preflop-range-equity.ts";
 import type { Profile } from "./profile.ts";
 import { boardTable, orderKey, relative, reraiseWidth, widthOf } from "./range.ts";
-import { BLUFF_READ_WEIGHT, foldToPressureOf, POPULATION_VPIP, type Reads, vpipOf } from "./reads.ts";
+import { BLUFF_READ_WEIGHT, foldToPressureOf, type Reads, vpipOf } from "./reads.ts";
 
 export interface Decision {
   action: Action;
@@ -235,8 +235,9 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
  * re-raised pot is rarely multiway, and the bar facing a cold re-raise is already high.
  */
 function reraisedGrade(profile: Profile, view: PlayerView, reads: Reads, raises: number): number {
+  // never empty: facing a call, the seat that set the current bet is still in at it
   const atBet = view.seats.filter((s) => s.index !== view.seat && s.status !== "folded" && s.streetCommitted === view.currentBet);
-  const read = atBet.length > 0 ? Math.max(...atBet.map((s) => vpipOf(reads, s.playerId))) : POPULATION_VPIP;
+  const read = Math.max(...atBet.map((s) => vpipOf(reads, s.playerId)));
   return rangeEquity(view.holeCards[0] as Card, view.holeCards[1] as Card, reraiseWidth(raises, read, profile.attentiveness));
 }
 
