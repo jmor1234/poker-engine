@@ -16,7 +16,7 @@ Asked for by the user 2026-09-18: a table where running out of chips means leavi
 |---|---|---|---|
 | Sit & Go, the Grind | $600 | $3 / $6 | The Grind |
 | Sit & Go, the Vault | $3,000 | $15 / $30 | The Vault |
-| Sit & Go, the Nosebleeds | $15,000 | $75 / $150 | Nosebleeds (five of twelve) |
+| Sit & Go, the Nosebleeds | $15,000 | $75 / $150 | Nosebleeds (five of twenty) |
 
 Every seat starts with the buy-in as its stack, one hundred big blinds at level one. The pool is six buy-ins. `buyInRange` of a tournament table is `{ min: buyIn, max: buyIn }`, so the existing lobby and sit flow need no new inputs.
 

@@ -24,15 +24,17 @@ const IDS = [
   "bot-solveig", "bot-emil", "bot-petra", "bot-auguste", "bot-wren",
   "bot-bram", "bot-nikita", "bot-hollis", "bot-zaid", "bot-lucia",
   "bot-dax", "bot-esme", "bot-fenn", "bot-giles", "bot-ivo", "bot-jago", "bot-kestrel",
+  "bot-cyrus", "bot-otis", "bot-saskia", "bot-vera",
   "bot-adair", "bot-roshan", "bot-yvette", "bot-colm", "bot-ines",
   "bot-briar", "bot-devon", "bot-elke", "bot-fitz", "bot-greer", "bot-kai", "bot-sable",
+  "bot-harlow", "bot-jules", "bot-lior", "bot-margo", "bot-nadia", "bot-orrin", "bot-priya", "bot-teo",
 ];
 
-/** Rooms whose pool is twelve, drawn five at a time; every other rung is fixed at five. */
+/** Rooms whose pool is larger than five (Whale Waters sixteen, the Nosebleeds twenty), drawn five at a time; every other rung is fixed at five. */
 const DRAWN_ROOMS = ["whale", "nosebleeds"] as const;
 const FIXED_ROOMS = RUNGS.filter((r) => !(DRAWN_ROOMS as readonly string[]).includes(r));
 
-/** The five original ids of each drawn room, as authored before the pool grew to twelve: the oracle for the room-average rule. */
+/** The five original ids of each drawn room, as authored before the pool grew: the oracle for the room-average rule. */
 const ORIGINAL_IDS: Record<(typeof DRAWN_ROOMS)[number], string[]> = {
   whale: ["bot-bram", "bot-nikita", "bot-hollis", "bot-zaid", "bot-lucia"],
   nosebleeds: ["bot-adair", "bot-roshan", "bot-yvette", "bot-colm", "bot-ines"],
@@ -57,12 +59,13 @@ test("the Chen mapping this file asserts against is the one the doc names", () =
 test("every ladder table has its cast, and no bot sits in two rooms", () => {
   expect(Object.keys(CASTS).sort()).toEqual(LADDER.map((t) => t.id).sort());
   for (const rung of FIXED_ROOMS) expect(castFor(rung).length).toBe(5);
-  for (const rung of DRAWN_ROOMS) expect(castFor(rung).length).toBe(12);
-  expect(everyone.length).toBe(54);
-  expect(new Set(everyone.map((m) => m.id)).size).toBe(54);
+  expect(castFor("whale").length).toBe(16);
+  expect(castFor("nosebleeds").length).toBe(20);
+  expect(everyone.length).toBe(66);
+  expect(new Set(everyone.map((m) => m.id)).size).toBe(66);
 });
 
-test("the fifty-four ids are exactly the pinned list, in room order, and CAST is Kitchen's five", () => {
+test("the sixty-six ids are exactly the pinned list, in room order, and CAST is Kitchen's five", () => {
   expect(RUNGS.flatMap((rung) => castFor(rung).map((m) => m.id))).toEqual(IDS);
   expect(CAST).toBe(castFor("kitchen"));
 });
@@ -73,7 +76,7 @@ test("ids are bot- plus the lowercase name, and the names read as one word each"
     expect(m.name).toMatch(/^[A-Z][a-z]+$/);
     expect(m.blurb.length).toBeGreaterThan(0);
   }
-  expect(new Set(everyone.map((m) => m.name)).size).toBe(54);
+  expect(new Set(everyone.map((m) => m.name)).size).toBe(66);
 });
 
 test("no two in a room start with the same letter", () => {
@@ -108,8 +111,8 @@ const WHIM_ROOM_MEAN: Record<(typeof RUNGS)[number], number> = {
   club: 0.094,
   society: 0.094,
   vault: 0.084,
-  whale: 0.0867,
-  nosebleeds: 0.0625,
+  whale: 0.08,
+  nosebleeds: 0.066,
 };
 
 test("whim's room means match the authored table, within a small tolerance", () => {
@@ -136,11 +139,14 @@ test("bluff is capped: nobody above 0.5, and at most one member of a room above 
 });
 
 /**
- * Whale Waters and the Nosebleeds grew from five to twelve so a sitting draws variety without changing the
- * room's strength: for every knob, the twelve-member pool's mean stays close to the five originals' mean,
- * the oracle listed in `ORIGINAL_IDS`. Bluff is one knob where this cannot be exact: both rooms already
- * spend their one-bluffer-above-0.35 allowance on an original (Nikita, Roshan), so every new member is capped
- * at 0.35 and the pool's bluff mean can only approach the originals' mean from below, never match it. The
+ * Whale Waters and the Nosebleeds grew from five to twelve, then (2026-10-02) to sixteen and twenty, so a
+ * sitting draws variety without changing the room's strength: for every knob, the pool's mean stays close to
+ * the five originals' mean, the oracle listed in `ORIGINAL_IDS`. Bluff is one knob where this cannot be
+ * exact: both rooms already spend their one-bluffer-above-0.35 allowance on an original (Nikita, Roshan), so
+ * every new member is capped at 0.35 and the pool's bluff mean can only approach the originals' mean from
+ * below, never match it; each new member dilutes it a little further, so the tolerance moved from 0.015 to
+ * 0.02 when the pools grew again (Whale Waters 0.0182 below the originals, the Nosebleeds 0.0195, with two
+ * of the new members, Cyrus and Harlow, authored under the cap because their blurbs say so). The
  * bluff cap is the load-bearing rule (a room built on raw-frequency bluffing is a room a calling station
  * beats), so it wins the conflict and gets its own, looser tolerance. Whim is the other: the plan for it
  * (docs/bots-design.md section C) asks for a few high-whim characters in every room read that way from the
@@ -148,14 +154,14 @@ test("bluff is capped: nobody above 0.5, and at most one member of a room above 
  * that than the five originals did, so the pool's whim mean sits above theirs. It gets the same looser
  * tolerance as bluff, for the same reason: the blurb wins the conflict.
  */
-test("the twelve-member pool holds each room's average close to the five originals", () => {
+test("each drawn pool holds its room's average close to the five originals", () => {
   for (const rung of DRAWN_ROOMS) {
     const original = ORIGINAL_IDS[rung].map((id) => memberOf(id));
     const pool = castFor(rung);
     for (const knob of PROFILE_KNOBS) {
       const originalMean = mean(original.map((m) => m[knob]));
       const poolMean = mean(pool.map((m) => m[knob]));
-      const tolerance = knob === "bluff" ? 0.015 : knob === "whim" ? 0.05 : 0.01;
+      const tolerance = knob === "bluff" ? 0.02 : knob === "whim" ? 0.05 : 0.01;
       expect(Math.abs(poolMean - originalMean), `${rung} ${knob}`).toBeLessThanOrEqual(tolerance);
     }
   }
@@ -190,7 +196,7 @@ test("seatedAt is deterministic for one session id, and a five-member room seats
   expect(seatedAt("kitchen", "session-1")).toEqual(castFor("kitchen"));
 });
 
-test("across many session ids, seatedAt draws five of a twelve-member room with no duplicate and covers the pool", () => {
+test("across many session ids, seatedAt draws five of a drawn room with no duplicate and covers the pool", () => {
   for (const rung of DRAWN_ROOMS) {
     const seen = new Set<string>();
     for (let i = 0; i < 200; i++) {

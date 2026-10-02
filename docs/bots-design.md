@@ -1,4 +1,4 @@
-# Bots design: one brain, fifty-four regulars
+# Bots design: one brain, sixty-six regulars
 
 ## Purpose
 
@@ -1420,6 +1420,10 @@ Whale Waters and the Nosebleeds each grew from five to twelve, seven new members
 
 Every before/after gap is well inside one seed's own standard deviation: the room's strength held. 5000 hands with carrying stacks is a noisy read (a single seed swings tens of BB/100, as the studies above warn), so this is read as "no shift bigger than the noise", not as a precise before/after number; a fuller read is the usual job for `ladder-study` at 20000 hands and more seeds, not repeated here. `npm run bots:stats -- 3000 <seed> whale` and `... nosebleeds` for seeds 1 to 3 (one draw per seed, so most of the twelve members appear) read every new member's VPIP and PFR inside the same 10 to 20 percent band the five originals sit in, with nobody preflop all-in above the existing floor: the new members play like the room, not around it.
 
+Grown again (2026-10-02, at the user's request: more faces at the top, the Nosebleeds most): Whale Waters to sixteen (Cyrus, Otis, Saskia, Vera) and the Nosebleeds to twenty (Harlow, Jules, Lior, Margo, Nadia, Orrin, Priya, Teo), each a distinct person whose blurb and knobs agree (Lior the tightest and most positional in his room, Jules among the widest, Harlow the least aggressive, the one who checks her strong hands, Orrin the stickiest, Priya and Margo the high-whim and high-tilt members, Cyrus a bluff below the cap because his blurb says he rarely bluffs). The new members were authored so the pool lands back on the five originals' mean knob by knob; every knob is within 0.002 except bluff, which the cap of 0.35 on everyone but the room's one designated bluffer can only pull down (Whale Waters 0.354 against 0.372, the Nosebleeds 0.354 against 0.374), and whim, Whale Waters' pool 0.080 against the originals' 0.040, as before; the test's bluff tolerance moved from 0.015 to 0.02 with that reason written beside it.
+
+Measured two ways. Each member against its own room, every member of the pool seated across two independent sets of 60 draws times 3000 carrying hands with a `GUEST` in the sixth seat: every new member's VPIP and PFR sit inside the range of its peers and where its blurb puts it (Nosebleeds: Lior 13.9% VPIP among Ines 14.3% and Devon 14.4%; Jules 22.9% beside Greer 23.1%; Whale Waters: Cyrus 15.2% beside Zaid 15.4%, Otis 23.1% beside Ivo 22.9%). Single members' BB/100 against the room swing by up to 30 between the two sets of draws (Ines -5.9 then +28.1), so no one member's number means much; the stable read is the groups, and the Nosebleeds' new eight ran about 7.5 BB/100 above its original twelve in both sets, about two standard errors, a mild lean from their slightly tighter average, every one of them inside the room's spread. And the room against a hero, `ladder-study`, 5000 hands, seeds 1 to 6, before and after: solid -9 (SE 19) at Whale Waters and -12.5 (SE 14) at the Nosebleeds, station -5 and +5, maniac -14 and -85 (SE 67 and 72), every move inside about one standard error. The room's strength held.
+
 #### 1 Kitchen: the regulars
 
 | Name | Blurb | L | A | B | S | Pa | Po | T | At | Wh |
@@ -1482,7 +1486,7 @@ Every before/after gap is well inside one seed's own standard deviation: the roo
 
 #### 7 Whale Waters: fast, relentless, and they let go cheap
 
-A pool of twelve, drawn five at a sitting; see "The draw" below. The first five are the room's original five; the room-average rule that governs the other seven is in the same section.
+A pool of sixteen, drawn five at a sitting; see "The draw" below. The first five are the room's original five; the room-average rule that governs the other eleven is in the same section.
 
 | Name | Blurb | L | A | B | S | Pa | Po | T | At | Wh |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1498,10 +1502,14 @@ A pool of twelve, drawn five at a sitting; see "The draw" below. The first five 
 | Ivo | Ivo takes his time, plays almost anything, and never once looks at who is left to act behind him. | 0.58 | 0.88 | 0.35 | 0.45 | 0.58 | 0.8 | 0.08 | 0.7 | 0.09 |
 | Jago | Jago calls more than a man with his money needs to, and a bad beat sends him further down that road. | 0.5 | 0.97 | 0.35 | 0.5 | 0.48 | 0.96 | 0.25 | 0.86 | 0.16 |
 | Kestrel | Kestrel is loud about everything except the hand she's actually holding. | 0.55 | 0.92 | 0.35 | 0.46 | 0.38 | 0.9 | 0.15 | 0.8 | 0.20 |
+| Cyrus | Cyrus has played this game for forty years and still bluffs less than anyone at the table, so when he bets, believe him. | 0.46 | 0.9 | 0.3 | 0.47 | 0.6 | 0.9 | 0.05 | 0.85 | 0.03 |
+| Otis | Otis plays too many hands for the fun of it and makes too few mistakes for it to matter, until a bad beat gets under his skin. | 0.58 | 0.9 | 0.35 | 0.48 | 0.3 | 0.88 | 0.15 | 0.8 | 0.1 |
+| Saskia | Saskia raises fast, from late position, like she has been waiting all night for you in particular. | 0.5 | 0.98 | 0.35 | 0.43 | 0.2 | 0.97 | 0.05 | 0.9 | 0.05 |
+| Vera | Vera lets you think you have outplayed her right up until the cards are turned over. | 0.48 | 0.94 | 0.35 | 0.45 | 0.5 | 0.93 | 0.12 | 0.86 | 0.06 |
 
 #### 8 Nosebleeds: the fewest flaws this brain allows
 
-A pool of twelve, drawn five at a sitting; see "The draw" below. The first five are the room's original five; the room-average rule that governs the other seven is in the same section.
+A pool of twenty, drawn five at a sitting; see "The draw" below. The first five are the room's original five; the room-average rule that governs the other fifteen is in the same section.
 
 | Name | Blurb | L | A | B | S | Pa | Po | T | At | Wh |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1517,6 +1525,14 @@ A pool of twelve, drawn five at a sitting; see "The draw" below. The first five 
 | Greer | Greer sees more flops than anyone at this table and still leaves with more than she sat down with. | 0.58 | 0.9 | 0.35 | 0.44 | 0.58 | 0.9 | 0.05 | 0.85 | 0.11 |
 | Kai | Kai has not been caught out of position since he sat down, and nobody remembers when that was. | 0.5 | 0.96 | 0.35 | 0.48 | 0.48 | 0.98 | 0.13 | 0.96 | 0.04 |
 | Sable | Sable folds exactly as much as the price says to, not a hand more or less. | 0.56 | 0.94 | 0.35 | 0.45 | 0.3 | 0.95 | 0.08 | 0.9 | 0.02 |
+| Harlow | Harlow checks more strong hands than anyone up here and lets you do the betting for her. | 0.5 | 0.9 | 0.32 | 0.47 | 0.55 | 0.95 | 0.05 | 0.95 | 0.04 |
+| Jules | Jules opens more pots than the table would like and lets go of the ones that turn bad without a second look. | 0.6 | 0.97 | 0.35 | 0.44 | 0.2 | 0.98 | 0.05 | 0.9 | 0.08 |
+| Lior | Lior plays fewer hands than anyone in the room, nearly all of them from the button, and almost never the wrong one. | 0.44 | 0.96 | 0.35 | 0.42 | 0.45 | 1 | 0.02 | 0.98 | 0.03 |
+| Margo | Margo is as good as anyone here until she loses a big one, and then for a while she is merely very good. | 0.52 | 0.95 | 0.35 | 0.48 | 0.3 | 0.95 | 0.15 | 0.9 | 0.1 |
+| Nadia | Nadia thinks over every decision as if it were the last of the night, and she is rarely wrong about it. | 0.5 | 0.94 | 0.35 | 0.45 | 0.7 | 0.95 | 0.08 | 0.95 | 0.04 |
+| Orrin | Orrin hates being bluffed more than he hates losing, and he pays off a little too often because of it. | 0.53 | 0.93 | 0.35 | 0.5 | 0.4 | 0.93 | 0.1 | 0.88 | 0.07 |
+| Priya | Priya changes gears without warning, and whichever gear she is in is the one you did not prepare for. | 0.55 | 0.97 | 0.35 | 0.43 | 0.15 | 0.97 | 0.05 | 0.93 | 0.15 |
+| Teo | Teo remembers how you played every hand since you sat down and plays his next one against all of them. | 0.48 | 0.98 | 0.35 | 0.41 | 0.25 | 0.98 | 0.12 | 1 | 0.06 |
 
 ### Wiring
 
@@ -1528,21 +1544,21 @@ A pool of twelve, drawn five at a sitting; see "The draw" below. The first five 
 
 `test/casts.test.ts`, one file, deterministic throughout. It does not restate the knob table: a band per knob per rung is the same numbers written twice. What is asserted is identity, the shape across rungs, the room-average rule, and behavioural cases. The Chen step is the arithmetic the looseness boundaries came from (`ceil(7.9 - 5.6 * looseness)`, checked against the boundaries section C lists).
 
-- Ids: the fifty-four pinned literally as one list in room order, so a rename or a reshuffle fails; each `bot-` plus the lowercase name; `CAST` is the Kitchen array; every `LADDER` id has a cast of five except Whale Waters and the Nosebleeds, twelve each; no member in two casts; `castFor` and `memberOf` both throw on an unknown id and on `constructor`.
-- Names: one word each, unique across all fifty-four, no two in a room sharing a first letter (all twelve initials distinct at the top two rooms).
+- Ids: the sixty-six pinned literally as one list in room order, so a rename or a reshuffle fails; each `bot-` plus the lowercase name; `CAST` is the Kitchen array; every `LADDER` id has a cast of five except Whale Waters (sixteen) and the Nosebleeds (twenty); no member in two casts; `castFor` and `memberOf` both throw on an unknown id and on `constructor`.
+- Names: one word each, unique across all sixty-six, no two in a room sharing a first letter (sixteen and twenty distinct initials at the top two rooms).
 - Every knob of every member inside `[0, 1]`.
 - A read exists in every room: a looseness spread of at least 0.15 and at least two preflop opening steps.
-- The shape, across rungs 1..8 cast means: aggression, position and attentiveness non-decreasing, stickiness and tilt non-increasing, equality allowed. Looseness is not constrained and no longer falls. Whale Waters and the Nosebleeds contribute their twelve-member means, and the shape still holds against them.
+- The shape, across rungs 1..8 cast means: aggression, position and attentiveness non-decreasing, stickiness and tilt non-increasing, equality allowed. Looseness is not constrained and no longer falls. Whale Waters and the Nosebleeds contribute their whole-pool means, and the shape still holds against them.
 - Seating, in `test/play.test.ts`: `join` seats `castFor(table.id)` in order for every table; a sitting with a hand behind it resumes with the ids its records name even when the table's cast says otherwise; and a sitting whose second record seats a different five is refused by `currentSession` (`seat identity changed`), never folded into a stack.
 - The bluff cap: nobody above 0.5, and at most one member of a room above 0.35. This is the constraint the station criterion turns on, so it is asserted rather than left to the tables.
-- The draw: `seatedAt` is deterministic for one session id and a five-member room returns its whole five, in order; across 200 session ids, a twelve-member room's draw is always five with no duplicate seat, and every member of the pool appears at least once. The room-average rule: for each knob at Whale Waters and the Nosebleeds, the twelve-member pool's mean is within 0.01 of the five originals' mean (within 0.015 for bluff, the one knob the bluff cap keeps from matching exactly); the five originals are listed as the oracle. `hashOf` is checked against the published FNV-1a test vectors for the empty string and `"a"`.
+- The draw: `seatedAt` is deterministic for one session id and a five-member room returns its whole five, in order; across 200 session ids, a drawn room's draw is always five with no duplicate seat, and every member of the pool appears at least once. The room-average rule: for each knob at Whale Waters and the Nosebleeds, the twelve-member pool's mean is within 0.01 of the five originals' mean (within 0.015 for bluff, the one knob the bluff cap keeps from matching exactly); the five originals are listed as the oracle. `hashOf` is checked against the published FNV-1a test vectors for the empty string and `"a"`.
 - The behavioural cases, two of `ladder-study`'s heroes in seat 0 against Kitchen, High Society and the Nosebleeds for 30000 seeded hands through `test/bots/simulate.ts`, lazily on the first test that asks: the Nosebleeds' mean pot is at least 10 big blinds (14.5 as it runs), the station hero loses at least 20 BB/100 at the Nosebleeds (-31.9 as it runs), and no seat in any of the three goes all in preflop in as much as 1% of hands. Each margin is several standard errors inside what is measured. The solid hero's climb from the Kitchen to the Nosebleeds is not asserted: it is smaller than one seed's noise, so the deterministic shape above is what protects it. The fourth case is the maniac against the Nosebleeds with and without their attentiveness, described under section K.
 - Kitchen's knobs answer to the contract test (`test/bots-stats.test.ts`) as well as to this file: a cast edit that breaks one of its bands is retuned, and a band moves only with a written reason.
 - The walk: Back Room's faces and blurbs on the screen, one hand that reads like a blurb, then the lobby again.
 
 ### Decisions
 
-- Five fixed below, twelve drawn five at the top two: the user plays the same five faces every sitting at Whale Waters and the Nosebleeds and wants variety without the room getting easier or harder, so those two pools grew to twelve and every sitting draws five of them, deterministically, by `seatedAt`. The six rooms below stay fixed at five: no rotation was asked for there, and rotation elsewhere is still a later increment if it is ever wanted.
+- Five fixed below, a drawn pool at the top two (twelve, then sixteen and twenty): the user plays the same five faces every sitting at Whale Waters and the Nosebleeds and wants variety without the room getting easier or harder, so those two pools grew to twelve and every sitting draws five of them, deterministically, by `seatedAt`. The six rooms below stay fixed at five: no rotation was asked for there, and rotation elsewhere is still a later increment if it is ever wanted.
 - The records name a sitting's bots, the cast names a fresh sitting's: one truth for a persisted fact, and no migration.
 - Deterministic knob assertions rather than a stochastic climb assertion: a single-seed strict inequality on eight means is a coin flip dressed as protection; the knobs are what the design controls. The behavioural cases pin only what sits several standard errors outside a seed's noise (the station criterion, the top room's pot, no stack-offs), and the tables above are the read that catches an authoring mistake no assertion would.
 - The play layer takes a function for the bot ids rather than importing the cast: it stays a layer below the bots, and the app is where tables meet casts.
@@ -1743,7 +1759,7 @@ measure run variance. A 30000-hand `bots:stats` run at the Kitchen takes 22.3 se
 
 ## Not yet
 
-Cast rotation below Whale Waters (no room but the top two draws; a twelve-member pool for the rest is undone); a visible tilt cue; server-side verification would need the bots' inputs, moods and reads included. Backdoor draws, boat draws, art, ranges conditioned on the board rather than on the preflop
+Cast rotation below Whale Waters (no room but the top two draws; a drawn pool for the rest is undone); a visible tilt cue; server-side verification would need the bots' inputs, moods and reads included. Backdoor draws, boat draws, art, ranges conditioned on the board rather than on the preflop
 ordering, an aggression factor in the widths, thin value against a paying field, which increment C
 re-measures, sizing reads, per-street reads, opening against the seats behind,
 own image relative to a bot's own recent play, recency in the reads. The flop's commit-then-fold band (grades 0.92 to 0.95, cap-exempt but under the capped bar) and a premium lay-down to a nit's shove below rule 4's range floor, the first measured in `docs/status.md`, the second in section C, rule 4. Multiway is no longer on this

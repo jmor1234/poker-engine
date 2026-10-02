@@ -1,6 +1,6 @@
 # Portrait prompts
 
-Generate each prompt below as a square image. Save the result as `public/faces/<id>.png`, where `<id>` is the character id given in each heading (for example `bot-mel.png`). 512 by 512 pixels is enough resolution. Use the same image model and the same settings for all fifty-four prompts so the style holds across the whole cast.
+Generate each prompt below as a square image. Save the result as `public/faces/<id>.png`, where `<id>` is the character id given in each heading (for example `bot-mel.png`). 512 by 512 pixels is enough resolution. Use the same image model and the same settings for every prompt so the style holds across the whole cast.
 
 ## Style
 
@@ -274,6 +274,30 @@ Stylised digital illustration portrait of a poker player, head and shoulders, fa
 Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A striking woman in her thirties among eccentric rich players, teased auburn curls, tan skin, an oversized feather boa over sequins, mouth open mid-laugh, eyes giving away nothing at all.
 ```
 
+### Cyrus (bot-cyrus)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A dignified man in his seventies among eccentric rich players, neatly combed silver hair and a trimmed white mustache, deep brown skin, a camel cashmere jacket over a cream turtleneck, posture upright, steady patient eyes that give nothing away.
+```
+
+### Otis (bot-otis)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A big broad-shouldered man in his forties among eccentric rich players, sandy hair pushed back, ruddy freckled skin, an open-collared Hawaiian silk shirt under a navy blazer, grinning wide, eyes bright and a little restless.
+```
+
+### Saskia (bot-saskia)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A sharp-featured woman in her late twenties among eccentric rich players, platinum blonde bob, pale skin, a tailored emerald pantsuit with large gold hoop earrings, leaning forward slightly, intent and predatory gaze.
+```
+
+### Vera (bot-vera)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A composed woman in her fifties among eccentric rich players, dark hair in an elegant chignon with one streak of gray, light olive skin, a black silk wrap dress and a single pearl necklace, faint polite smile, eyes quietly amused.
+```
+
 ## Nosebleeds
 
 ### Adair (bot-adair)
@@ -346,4 +370,52 @@ Stylised digital illustration portrait of a poker player, head and shoulders, fa
 
 ```
 Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A striking woman in her sixties among the world's best players, close-cropped white hair, dark skin, a severe black blouse, hands folded, exact and unreadable.
+```
+
+### Harlow (bot-harlow)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A calm woman in her forties among the world's best players, wavy chestnut hair to the shoulders, fair skin, a soft gray knit sweater, leaning back relaxed with arms loosely crossed, the patient look of someone happy to wait.
+```
+
+### Jules (bot-jules)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A lanky man in his early thirties among the world's best players, messy dark curls, light brown skin, a black hoodie under an unbuttoned denim jacket, slouched easily, quick playful eyes.
+```
+
+### Lior (bot-lior)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A slight man in his late thirties among the world's best players, close-cropped dark hair and a short neat beard, olive skin, a plain charcoal crewneck, perfectly still, precise and watchful.
+```
+
+### Margo (bot-margo)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A striking woman in her late forties among the world's best players, bold red hair cut short, pale freckled skin, a structured black blazer, jaw set, intense eyes with a flicker of temper held in check.
+```
+
+### Nadia (bot-nadia)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A thoughtful woman in her mid-thirties among the world's best players, long straight black hair, warm brown skin, thin-rimmed round glasses and a burgundy turtleneck, chin resting on one hand, deep in thought.
+```
+
+### Orrin (bot-orrin)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A heavyset man in his sixties among the world's best players, thinning white hair and a full gray beard, pink weathered skin, a brown tweed vest over a rolled-sleeve shirt, brow furrowed, stubborn and suspicious.
+```
+
+### Priya (bot-priya)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. An energetic woman in her late twenties among the world's best players, dark hair in a high ponytail, medium brown skin, a fitted white bomber jacket with a thin silver necklace, half-smiling, eyes alive and unpredictable.
+```
+
+### Teo (bot-teo)
+
+```
+Stylised digital illustration portrait of a poker player, head and shoulders, facing slightly off-center, painterly with clean shapes and soft cel shading, warm indoor card-room lighting from the upper left, dark muted background, no text, no logos, no cards or chips in frame, no hat brim covering the eyes, single subject, centered, square composition. A young man in his early twenties among the world's best players, shaggy black hair, East Asian features, light skin, a dark green zip-up track jacket and over-ear headphones around his neck, focused and studying the table.
 ```

@@ -257,7 +257,7 @@ for (const rungId of rungs) {
         ownTotal.sbUnopenedFolds += stationRun.own.sbUnopenedFolds;
         ownTotal.sbUnopenedOpens += stationRun.own.sbUnopenedOpens;
 
-        // Per profile, keyed by cast slot rather than id: the ladder's twelve-member rooms draw five
+        // Per profile, keyed by cast slot rather than id: the ladder's drawn rooms draw five
         // different bots per seed, so "seat 0 of the field" is the stable identity across seeds and
         // "id" is only a label for the row.
         for (const [i, member] of cast.entries()) {

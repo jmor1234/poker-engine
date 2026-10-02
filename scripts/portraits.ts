@@ -5,7 +5,7 @@
  *
  *   node --experimental-strip-types scripts/portraits.ts [--limit N] [id ...]
  *
- * Reads OPENAI_API_KEY from .env.local. Fifty-four faces at medium quality cost a few dollars.
+ * Reads OPENAI_API_KEY from .env.local. A face at medium quality costs a few cents.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { config } from "dotenv";

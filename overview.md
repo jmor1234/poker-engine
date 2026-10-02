@@ -85,7 +85,7 @@ Low-tier bots are the baseline engine with large deliberate flaws dialed in — 
 
 ### 5.3 Characters, not opponents
 
-- **Each tier has its own cast** of roughly **8 characters** (64 total across the ladder). Moving up means walking into a new room and meeting new faces. No character appears in more than one tier. Shipped: the top two tiers, Whale Waters and the Nosebleeds, have a cast of twelve each, drawn five at a sitting; the six tiers below have a fixed five, and growing them to a drawn pool is a later increment if wanted.
+- **Each tier has its own cast** of roughly **8 characters** (64 total across the ladder). Moving up means walking into a new room and meeting new faces. No character appears in more than one tier. Shipped: the top two tiers draw five at a sitting from a larger cast, sixteen at Whale Waters and twenty at the Nosebleeds; the six tiers below have a fixed five, and growing them to a drawn pool is a later increment if wanted.
 - Every character has: a name, an illustrated face/outfit in a consistent art style, distinct in-game presence (avatar animation/reactions), and a **tappable profile** — a short blurb describing who they are as a person and how they tend to play.
 - The blurb is the game handing you a starting read; playing against them is how you confirm and refine it. Personality must be real in the play, not just the art: the blurb and the config must agree.
 - Five bots are seated per table, drawn from the tier's cast, so repeat sessions vary in lineup.
