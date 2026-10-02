@@ -856,7 +856,7 @@ export const CASTS: Readonly<Record<string, readonly CastMember[]>> = {
       blurb: "Harlow checks more strong hands than anyone up here and lets you do the betting for her.",
       looseness: 0.5,
       aggression: 0.9,
-      bluff: 0.32,
+      bluff: 0.35,
       stickiness: 0.47,
       pace: 0.55,
       position: 0.95,

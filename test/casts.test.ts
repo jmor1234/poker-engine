@@ -100,25 +100,23 @@ test("every room has a read to form: a looseness spread of 0.15 and two preflop 
 });
 
 /**
- * The whim knob's room means, authored in docs/bots-design.md's cast tables: falls from the Kitchen to
- * the Nosebleeds as the rooms get steadier, never to zero. Written down here as the oracle a retune has
- * to answer to, the same way the ladder shape above is.
+ * The whim knob's room means for the fixed rooms, authored in docs/bots-design.md's cast tables: falls up the
+ * ladder as the rooms get steadier, never to zero. Written down here as the oracle a retune has to answer to,
+ * the same way the ladder shape above is. The two drawn rooms answer to the room-average rule below instead.
  */
-const WHIM_ROOM_MEAN: Record<(typeof RUNGS)[number], number> = {
+const WHIM_ROOM_MEAN: Record<Exclude<(typeof RUNGS)[number], (typeof DRAWN_ROOMS)[number]>, number> = {
   kitchen: 0.126,
   backroom: 0.118,
   grind: 0.122,
   club: 0.094,
   society: 0.094,
   vault: 0.084,
-  whale: 0.08,
-  nosebleeds: 0.066,
 };
 
 test("whim's room means match the authored table, within a small tolerance", () => {
-  for (const rung of RUNGS) {
+  for (const rung of FIXED_ROOMS) {
     const values = castFor(rung).map((m) => m.whim);
-    expect(Math.abs(mean(values) - (WHIM_ROOM_MEAN[rung] as number)), rung).toBeLessThanOrEqual(0.02);
+    expect(Math.abs(mean(values) - (WHIM_ROOM_MEAN[rung as keyof typeof WHIM_ROOM_MEAN] as number)), rung).toBeLessThanOrEqual(0.02);
   }
 });
 
@@ -144,11 +142,11 @@ test("bluff is capped: nobody above 0.5, and at most one member of a room above 
  * the five originals' mean, the oracle listed in `ORIGINAL_IDS`. Bluff is one knob where this cannot be
  * exact: both rooms already spend their one-bluffer-above-0.35 allowance on an original (Nikita, Roshan), so
  * every new member is capped at 0.35 and the pool's bluff mean can only approach the originals' mean from
- * below, never match it; each new member dilutes it a little further, so the tolerance moved from 0.015 to
- * 0.02 when the pools grew again (Whale Waters 0.0182 below the originals, the Nosebleeds 0.0195, with two
- * of the new members, Cyrus and Harlow, authored under the cap because their blurbs say so). The
- * bluff cap is the load-bearing rule (a room built on raw-frequency bluffing is a room a calling station
- * beats), so it wins the conflict and gets its own, looser tolerance. Whim is the other: the plan for it
+ * below, and falls further from it with every member added. The bluff cap is the load-bearing rule (a room
+ * built on raw-frequency bluffing is a room a calling station beats), so it wins the conflict, and bluff is
+ * held instead to the ceiling the cap allows: the originals' bluff plus every other member at 0.35, within
+ * the same 0.01. A new member authored under the cap (Cyrus, whose blurb says he rarely bluffs) spends that
+ * 0.01; it does not grow with the pools. Whim is the other: the plan for it
  * (docs/bots-design.md section C) asks for a few high-whim characters in every room read that way from the
  * blurb, and Whale Waters' new seven (Dax, Esme, Fenn, Giles, Ivo, Jago, Kestrel) happen to carry more of
  * that than the five originals did, so the pool's whim mean sits above theirs. It gets the same looser
@@ -161,7 +159,12 @@ test("each drawn pool holds its room's average close to the five originals", () 
     for (const knob of PROFILE_KNOBS) {
       const originalMean = mean(original.map((m) => m[knob]));
       const poolMean = mean(pool.map((m) => m[knob]));
-      const tolerance = knob === "bluff" ? 0.02 : knob === "whim" ? 0.05 : 0.01;
+      if (knob === "bluff") {
+        const ceiling = (original.reduce((t, m) => t + m.bluff, 0) + 0.35 * (pool.length - original.length)) / pool.length;
+        expect(Math.abs(poolMean - ceiling), `${rung} bluff`).toBeLessThanOrEqual(0.01);
+        continue;
+      }
+      const tolerance = knob === "whim" ? 0.05 : 0.01;
       expect(Math.abs(poolMean - originalMean), `${rung} ${knob}`).toBeLessThanOrEqual(tolerance);
     }
   }
@@ -216,7 +219,10 @@ test("across many session ids, seatedAt draws five of a drawn room with no dupli
  * odds): the Nosebleeds pot is a real pot (12.01 big blinds here, 11.78 on the mean of seeds 1 to 6 with a lowest of
  * 11.68), no amount of calling beats the top room (the station hero -36.2 here, on a six-seed mean of -34.97 with a
  * 5.58 standard deviation and a highest of -28.71, which leaves the -20 band 8 BB/100 of slack), and nobody stacks off
- * preflop.
+ * preflop. These are wide bands on one seed, and the five a drawn room seats on that seed change whenever its pool
+ * grows (the Nosebleeds' seed-1 five has been Sable, Priya, Adair, Orrin and Margo since 2026-10-02, measured then
+ * at a 21.0 big blind pot and the station at -88.1), so the numbers above are the record of when the bands were
+ * set; the room-average rule, not these pins, is what guards a pool change.
  * The solid hero's climb is not asserted: it is inside the noise of any one seed, so it lives in the
  * tables in `docs/bots-design.md` and in the deterministic shape above.
  */

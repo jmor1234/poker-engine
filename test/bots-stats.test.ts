@@ -12,7 +12,7 @@ const SEED = 1;
 let cached: { seats: Map<string, SeatStats>; table: TableStats } | undefined;
 let carried: SeatStats[] | undefined;
 
-/** Run once, on the first test that asks for it, and share the result. */
+/** Run once and share the result; `beforeAll` below pays for it. */
 function run(): NonNullable<typeof cached> {
   if (!cached) {
     const { rows, table } = simulateTable([...CAST, GUEST], HANDS, SEED);
