@@ -424,6 +424,39 @@ test("junk facing a three-bet is folded by everyone", () => {
   expect(everyone(s)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
 });
 
+/**
+ * Rule 4, the re-raised pot (docs/bots-design.md section C). Three-handed, button 1: seat 1 opens, the
+ * small blind folds, and seat 0, the big blind, is in a raise war with seat 1. Each spot below is one
+ * the user's own hands showed a bot folding or the old preflop bar could not reach.
+ */
+const war = (hole: string, stack: number, ...raises: string[]) =>
+  play(start([stack, stack, stack], [hole, "Ah Js", "8d 3c"], "", 1), raises[0] as string, "f", ...raises.slice(1));
+
+test("kings with two thirds of a 42 big blind stack in, facing the shove, are called by everyone", () => {
+  const s = war("Kc Kd", 4_200, "r1000", "r2700", "r4200");
+  expect(everyone(s)).toEqual(["call", "call", "call", "call", "call"]);
+});
+
+test("queens and ace-king facing a sixth raise with 40% of a 150 big blind stack in continue, everyone", () => {
+  for (const hole of ["Qc Qd", "Ac Kd"]) {
+    const s = war(hole, 15_000, "r300", "r900", "r2700", "r6000", "r10000");
+    expect(everyone(s), hole).not.toContain("fold");
+  }
+});
+
+test("queens re-raising a 4-bet past 40% of a deep stack are not refused by the stack cap", () => {
+  const maniac: Profile = { id: "m", looseness: 1, aggression: 1, bluff: 0, stickiness: 0, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 };
+  const s = war("Qc Qd", 15_000, "r300", "r900", "r2700");
+  expect(decide(maniac, playerView(s, 0), seededRng(7)).action).toEqual({ type: "raise", to: 8_100 });
+});
+
+test("junk facing a 4-bet folds: seven-deuce for the loosest, stickiest knobs, eight-seven for an average player", () => {
+  const station: Profile = { id: "s", looseness: 1, aggression: 0, bluff: 0, stickiness: 1, pace: 0, position: 0, tilt: 0, attentiveness: 0, whim: 0 };
+  const average: Profile = { ...station, looseness: 0.5, stickiness: 0.5, aggression: 0.5 };
+  expect(decide(station, playerView(war("7s 2c", 15_000, "r300", "r900", "r2700"), 0), seededRng(7)).action.type).toBe("fold");
+  expect(decide(average, playerView(war("8s 7s", 15_000, "r300", "r900", "r2700"), 0), seededRng(7)).action.type).toBe("fold");
+});
+
 test("eights facing a 150 big blind shove are folded by everyone", () => {
   const s = play(start([15_000, 15_000, 15_000], ["8s 8d", "Ah Kh", "Qc Qd"], "", 1), "r15000", "f");
   expect(everyone(s)).toEqual(["fold", "fold", "fold", "fold", "fold"]);
@@ -756,24 +789,23 @@ test("a short opponent's shove is priced against the short stack, not the deep o
 });
 
 /**
- * The subtraction in `commit`. Seat 0 three-bets to 10000 of a 15000 effective stack and seat 1
- * shoves over it: the 5000 the call costs is everything seat 0 has left of the money in play, so
- * atRisk = 15000 - 10000 = 5000, commit = 5000 / 5000 = 1, and the bar pins at its 0.9 bound. Kings
- * are 0.80 and fold there; aces are 1.0 and call. Without the `- me.handCommitted` the same call
- * reads 5000 / 15000 = 0.333, which puts even Mel's bar at
- * 0.395 - 0.28*0.1 + 0.2*0.166*(1-0.25) + 1.15*0.333 = 0.775, under kings, and every regular calls.
+ * Seat 0 three-bets to 10000 of a 15000 effective stack and seat 1 shoves over it. Until rule 4 this
+ * pinned the subtraction in `commit` (atRisk = 15000 - 10000, commit 1, the bar at its cap) and with it
+ * kings folding two thirds of a stack, the leak the user's hands found (docs/bots-design.md section
+ * K, "The re-raiser"). A 4-bet shove is a re-raised pot, so rule 4 prices it: 5000 to win 25050, a
+ * price of 0.17, and kings hold about 0.69 against a 4-bet range. Everyone calls with kings and aces.
  */
 const threeBetShove = (hole: string) =>
   play(start([15_000, 15_000, 15_000], [hole, "Qc Jd", "7s 2h"], "", 1), "r2500", "f", "r10000", "r15000");
 
-test("commit prices the call against what is left of the effective stack, not the whole of it", () => {
+test("a shove over a 3-bet with two thirds of the stack in is priced, not refused for its commitment", () => {
   const v = playerView(threeBetShove("Kc Kd"), 0);
   expect(v.seats[0]?.handCommitted).toBe(10_000);
   expect(effectiveStack(v, v.seats[0] as PublicSeat)).toBe(15_000);
   expect(v.legal.call?.to).toBe(15_000); // 5000 more, with nothing of the effective stack behind it
   expect(v.pot).toBe(25_050);
-  expect(everyone(threeBetShove("Kc Kd"))).toEqual(["fold", "fold", "fold", "fold", "fold"]);
-  expect(everyone(threeBetShove("Ac Ad"))).not.toContain("fold");
+  expect(everyone(threeBetShove("Kc Kd"))).toEqual(["call", "call", "call", "call", "call"]);
+  expect(everyone(threeBetShove("Ac Ad"))).toEqual(["call", "call", "call", "call", "call"]);
 });
 
 /**
@@ -1013,7 +1045,10 @@ test("every decision is legal, sized in whole cents, and respects the stack cap"
           // crosses the cap. The exempt strengths are literals here, not read from the brain:
           // 0.65 preflop and 0.92 postflop, the values section D names.
           const exempt = grade(v) >= (v.board.length === 0 ? 0.65 : 0.92);
+          // rule 4: preflop, facing a 3-bet or more, the cap does not apply (section C)
+          const reraised = v.board.length === 0 && owed > 0 && v.bets.reduce((t, n) => t + n, 0) >= 2;
           const outsideTheRule =
+            reraised ||
             starting < 20 * v.bigBlind ||
             me.handCommitted >= cap ||
             (d.action.type === "call" && (price <= 0.15 || v.board.length >= 4));

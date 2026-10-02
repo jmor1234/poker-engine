@@ -95,14 +95,19 @@ test("the two who call get shown down: Sam and Yuki, ahead of everyone else at t
  * pots. The old band's upper edge of 30 held on this seed alone and broke on five of the six, which
  * is a band passing by luck rather than by contract.
  *
+ * Rule 4 (2026-10-02, the re-raised preflop pot priced against a range, section C) reads 39.04 (37.48 to
+ * 42.02 on seeds 1 to 6, standard deviation 1.6), up from 35.98 (34.28 to 38.06) the commit before:
+ * premiums that used to fold the pot they built now play it, so re-raised pots reach the flop and the
+ * showdown. The old band's upper edge of 37 already failed seed 4 of the brain before.
+ *
  * The band is four standard deviations either side, rounded out. What it catches is a grade that ran
  * away or a room that stopped playing; it does not separate any two shipped brains on its own, and
  * the shape tests above are what tell those apart.
  */
 test("the pot is a real pot, and no grade runs away with it", () => {
   const pot = run().table.meanPot / run().table.bigBlind;
-  expect(pot).toBeGreaterThan(30);
-  expect(pot).toBeLessThan(37);
+  expect(pot).toBeGreaterThan(32);
+  expect(pot).toBeLessThan(46);
 });
 
 /**
@@ -129,12 +134,17 @@ test("the pot is a real pot, and no grade runs away with it", () => {
  * short of the table stacking off wholesale; the bounds below move up to sit just outside that new
  * envelope, six seats still six-max where rule 2 is zero by construction and this run never sees rule
  * 3's twelve-big-blind gate on a 150 big blind carrying stack.
+ *
+ * Re-measured with rule 4 (seeds 1 to 6): a loose seat now calls a re-raise its equity pays for and
+ * plays the bigger pot after, so Yuki reaches 2.67% postflop all-ins and 29 re-buys on seed 4 (12 to 29
+ * across the six; 9 to 20 the commit before), the table's seats adding to 2.47% to 3.47%. The bounds
+ * move to sit just outside that envelope.
  */
 test("the table is not stacking off: postflop all-ins and re-buys stay rare", () => {
   const rows = carrying();
   for (const row of rows) {
-    expect(row.postflopAllIn, row.id).toBeLessThan(0.02);
-    expect(row.refills, row.id).toBeLessThanOrEqual(20);
+    expect(row.postflopAllIn, row.id).toBeLessThan(0.03);
+    expect(row.refills, row.id).toBeLessThanOrEqual(30);
   }
   // and it does happen: a table where the money never goes in after the flop is not playing either
   expect(rows.reduce((total, row) => total + row.postflopAllIn, 0)).toBeGreaterThan(0.002);
@@ -144,6 +154,7 @@ test("tilt is live at the table: Yuki plays hot hands, Mel almost never does", (
   expect(of("Yuki").tilted).toBeGreaterThan(0.1);
   // "tilted" also counts a hand played in a gear (mood.ts), and Mel's small whim (0.04) buys her a rare
   // one; the bound is loosened from 0.05 to admit that sliver without losing the point: she is almost
-  // never hot.
-  expect(of("Mel").tilted).toBeLessThan(0.06);
+  // never hot. Over seeds 1 to 6 she reads 0.051 to 0.085 before rule 4 and 0.053 to 0.088 after, so
+  // 0.06 held on this seed by luck; the bound sits just outside the envelope.
+  expect(of("Mel").tilted).toBeLessThan(0.1);
 });

@@ -165,6 +165,26 @@ export const MIN_WIDTH = 0.03;
  * every hand. No caller or raiser tiers: the count of bets is the line.
  */
 export function widthOf(bets: number, read: number, attentiveness: number): number {
-  const loose = 1 + attentiveness * (read / POPULATION_VPIP - 1);
-  return Math.min(Math.max(NARROW ** bets * loose, MIN_WIDTH), 1);
+  return Math.min(Math.max(NARROW ** bets * looseOf(read, attentiveness), MIN_WIDTH), 1);
+}
+
+/** How much a read widens what a seat represents: 1 at the population prior or to a bot paying no attention. */
+export function looseOf(read: number, attentiveness: number): number {
+  return 1 + attentiveness * (read / POPULATION_VPIP - 1);
+}
+
+/**
+ * Preflop, the range a re-raise represents, by the raises in the hand: a 3-bet the top tenth of the
+ * ordering, a 4-bet the top twentieth, a 5-bet or more the top 0.04 (AA through AKo and AJs, 52
+ * combos). The real-world shape, and deliberately not `NARROW ** bets`: postflop a seat that 4-bet
+ * still reads `widthOf`'s wider range, a known seam (docs/bots-design.md section C, rule 4).
+ */
+export const RERAISE_WIDTH: readonly number[] = [0.1, 0.05, 0.04];
+/** No re-raise reads wider than this, however loose the raiser: the widest column of the equity table. */
+export const RERAISE_MAX_WIDTH = 0.4;
+
+/** The width rule 4 grades against: the raise level's range, widened by the raiser's read. */
+export function reraiseWidth(raises: number, read: number, attentiveness: number): number {
+  const base = RERAISE_WIDTH[Math.min(raises, 4) - 2] as number;
+  return Math.min(Math.max(base * looseOf(read, attentiveness), MIN_WIDTH), RERAISE_MAX_WIDTH);
 }

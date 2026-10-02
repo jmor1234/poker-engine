@@ -3,9 +3,10 @@ import type { Rng } from "../rng.ts";
 import type { Action, LegalActions, PlayerView, PublicSeat } from "../types.ts";
 import { evaluateFast } from "./evaluate-fast.ts";
 import { preflopEquity } from "./preflop-equity.ts";
+import { rangeEquity } from "./preflop-range-equity.ts";
 import type { Profile } from "./profile.ts";
-import { boardTable, orderKey, relative, widthOf } from "./range.ts";
-import { BLUFF_READ_WEIGHT, foldToPressureOf, type Reads, vpipOf } from "./reads.ts";
+import { boardTable, orderKey, relative, reraiseWidth, widthOf } from "./range.ts";
+import { BLUFF_READ_WEIGHT, foldToPressureOf, POPULATION_VPIP, type Reads, vpipOf } from "./reads.ts";
 
 export interface Decision {
   action: Action;
@@ -99,7 +100,16 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
     return { action: eq >= shoveBar ? { type: "call" } : { type: "fold" }, thinkMs };
   }
 
-  const s = strength(profile, view, reads);
+  // Rule 4, the re-raised pot. Preflop, facing a 3-bet or more (two raises in the hand), the hand is
+  // graded as the postflop brain grades it: against what the line represents, here the raise level's
+  // range widened by the raiser's read, by its equity there. The bar is the price plus what a tight
+  // player wants on top, with no commitment term, no stickiness discount and no stack cap: the money
+  // already in is sunk, so the call has to beat the price and nothing else, and equity against a range
+  // never falls near zero the way postflop relative strength does, so a discount would let junk call.
+  // Rule 1 runs first and keeps the short priced all-in call. Amounts still come from target() and size().
+  const raises = preflop ? view.bets.reduce((t, n) => t + n, 0) : 0;
+  const priced = preflop && toCall > 0 && raises >= 2;
+  const s = priced ? reraisedGrade(profile, view, reads, raises) : strength(profile, view, reads);
   // the share of what is still at risk, so commit stays inside [0, 1]: a seat with as much in as the
   // effective stack has nothing left to risk and reads 0, not a floored denominator's huge number
   const atRisk = Math.max(0, effectiveStack(view, me) - me.handCommitted);
@@ -126,7 +136,8 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   // check available, and there price and commit are 0 and the value floor always dominates, so on the
   // bar itself the term is inert and on the floor it is what the seat is worth.
   const raw =
-    preflop ?
+    priced ? price + EDGE * (1 - profile.looseness)
+    : preflop ?
       BASE - BASE_LOOSENESS * profile.looseness + PRICE_WEIGHT * price * (1 - profile.stickiness) + COMMIT_WEIGHT * commit + seatShift - shortHanded
     : price * (1 - STICKY * profile.stickiness) + EDGE * (1 - profile.looseness) + (late ? 0 : COMMIT_WEIGHT * commit);
   const bar = Math.min(raw, BAR_CAP);
@@ -134,7 +145,8 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
   // decides a bet: the hand has to be ahead of what the callers represent six times in ten, plus what
   // the players still to act are worth, so out of position a bot needs a stronger hand to bet.
   const raiseBar =
-    preflop ? bar + PREFLOP_RAISE_MARGIN : Math.max(bar + RAISE_MARGIN, VALUE_FLOOR - EDGE * profile.looseness + seatShift);
+    priced ? bar + RAISE_MARGIN
+    : preflop ? bar + PREFLOP_RAISE_MARGIN : Math.max(bar + RAISE_MARGIN, VALUE_FLOOR - EDGE * profile.looseness + seatShift);
 
   const marginal = Math.abs(s - bar) < MARGINAL || Math.abs(s - raiseBar) < MARGINAL;
   const thinkMs = Math.round(400 + 1200 * profile.pace + rng.int(300) + (marginal ? rng.int(3000 * profile.pace) : 0));
@@ -160,7 +172,7 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
       // at or under PUSH_BB effective, any preflop raise goes to the legal max.
       const shove = preflop && effectiveStack(view, me) <= PUSH_BB * view.bigBlind;
       const to = shove ? raise.max : size(view, target(view), raise, me);
-      if (!breaksStackCap(view, me, s, to)) return decision({ type: legal.bet ? "bet" : "raise", to }, flipRaiseBar ? "flip" : undefined);
+      if (priced || !breaksStackCap(view, me, s, to)) return decision({ type: legal.bet ? "bet" : "raise", to }, flipRaiseBar ? "flip" : undefined);
     }
   }
 
@@ -210,10 +222,22 @@ export function decide(profile: Profile, view: PlayerView, rng: Rng, reads: Read
 
   if (!clearsBar) return decision(legal.check ? { type: "check" } : { type: "fold" }, flipBar ? "flip" : undefined);
   if (legal.check) return decision({ type: "check" });
-  if (legal.call && (late || price <= CAP_FREE_PRICE || !breaksStackCap(view, me, s, legal.call.to))) {
+  if (legal.call && (late || priced || price <= CAP_FREE_PRICE || !breaksStackCap(view, me, s, legal.call.to))) {
     return decision({ type: "call" }, flipBar ? "flip" : undefined);
   }
   return decision({ type: "fold" });
+}
+
+/**
+ * Rule 4's grade: the hand's equity against the range the current bet represents, the raise level's
+ * width widened by the loosest read among the seats standing at that bet (the raiser, or a caller of
+ * it). Heads up against that one range even when another seat is still live behind an earlier bet: a
+ * re-raised pot is rarely multiway, and the bar facing a cold re-raise is already high.
+ */
+function reraisedGrade(profile: Profile, view: PlayerView, reads: Reads, raises: number): number {
+  const atBet = view.seats.filter((s) => s.index !== view.seat && s.status !== "folded" && s.streetCommitted === view.currentBet);
+  const read = atBet.length > 0 ? Math.max(...atBet.map((s) => vpipOf(reads, s.playerId))) : POPULATION_VPIP;
+  return rangeEquity(view.holeCards[0] as Card, view.holeCards[1] as Card, reraiseWidth(raises, read, profile.attentiveness));
 }
 
 /**
