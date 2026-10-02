@@ -31,6 +31,13 @@ function carrying(): SeatStats[] {
   return carried;
 }
 
+// Both shared runs are built once, before any test, so the cost lands here under its own budget and not inside
+// whichever test happens to ask first (under a full parallel suite that test ran past the default five seconds).
+beforeAll(() => {
+  run();
+  carrying();
+}, 120_000);
+
 function of(name: string): SeatStats {
   return run().seats.get(name) as SeatStats;
 }
