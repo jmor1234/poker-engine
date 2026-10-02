@@ -1746,7 +1746,7 @@ measure run variance. A 30000-hand `bots:stats` run at the Kitchen takes 22.3 se
 Cast rotation below Whale Waters (no room but the top two draws; a twelve-member pool for the rest is undone); a visible tilt cue; server-side verification would need the bots' inputs, moods and reads included. Backdoor draws, boat draws, art, ranges conditioned on the board rather than on the preflop
 ordering, an aggression factor in the widths, thin value against a paying field, which increment C
 re-measures, sizing reads, per-street reads, opening against the seats behind,
-own image relative to a bot's own recent play, recency in the reads. Multiway is no longer on this
+own image relative to a bot's own recent play, recency in the reads. The flop's commit-then-fold band (grades 0.92 to 0.95, cap-exempt but under the capped bar) and a premium lay-down to a nit's shove below rule 4's range floor, the first measured in `docs/status.md`, the second in section C, rule 4. Multiway is no longer on this
 list: the grade is the product over the live opponents, which is the adjustment. Neither are widths
 that carry the reads: they do.
 
