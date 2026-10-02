@@ -73,6 +73,13 @@ The bankroll marks that bound each brain state, account `79e88d3e` unless noted:
 
 - Private tables with a friend (raised 2026-09-05, parked by the user). The largest change since the engine: the server runs the hand and paces bot think times, each browser sees only its own cards over a real-time channel, a turn clock folds someone who walks away, a pot moves between two ledgers atomically, and the sitting becomes a room that outlives either player, breaking the hero-is-seat-0 assumption through the store, play layer and app. Needs a deployment of its own. Highest tier: money across accounts and concurrency at once.
 - Rotation below Whale Waters: the six rooms below still seat a fixed five; growing them to a drawn pool (the same mechanism as the top two, `src/bots/cast.ts`) is a later increment if wanted.
+- Nine-handed tables (raised by the user 2026-10-02, planned, not scheduled). Full ring is the classic live format and a real option to offer beside six-max, most naturally as its own table at the top rooms first, where the pools (twenty and sixteen) can seat eight bots and still rotate. What it touches, in build order:
+  - Engine: `dealHand` refuses more than six seats (`src/reducer.ts`, "need 2..6 seats"); the rules are written over a seat array (blinds, action order, side pots), so the work is likely the guard and its tests, to be confirmed by seeded nine-seat hands added to the replay suite.
+  - Brain: `BASE` is the six-seat preflop bar and rule 2 (`SHORT_HANDED`) only widens it below six; at nine seats the bots would play six-max ranges, far too loose. Rule 2 extends the other way (a tighter bar per seat beyond five opponents), calibrated by an opens-by-position oracle against published full-ring ranges, then the usual collateral.
+  - Table config: a seat count on `TableConfig` (six by default), the buy-in unchanged, a nine-seat cast draw (`seatedAt` taking the count), and the sit-and-go pool if a nine-seat tournament is wanted (nine buy-ins).
+  - Screen: the felt and seat layout are built for six (`app/ui.css` positions six seats; `docs/app-design.md` records the walked window sizes), so nine seats is a new layout walked at every window, phones included.
+  - Studies: the harness and every study assume six seats; a seat-count parameter, and the ladder and stats run once at nine.
+  The prerequisite is the larger pools, now done at the top two rooms. Risk: standard for the brain and screen, high for the engine guard (money moves through side pots at more seats).
 
 ## What matters next
 
