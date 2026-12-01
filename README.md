@@ -2,8 +2,6 @@
 
 No Limit Hold'em against AI characters, in the browser. Cash tables and sit-and-go tournaments, play chips only.
 
-**Play it:** [poker-engine-j-s.vercel.app](https://poker-engine-j-s.vercel.app) (free account, no real money)
-
 ## The game
 
 You start with a $500 bankroll of play chips. The lobby is a ladder of eight rooms, from micro stakes to nosebleeds, and the only gate on a table is affording its buy-in. Win chips and bigger tables open up, each with a new cast of tougher opponents. Go broke and a daily bonus gets you back in, but the climb is real.
