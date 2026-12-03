@@ -2,6 +2,15 @@
 
 No Limit Hold'em against AI characters, in the browser. Cash tables and sit-and-go tournaments, play chips only.
 
+**Play it: [bot-ladder-poker.vercel.app](https://bot-ladder-poker.vercel.app).** One click, no sign-up. You play as a guest and can save the account later.
+
+| | |
+|---|---|
+| ![The lobby: eight rooms from micro stakes to nosebleeds](docs/screenshots/lobby.png) | ![A hand on the flop against five characters](docs/screenshots/flop.png) |
+| ![Sizing a raise: a slider and four presets](docs/screenshots/sizing.png) | ![The front page](docs/screenshots/front.png) |
+
+Designed and built by [Justin Morin](https://github.com/jmor1234).
+
 ## The game
 
 You start with a $500 bankroll of play chips. The lobby is a ladder of eight rooms, from micro stakes to nosebleeds, and the only gate on a table is affording its buy-in. Win chips and bigger tables open up, each with a new cast of tougher opponents. Go broke and a daily bonus gets you back in, but the climb is real.
