@@ -250,6 +250,49 @@ input {
   font-size: 0.85rem;
 }
 
+/* Between the one-click start and the account form: a quiet label with a rule either side. */
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0 0;
+  color: var(--dim);
+  font-size: 0.8rem;
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--surface-2);
+}
+
+/* A guest saving their account, under the lobby's header. */
+.keep {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+  padding: 1rem;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.keep button {
+  min-height: 48px;
+  margin-top: 0.2rem;
+}
+
+.keep .alert {
+  margin-top: 0.2rem;
+}
+
+.hint.saved {
+  margin-top: 0.9rem;
+  color: var(--win);
+}
+
 /* Session summary: the net result, then the tally, on leaving a table. */
 
 .net {

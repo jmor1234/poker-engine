@@ -36,8 +36,24 @@ const SNG_CHIP: readonly [chip: string, rim: string] = ["#7a1f2b", "#f0c04a"];
  * No sitting is held here. A successful `sit` refreshes the page, which re-reads on the server and renders the table;
  * this component's only state is which card is open and what is typed in it.
  */
-export function Lobby({ account, signOut }: { account: Account; signOut: () => Promise<void> }) {
+export function Lobby({
+  account,
+  signOut,
+  keepAccount,
+  alert,
+  notice,
+}: {
+  account: Account;
+  signOut: () => Promise<void>;
+  /** Present for a guest: attaches an email and password to the account being played. */
+  keepAccount?: ((form: FormData) => Promise<void>) | undefined;
+  /** Fixed texts for the outcome of saving the account, chosen on the server. */
+  alert?: string | undefined;
+  notice?: string | undefined;
+}) {
   const router = useRouter();
+  // The form opens itself when the last attempt to save was refused, so the message sits beside its fields.
+  const [saving, setSaving] = useState(alert !== undefined && keepAccount !== undefined);
   const [openTable, setOpenTable] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -85,13 +101,50 @@ export function Lobby({ account, signOut }: { account: Account; signOut: () => P
           <a href="/history" className="small">
             History
           </a>
-          <form action={signOut}>
-            <button type="submit" className="small">
-              Sign out
+          {keepAccount ? (
+            // A guest has no Sign out: it would throw the account away. Saving it comes first.
+            <button type="button" className="small" aria-expanded={saving} onClick={() => setSaving((v) => !v)}>
+              Save account
             </button>
-          </form>
+          ) : (
+            <form action={signOut}>
+              <button type="submit" className="small">
+                Sign out
+              </button>
+            </form>
+          )}
         </div>
       </header>
+
+      {keepAccount && saving ? (
+        <form action={keepAccount} className="keep">
+          <p className="hint">
+            You are playing as a guest, so your chips live on this device. Add an email and password to sign in anywhere.
+          </p>
+          <label className="field">
+            Email
+            <input type="email" name="email" autoComplete="email" required />
+          </label>
+          <label className="field">
+            Password
+            <input type="password" name="password" autoComplete="new-password" minLength={6} required />
+          </label>
+          <button type="submit" className="primary">
+            Save account
+          </button>
+          {alert ? (
+            <p className="alert" role="alert">
+              {alert}
+            </p>
+          ) : null}
+        </form>
+      ) : null}
+
+      {notice ? (
+        <p className="hint saved" role="status">
+          {notice}
+        </p>
+      ) : null}
 
       {error ? (
         <p className="alert" role="alert">

@@ -2,7 +2,8 @@ import "server-only";
 import { join } from "node:path";
 import type { Store } from "../src/store";
 
-let store: Promise<Store> | undefined;
+// Kept on globalThis so the dev server's module reloads do not start a second store beside the first.
+const held = globalThis as typeof globalThis & { pokerStore?: Promise<Store> };
 
 /**
  * The one store in the process. The promise is memoized, not its value, so two concurrent first calls build one store.
@@ -12,13 +13,13 @@ let store: Promise<Store> | undefined;
  * against its module URL, which moves when Next bundles it.
  */
 export function getStore(): Promise<Store> {
-  if (!store) {
-    store = build().catch((e: unknown) => {
-      store = undefined;
+  if (!held.pokerStore) {
+    held.pokerStore = build().catch((e: unknown) => {
+      delete held.pokerStore;
       throw e;
     });
   }
-  return store;
+  return held.pokerStore;
 }
 
 const POOL_MAX = 2;
@@ -27,7 +28,14 @@ const SCHEMA = "app";
 
 async function build(): Promise<Store> {
   const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL must be set");
+  if (!url) {
+    // A clone with no database still plays: the dev server keeps accounts and hands in memory and forgets them when it
+    // stops. A deployment never takes this path, or it would lose every bankroll on each restart without saying so.
+    if (process.env.NODE_ENV === "production") throw new Error("DATABASE_URL must be set");
+    const { MemoryStore } = await import("../src/store");
+    console.warn("DATABASE_URL is not set: using the in-memory store. Nothing is saved when this server stops.");
+    return new MemoryStore();
+  }
   const { connect } = await import("../src/db/connect");
   const { PostgresStore } = await import("../src/db/postgres-store");
   const { isDesignatedTestDatabase } = await import("../src/db/test-guard");

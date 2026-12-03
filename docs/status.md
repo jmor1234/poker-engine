@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-10-02; `git log -1 -- docs/status.md` names the commit. Update this file whenever an increment lands. Read `overview.md` and `CLAUDE.md` first, then this.
+Last updated 2026-12-03; `git log -1 -- docs/status.md` names the commit. Update this file whenever an increment lands. Read `overview.md` and `CLAUDE.md` first, then this.
 
 ## Where we are
 
@@ -13,7 +13,7 @@ The game exists end to end: engine, table, account, store (memory and Supabase P
 - Account: one applier for every bankroll change, monotonic UTC-day bonus, safe-integer money and time. `docs/account-design.md`.
 - Store: version compare-and-set, idempotency keys per entry, hand saves keyed and divergence-checked. Contract suite runs unchanged on memory and Postgres. `docs/store-design.md`, `docs/postgres-store-design.md`.
 - Play: `openAccount`, `claimBonus`, `sitDown`, `topUp`, `leaveTable`, `settleHand`, `currentSession`; retries cannot post twice, the open sitting is derived from the ledger and records, never held by a client. `docs/play-design.md`.
-- App: sign-up and sign-in, email and password; every server action authenticates with `getClaims` and rebuilds the sitting server-side. `docs/app-design.md`, `docs/lobby-design.md`.
+- App: one-click guest play, sign-up and sign-in with no email step, and a guest saving their account under the same user id; every server action authenticates with `getClaims` and rebuilds the sitting server-side. `docs/app-design.md`, `docs/lobby-design.md`.
 - Bots: one brain (`src/bots/decide.ts`), nine knobs, sixty-six regulars (a fixed five in each of the six lower rooms; five drawn per sitting from sixteen at Whale Waters and twenty at the Nosebleeds). Postflop a hand is graded by relative strength against what each opponent's actions represent; preflop is Chen, plus, under twenty big blinds, an all-in call priced by equity and a raise sized to a shove, and, facing a 3-bet or more at any depth, the hand priced by its equity against the range that re-raise represents (rule 4). Reads over the sitting set range and bluff target. The river and turn are exempt from the commitment term and stack cap (no streets left to protect); the preflop bar widens as the table empties. `whim`, the ninth knob, puts human noise around each character's line (a close decision flipping, a bluff-raise, a junk open when deep, a looser or tighter stretch with no loss behind it) without touching any rule beneath. `docs/bots-design.md`.
 
 ## Decisions worth knowing before touching anything
@@ -31,12 +31,12 @@ The game exists end to end: engine, table, account, store (memory and Supabase P
 - Section 5, bots as characters: one brain, sixty-six cash regulars in eight rooms. Rotation shipped at the top two rooms (Whale Waters draws five of sixteen, the Nosebleeds five of twenty); the six rooms below still seat a fixed five. Still missing: a visible tilt cue (considered and not built; faster, wider play is the read).
 - Section 6, table experience: cash and tournament tables both built to the design system (`app/ui.css`). No avatar animation or reactions, no session stats beyond the leave summary, no settings.
 - Section 7.3, review surface: session review with replay and per-bot history pages are both still unbuilt; the store already has what they would read.
-- Section 8, accounts: sign-up and sign-in exist and are walked, no settings.
+- Section 8, accounts: guest play, sign-up, sign-in and saving a guest account exist and are walked in a browser (2026-12-03), no settings.
 - Tournaments (overview section 11): shipped as winner-take-all sit-and-go, three tables. See Live and Record.
 
 ## Live
 
-The game is deployed: https://poker-engine-iota.vercel.app, Vercel project `poker-engine` on team `j-s`, Node 24. Code lives at https://github.com/jmor1234/poker-engine (private); Vercel is connected to it (`vercel git connect`), so a push to `main` deploys production. On 2026-09-18 a push (`0a9d3ab`, 15:36 UTC) did not trigger a deploy; `vercel --prod` from the CLI deployed it manually about 15:50 UTC. A cold session should check `vercel ls --prod` against `git log` after pushing rather than assume the push deployed; `vercel deploy --prod --yes --scope j-s` from a clean tree is the fallback. It points at the existing Supabase project's `app` schema (a separate production project and a least-privilege role are still owed, see What matters next). Three production env vars are set in Vercel (`DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`); `.vercelignore` keeps `.env*`, `art/`, tests, scripts and docs off every upload; the CA file ships through `outputFileTracingIncludes`. Supabase Auth's Site URL and redirect list point at the live app, so any friend's sign-up confirmation lands there. Chips can be handed to an account with `scripts/gift.ts`.
+The game is deployed: https://poker-engine-iota.vercel.app, Vercel project `poker-engine` on team `j-s`, Node 24. Code lives at https://github.com/jmor1234/poker-engine (public); Vercel is connected to it (`vercel git connect`), so a push to `main` deploys production. On 2026-09-18 a push (`0a9d3ab`, 15:36 UTC) did not trigger a deploy; `vercel --prod` from the CLI deployed it manually about 15:50 UTC. A cold session should check `vercel ls --prod` against `git log` after pushing rather than assume the push deployed; `vercel deploy --prod --yes --scope j-s` from a clean tree is the fallback. It points at the existing Supabase project's `app` schema (a separate production project and a least-privilege role are still owed, see What matters next). Three production env vars are set in Vercel (`DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`); `.vercelignore` keeps `.env*`, `art/`, tests, scripts and docs off every upload; the CA file ships through `outputFileTracingIncludes`. Supabase Auth's Site URL and redirect list point at the live app, so any friend's sign-up confirmation lands there. Chips can be handed to an account with `scripts/gift.ts`.
 
 ## Record
 

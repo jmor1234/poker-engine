@@ -28,14 +28,22 @@ async function client() {
   });
 }
 
-/** The signed-in user id, or undefined. `getClaims` verifies the token's signature; reading the stored session would not. */
-export async function currentUserId(): Promise<string | undefined> {
+/**
+ * The signed-in user, or undefined. `getClaims` verifies the token's signature; reading the stored session would not.
+ * A guest is a Supabase anonymous user: a real account with a real id and bankroll, reachable only from the browser
+ * that holds its session until an email and password are attached to it.
+ */
+export async function currentUser(): Promise<{ id: string; guest: boolean } | undefined> {
   const supabase = await client();
   const { data } = await supabase.auth.getClaims();
   const sub = data?.claims.sub;
   if (sub === undefined) return undefined;
   assertUserId(sub);
-  return sub;
+  return { id: sub, guest: data?.claims.is_anonymous === true };
+}
+
+export async function currentUserId(): Promise<string | undefined> {
+  return (await currentUser())?.id;
 }
 
 /** Every action starts here. The user id comes from the verified token and from nowhere else. */
@@ -57,21 +65,57 @@ export async function signIn(form: FormData): Promise<void> {
   redirect("/");
 }
 
+/**
+ * One click to a seat: no email, no password. A browser that already holds a session keeps it, since a second guest
+ * would strand the first one's chips.
+ */
+export async function playAsGuest(): Promise<void> {
+  "use server";
+  if (!(await currentUserId())) {
+    const supabase = await client();
+    const { error } = await supabase.auth.signInAnonymously();
+    if (error) redirect("/?error=guest");
+  }
+  redirect("/");
+}
+
+/** Shorter than this and Supabase refuses the password; checked here so a refusal cannot land between two writes. */
+const MIN_PASSWORD = 6;
+
 export async function signUp(form: FormData): Promise<void> {
   "use server";
   const supabase = await client();
-  // No options object, so the confirmation link goes to the project's Site URL, which no user input can reach.
+  // No options object, so any confirmation link goes to the project's Site URL, which no user input can reach.
   const { data, error } = await supabase.auth.signUp({
     email: String(form.get("email") ?? ""),
     password: String(form.get("password") ?? ""),
   });
-  // A weak password, a bad address, a rate limit. An already-registered address is not one of these: it lands on the
-  // same notice as a fresh address, or the form is an oracle for whether an account exists.
-  if (error && error.code !== "user_already_exists" && error.code !== "email_exists") redirect("/?error=signup");
-  // With Confirm email off, Supabase hands back a session for an address nobody has proved they own. It is not kept,
-  // so the outcome is the same notice whatever the dashboard says, and sign-in is the one door into an account.
-  if (data.session) await supabase.auth.signOut();
-  redirect("/?notice=confirm");
+  // The project runs with Confirm email off, so a new account is signed in at once and play starts. With it off
+  // Supabase's own endpoint says whether an address is registered, so this form saying so tells nobody anything new.
+  if (error) redirect(error.code === "user_already_exists" || error.code === "email_exists" ? "/?error=exists" : "/?error=signup");
+  // Confirm email turned back on in the dashboard: there is no session until the link is clicked, and the page says so.
+  if (!data.session) redirect("/?notice=confirm");
+  redirect("/");
+}
+
+/**
+ * A guest attaches an email and a password to the account they are already playing on. The user id does not change,
+ * so the bankroll, the open sitting and the hand history carry over untouched.
+ */
+export async function keepAccount(form: FormData): Promise<void> {
+  "use server";
+  await requireUserId();
+  const email = String(form.get("email") ?? "");
+  const password = String(form.get("password") ?? "");
+  if (password.length < MIN_PASSWORD) redirect("/?error=keep");
+  const supabase = await client();
+  const { error: emailError } = await supabase.auth.updateUser({ email });
+  if (emailError) redirect(emailError.code === "email_exists" ? "/?error=taken" : "/?error=keep");
+  const { error: passwordError } = await supabase.auth.updateUser({ password });
+  if (passwordError) redirect("/?error=keep");
+  // The token in hand still says anonymous until it is reissued.
+  await supabase.auth.refreshSession();
+  redirect("/?notice=kept");
 }
 
 export async function signOut(): Promise<void> {

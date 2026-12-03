@@ -29,7 +29,18 @@ const SUIT_NAMES = ["clubs", "diamonds", "hearts", "spades"];
  * to move money: `sit`, `settle`, `leave`. The sitting is never stored here; every action rebuilds it on the server
  * from the ledger and the saved hands, and the screen's copy is only what the last answer said.
  */
-export function Table({ account: opened, session: seated, signOut }: { account: Account; session: Session; signOut: () => Promise<void> }) {
+export function Table({
+  account: opened,
+  session: seated,
+  signOut,
+  guest = false,
+}: {
+  account: Account;
+  session: Session;
+  signOut: () => Promise<void>;
+  /** A guest signing out would lose the account, so the table does not offer it; the lobby offers to save it. */
+  guest?: boolean;
+}) {
   const router = useRouter();
   const [account, setAccount] = useState(opened);
   const [session, setSession] = useState<Session | undefined>(seated);
@@ -427,11 +438,13 @@ export function Table({ account: opened, session: seated, signOut }: { account: 
               {refill ? "Refilling after this hand" : `Refill ${dollars(addMax)}`}
             </button>
           ) : null}
-          <form action={signOut}>
-            <button type="submit" className="text">
-              Sign out
-            </button>
-          </form>
+          {guest ? null : (
+            <form action={signOut}>
+              <button type="submit" className="text">
+                Sign out
+              </button>
+            </form>
+          )}
         </div>
       </header>
 

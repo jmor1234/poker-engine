@@ -64,12 +64,12 @@ test("every server action authenticates, and none takes a user id or a session f
       checked++;
       expect(`${name}: ${params}`).not.toMatch(/userId/);
       expect(`${name}: ${params}`).not.toMatch(/:\s*Session\b/);
-      // Sign-up, sign-in and sign-out are the three actions that exist to establish a user, so they cannot demand one.
-      if (name === "signIn" || name === "signUp" || name === "signOut") continue;
+      // Sign-up, sign-in, the guest start and sign-out exist to establish a user (or end one), so they cannot demand one.
+      if (name === "signIn" || name === "signUp" || name === "playAsGuest" || name === "signOut") continue;
       expect(`${name}: ${body}`).toMatch(/await requireUserId\(\)/);
     }
   }
-  expect(checked).toBe(9);
+  expect(checked).toBe(11);
   expect(exportedFunctions(readFileSync(join(APP, "actions.ts"), "utf8")).map((f) => f.name)).toEqual([
     "open",
     "sit",
@@ -79,7 +79,13 @@ test("every server action authenticates, and none takes a user id or a session f
     "sessionText",
   ]);
   const auth = exportedFunctions(readFileSync(join(APP, "auth.ts"), "utf8"));
-  expect(auth.filter((f) => f.body.includes('"use server"')).map((f) => f.name)).toEqual(["signIn", "signUp", "signOut"]);
+  expect(auth.filter((f) => f.body.includes('"use server"')).map((f) => f.name)).toEqual([
+    "signIn",
+    "playAsGuest",
+    "signUp",
+    "keepAccount",
+    "signOut",
+  ]);
 });
 
 test("auth reads a verified token", () => {
@@ -88,9 +94,15 @@ test("auth reads a verified token", () => {
   expect(auth).not.toMatch(/getSession/);
   // No redirect target from this side: the confirmation link goes to the project's Site URL, out of a caller's reach.
   expect(auth).not.toMatch(/emailRedirectTo/);
-  // The sign-up rule that keeps the form from answering whether an address has an account: the one error redirect is
-  // guarded by both already-registered codes, and a session handed back without a confirmation is not kept.
-  expect(auth).toMatch(/if \(error && error\.code !== "user_already_exists" && error\.code !== "email_exists"\) redirect\("\/\?error=signup"\)/);
+  // Sign-up keeps the session it is handed, so a new account plays at once; an address that is already registered
+  // gets its own fixed text, and a project with confirmation switched back on falls through to the notice.
   expect(auth.match(/error=signup/g)).toHaveLength(1);
-  expect(auth).toMatch(/if \(data\.session\) await supabase\.auth\.signOut\(\)/);
+  expect(auth.match(/error=exists/g)).toHaveLength(1);
+  expect(auth).toMatch(/if \(!data\.session\) redirect\("\/\?notice=confirm"\)/);
+  // A guest is created only for a browser with no session, and saving one never changes which user it is: the two
+  // writes are updates to the signed-in user, never a sign-up or a sign-in as someone else.
+  expect(auth).toMatch(/if \(!\(await currentUserId\(\)\)\) \{[\s\S]*?signInAnonymously\(\)/);
+  const keep = auth.slice(auth.indexOf("export async function keepAccount"), auth.indexOf("export async function signOut"));
+  expect(keep.match(/updateUser\(/g)).toHaveLength(2);
+  expect(keep).not.toMatch(/signUp\(|signInWithPassword\(|signInAnonymously\(/);
 });

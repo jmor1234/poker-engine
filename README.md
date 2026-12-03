@@ -46,7 +46,9 @@ npm install
 npm run dev
 ```
 
-The app needs a Supabase project for sign-in and Postgres. Put its settings in `.env.local`; [`docs/postgres-store-design.md`](docs/postgres-store-design.md) and [`docs/app-design.md`](docs/app-design.md) describe what is needed. `npm run db:schema` applies the schema.
+The app needs a Supabase project for sign-in. Put `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env.local`, and in the project's dashboard turn Allow anonymous sign-ins on and Confirm email off ([`docs/app-design.md`](docs/app-design.md) says why).
+
+A database is optional for trying it. With no `DATABASE_URL` the dev server keeps accounts and hands in memory and forgets them when it stops. To keep them, set `DATABASE_URL` to the project's Postgres and run `npm run db:schema:app -- --schema app`; [`docs/postgres-store-design.md`](docs/postgres-store-design.md) has the details.
 
 To watch the bots play each other and print their stats:
 
